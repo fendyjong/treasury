@@ -3,10 +3,28 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
-# Runs when a step before the swap fails: what was there goes on.
+# Runs when a step up to the swap fails: what was there goes on.
 give_up() {
   trap - EXIT
   set +e
+  # After Ctrl-C the container of the step goes on by itself.
+  remove_containers restore
+  if [ -n "$swapping" ]; then
+    # The database may have done it all the same. Then treasury_before is the treasury the owner had, and saying that
+    # nothing changed would invite them to restore again, which drops it.
+    case $(sql postgres "select count(*) from pg_database where datname = 'treasury_new'") in
+      0)
+        finish
+        exit 0
+        ;;
+      1) ;;
+      *)
+        say 'the database does not answer, so nobody knows whether the backup is in place.' \
+          'Run ops/install.sh, which starts treasury, and look at its entries before you restore again' >&2
+        exit 1
+        ;;
+    esac
+  fi
   say "stopped while $doing; the present treasury was not changed" >&2
   drop_new
   in_restore rm -rf /work/restore
@@ -33,15 +51,47 @@ load_backup() {
 
 # users_in <database>
 users_in() {
-  if [ -z "$(sql "$1" "select to_regclass('public.users')")" ]; then
+  local table
+  table=$(sql "$1" "select to_regclass('public.users')")
+  if [ -z "$table" ]; then
     echo 'no such table'
   else
     sql "$1" 'select count(*) from users'
   fi
 }
 
+# Files of the present treasury are in use, so none is written to: each that is missing or differs is made beside its
+# place, and takes it when it is whole and on the disk.
+copy_files() {
+  in_restore bash -euo pipefail -c '
+    cd /work/restore/data/files
+    find . -type d -print0 | while IFS= read -r -d "" folder; do
+      mkdir -p "/data/files/$folder"
+      chown --reference="$folder" "/data/files/$folder"
+      chmod --reference="$folder" "/data/files/$folder"
+    done
+    find . -type f -print0 | while IFS= read -r -d "" file; do
+      ! cmp --silent "$file" "/data/files/$file" || continue
+      cp --archive "$file" "/data/files/$file.new" || {
+        rm --force "/data/files/$file.new"
+        exit 1
+      }
+      sync "/data/files/$file.new"
+      mv "/data/files/$file.new" "/data/files/$file"
+    done
+    sync --file-system /data/files'
+}
+
+# The backup is in place. Nothing may keep treasury from starting now.
+finish() {
+  write_installed || say 'the time of the restore could not be written down' >&2
+  in_restore rm -rf /work/restore || say 'the loaded backup could not be removed' >&2
+  start_treasury || die 'the backup is in place, but treasury does not work as it should'
+  say "treasury is as it was at $found"
+}
+
 main() {
-  local head other there found typed= filter=()
+  local head other there users_then users_now typed='' filter=()
   head=$(checkout_commit)
   read_mark
   [ -z "$mark" ] || [ "$mark" = "$head" ] ||
@@ -74,28 +124,28 @@ main() {
   prepare_new "$head" load_backup
 
   doing='asking'
+  users_then=$(users_in treasury_new)
+  users_now=$(users_in treasury)
   say "the backup is from $found"
   echo "The newest backup at $(place_name "$other"): $there"
-  echo "Users in the backup: $(users_in treasury_new)"
-  echo "Users in the present treasury: $(users_in treasury)"
+  echo "Users in the backup: $users_then"
+  echo "Users in the present treasury: $users_now"
   echo 'Type replace to put the backup in the place of the present treasury, anything else to stop:'
   read -r typed || true
   [ "$typed" = replace ]
 
   doing='putting the backup in place'
   compose --progress quiet stop app
-  in_restore cp --archive /work/restore/data/files/. /data/files/
+  copy_files
+  swapping=1
   swap "$head"
   trap - EXIT
-  # Nothing may keep treasury from starting now.
-  write_installed || say 'the time of the restore could not be written down' >&2
-  in_restore rm -rf /work/restore || say 'the loaded backup could not be removed' >&2
-  start_treasury || die 'the backup is in place, but treasury does not work as it should'
-  say "treasury is as it was at $found"
+  finish
 }
 
 place=${1:-}
 snapshot=${2:-latest}
+found='' swapping=''
 [[ $place =~ ^(home|cloud)$ ]] || die 'name the place: ops/restore.sh <home|cloud> [<snapshot>]'
 take_lock "$@"
 main

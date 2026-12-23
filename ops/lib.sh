@@ -75,13 +75,13 @@ read_mark() {
 
 write_mark() { sql postgres "comment on database $1 is 'installed $2'"; }
 
-# Removes what a preparation left behind: the containers that work on treasury_new, then treasury_new.
 # remove_containers <service>: those that `run` made and that are still there, because a script was killed
 remove_containers() {
   docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
     --filter "label=com.docker.compose.service=$1" | xargs --no-run-if-empty docker rm --force >/dev/null
 }
 
+# Removes what a preparation left behind: the containers that work on treasury_new, then treasury_new.
 drop_new() {
   remove_containers app-check
   sql postgres 'drop database if exists treasury_new with (force)'
@@ -104,8 +104,10 @@ prepare_new() {
   compose --progress quiet rm --stop --force app-check
 }
 
-# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step.
+# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step. From here on the script
+# cannot be interrupted: that would leave treasury stopped, with nothing said about it.
 swap() {
+  trap '' INT TERM HUP
   end_connections treasury
   end_connections treasury_new
   sql postgres 'drop database if exists treasury_before with (force)'
