@@ -1,4 +1,5 @@
 import { AppShell } from '@/components/ui/app-shell'
+import { BackupNotice } from '@/components/ui/backup-notice'
 import { getTranslations } from 'next-intl/server'
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -15,6 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         { href: '/assistant', label: t('nav.assistant') },
       ]}
     >
+      <BackupNotice />
       {children}
     </AppShell>
   )

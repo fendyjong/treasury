@@ -11,5 +11,6 @@
     "close": "Tutup navigasi"
   },
   "notAvailableYet": "Belum tersedia",
-  "language": "Bahasa"
+  "language": "Bahasa",
+  "backupStale": "Pencadangan bermasalah. Cadangan baik terakhir: {date}. Beri tahu orang yang mengurus server."
 }
