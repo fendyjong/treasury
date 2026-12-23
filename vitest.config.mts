@@ -10,8 +10,8 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['**/*.test.ts'],
-    exclude: [...configDefaults.exclude, '.worktrees/**'],
+    include: ['**/*.test.{ts,tsx}'],
+    exclude: [...configDefaults.exclude, '.worktrees/**', '.pitcall/**', 'tests/e2e/**'],
     globalSetup: './tests/global-setup.ts',
     // The files share one database, so two must never write to it at once.
     fileParallelism: false,

@@ -2,7 +2,8 @@
 
 ## Start
 
-You need Node (the version in `.nvmrc`; the scripts do nothing on one older than 24.2), Docker with Compose, and git.
+You need Node, Docker with Compose, and git. The version of Node is in `.nvmrc`. The scripts also run on 22.23, but on a
+version without `import.meta.main`, such as 24.1, they do nothing and say nothing.
 
 1. Make the settings file. It lives outside every checkout, so a password never sits in one, and every worktree reads
    the same file:
@@ -48,8 +49,18 @@ You need Node (the version in `.nvmrc`; the scripts do nothing on one older than
 - `src/db/client.ts` is the one database client. It works on the server only.
 - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not
   copied. `src/components/catalyst/` holds the UI kit; its `README.md` says when a file there may be edited.
-- Unit and database tests sit beside the code as `*.test.ts`, browser tests in `tests/e2e/`, invented test data in
-  `tests/fixtures/`.
+- Unit and database tests sit beside the code as `*.test.ts` or, for a component, `*.test.tsx`. Browser tests are
+  `tests/e2e/*.spec.ts`, and invented test data is in `tests/fixtures/`.
+
+## Tests and dates
+
+- Database tests share one database and run one file after another. A test file that writes to it empties the tables
+  before each test, with `resetDatabase()` from `src/db/test-reset.ts`, which comes with issue #11.
+- Browser tests run at the same time against one app and one database. Each makes its own users and records, asserts only
+  on those, and never empties a table or counts on one being empty.
+- A date or time is always shown with an explicit time zone, which the server component picks and hands to a client
+  component; neither the server's nor the browser's own is relied on. A calendar day without a time stays the text
+  `YYYY-MM-DD`, also when it is read from the database.
 
 ## Screen text
 
