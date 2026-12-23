@@ -14,6 +14,8 @@ export const db = new Kysely<DB>({
       pool.on('error', (error) => {
         console.error('an idle database connection was lost:', 'code' in error ? error.code : 'no code')
       })
+      // The pool listens only while a connection is idle. One that is cut in use rejects its caller's query, which is enough.
+      pool.on('connect', (client) => client.on('error', () => {}))
       return pool
     },
   }),
