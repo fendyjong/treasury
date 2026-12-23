@@ -51,3 +51,4 @@ Rulings that hold across every sector. One line each, ending with the issue that
 |---|---|
 | [`platform`](sectors/platform.md) | The app's skeleton, migrations, the checks and CI |
 | [`operations`](sectors/operations.md) | Installing, the private network, updates, backups and restoring |
+| [`import`](sectors/import.md) | Bringing in the books kept in the old accounting program |
