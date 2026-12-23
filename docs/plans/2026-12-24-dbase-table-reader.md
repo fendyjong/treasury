@@ -9,21 +9,21 @@
 
 **Tech Stack:** TypeScript 6 (only what can be erased), Vitest.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/14#issuecomment-8002388492 (version 3)
+**Spec:** https://github.com/fendyjong/treasury/issues/14#issuecomment-8002388492 (version 4)
 
 ## Global Constraints
 
 - Spec check: 0 mismatches the code settles, 1 decisions, at 3b0fc1c
 - Spec decision: §3 has a field's name decoded "as text is in §4", §2 gives it "as it is in the file"; whether spaces at its end stay was open — decided: they are taken off as in a text, so a name of only spaces is empty and refused, and "AB" and "AB " are the same name twice; nothing else about a name is changed (brainstormer, spec amendment 1, version 3)
 - The repository is public: invented examples only. No table file, name or figure from real books in code, tests, commits or reports. Nothing outside this worktree is opened for examples.
-- Files: `src/modules/import/dbf.ts`, `src/modules/import/dbf.test.ts` and `tests/fixtures/build-dbf.ts`. No other file is changed: no migration, no screen, no screen text, no new library. The files under `docs/circuit/` are not edited.
+- Files: `src/modules/import/dbf.ts`, `src/modules/import/dbf.test.ts` and `tests/fixtures/build-dbf.ts`. No other file is changed: no migration, no screen, no screen text, no new library. The files under `docs/circuit/` are not edited, except for one line of `docs/circuit/sectors/import.md` in the sweep (allowed by the brainstormer and the director).
 - The reader is a module of our own, about a hundred lines. It uses nothing but the language itself and only TypeScript that can be erased, reads nothing from disk, writes nothing and prints nothing.
 - The exports are exactly `DbfField`, `DbfValue`, `DbfRow`, `DbfTable`, `DbfError` and `readDbf(bytes: Uint8Array): DbfTable`.
 - A number is given as decimal text, never as a JavaScript number; a date as the text `YYYY-MM-DD`; text is read in DOS code page 437, always.
 - A file that breaks the format anywhere is refused whole with a `DbfError` that names the row and the field. The message never holds a value from the file; a field's name is not a value and is named.
 - Rows marked as deleted are left out and counted; their values are not read.
 - Only the byte `0x20`, and for text also `0x00` at the end, is taken off a value: no tab, no line end and no `0xFF`, so JavaScript's `trim` is not used.
-- The builder has no code page table and pads nothing: each character of a raw text becomes one byte, and it throws when a text is not as long as its field.
+- The builder has no code page table and pads nothing: each character of a raw text becomes one byte, and it throws when a text is not as long as its field or a number does not fit its bytes (spec amendment 2).
 - Not in this issue: which tables are read and what they mean (#6), memo fields, index files, settings files, writing table files outside the tests, any other code page.
 
 **How the task gives a file:** a line ``File `<path>`:`` is followed by a fenced block with the file's full content. Step 1 has the script that takes it over exactly; nothing is retyped. The code was run before this plan was written, and its tests caught 33 faults put into the reader on purpose, so a failure points to a step that was missed.
@@ -35,6 +35,7 @@
 | Lap | Tasks | Rationale |
 |---|---|---|
 | 1 | 1 | the reader, its builder and its tests are one deliverable: none can be tested without the others |
+| 2 | 2 | the sweep: its items share the test file |
 
 ---
 
@@ -560,4 +561,205 @@ Expected: all three exit 0.
 ```bash
 git add src/modules/import/dbf.ts src/modules/import/dbf.test.ts tests/fixtures/build-dbf.ts
 git commit -m "feat: read the old program's dBase tables (#14)"
+```
+
+## Sweep
+
+From full-branch review #1 at 5338a0a, as spec amendment 2 (version 4) has it: one must-fix (a false line in the circuit) and two sweep items (the builder wraps numbers; the tests miss long headers, many rows and the ends of months).
+
+### Task 2: The builder refuses numbers that do not fit, the tests close their gaps, and the circuit's line is true
+
+**Files:**
+- Modify: `tests/fixtures/build-dbf.ts`
+- Modify: `src/modules/import/dbf.test.ts`
+- Modify: `docs/circuit/sectors/import.md`
+
+**Interfaces:**
+- Depends: 1
+- Model: standard
+- Consumes: `buildDbf` and `readDbf` from Task 1.
+- Produces: `buildDbf` with the same signature; it throws `<value> does not fit in <size> bytes` for a length, decimals, row length, header length or number of rows that is too large, below zero or not whole.
+
+`src/modules/import/dbf.ts` is right as it stands and is not changed; Step 4 changes it for a moment and puts it back.
+
+A line ``Patch `<name>`:`` is followed by a fenced diff against the branch after Task 1. This script writes both diffs beside the brief; `BRIEF` is the full path of this brief and is set again in every shell call that uses it. Nothing is retyped.
+
+```bash
+python3 - "$BRIEF" <<'PY'
+import os, re, sys
+brief = open(sys.argv[1], encoding='utf-8').read()
+for name, diff in re.findall(r'^Patch `([^`]+)`:\n\n```diff\n(.*?)^```$', brief, re.S | re.M):
+    open(os.path.join(os.path.dirname(sys.argv[1]), name), 'w', encoding='utf-8').write(diff)
+    print(name)
+PY
+```
+
+Expected: `tests.patch` and `rest.patch`.
+
+- [ ] **Step 1: Change the tests**
+
+Run: `git apply "$(dirname "$BRIEF")/tests.patch"`
+
+Patch `tests.patch`:
+
+```diff
+diff --git a/src/modules/import/dbf.test.ts b/src/modules/import/dbf.test.ts
+index d6754fa..6ca7045 100644
+--- a/src/modules/import/dbf.test.ts
++++ b/src/modules/import/dbf.test.ts
+@@ -8,11 +8,11 @@ const AMOUNT: RawField = { name: 'AMOUNT', letter: 'N', length: 8, decimals: 2 }
+ const DAY: RawField = { name: 'DAY', letter: 'D', length: 8 }
+ const PAID: RawField = { name: 'PAID', letter: 'L', length: 1 }
+ 
+-/** The one value of a table of one field and one row. */
+-function valueOf(letter: string, text: string) {
+-  const { rows } = readDbf(buildDbf([{ name: 'VALUE', letter, length: text.length }], [{ texts: [text] }]))
+-  return rows[0].values.VALUE
+-}
++/** A table of one field, VALUE, and one row. */
++const tableOf = (letter: string, text: string) =>
++  buildDbf([{ name: 'VALUE', letter, length: text.length }], [{ texts: [text] }])
++
++const valueOf = (letter: string, text: string) => readDbf(tableOf(letter, text)).rows[0].values.VALUE
+ 
+ /** What the reader says about a file it refuses. */
+ function refusal(bytes: Uint8Array): string {
+@@ -73,6 +73,7 @@ test.each<[string, string, string | boolean | null]>([
+   ['N', '5.', '5'],
+   ['D', '20000229', '2000-02-29'],
+   ['D', '19991231', '1999-12-31'],
++  ['D', '20230228', '2023-02-28'],
+   ['D', '00010101', '0001-01-01'],
+   ['L', 'T', true],
+   ['L', 't', true],
+@@ -99,11 +100,18 @@ test.each([
+   ...['2024 101', '2024-1-1', '0000000\0', '       1'].map((text) => ['D', text]),
+   ...['x', '1', '\0', '*'].map((text) => ['L', text]),
+ ])('refuses %s %j', (letter, text) => {
+-  const message = refusal(buildDbf([{ name: 'VALUE', letter, length: text.length }], [{ texts: [text] }]))
++  const message = refusal(tableOf(letter, text))
+   const type = { N: 'number', D: 'date', L: 'boolean' }[letter]
+   expect(message).toBe(`row 1, field 1 "VALUE": the value is not a ${type}`)
+ })
+ 
++test.each(
++  [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((days, index) => [String(index + 1).padStart(2, '0'), days])
++)('month %s of 2024 ends on day %i', (month, days) => {
++  expect(valueOf('D', `2024${month}${days}`)).toBe(`2024-${month}-${days}`)
++  expect(refusal(tableOf('D', `2024${month}${Number(days) + 1}`))).toContain('is not a date')
++})
++
+ test('a refusal names the row by its place in the file and the field, and never holds the value', () => {
+   const rows = [{ texts: ['Lamp  ', '    1.00'], deleted: true }, { texts: ['Chair ', '  98x765'] }]
+   const message = refusal(buildDbf([NAME, AMOUNT], rows))
+@@ -119,6 +127,18 @@ test('reads a text field longer than 255', () => {
+   expect(rows[0].values).toEqual({ NOTE: text, PAID: true })
+ })
+ 
++test('reads a table whose header and number of rows each take more than one byte', () => {
++  const fields = Array.from({ length: 8 }, (_, index) => ({ name: `F${index + 1}`, letter: 'N', length: 5 }))
++  const last = 65_537
++  const raw = Array.from({ length: last }, (_, index) => ({ texts: fields.map(() => String(index + 1).padStart(5)) }))
++  const { rows } = readDbf(buildDbf(fields, raw))
++  expect(rows).toHaveLength(last)
++  expect(rows[last - 1]).toEqual({
++    number: last,
++    values: Object.fromEntries(fields.map((field) => [field.name, String(last)])),
++  })
++})
++
+ test('a field of length 13 does not end the list of fields', () => {
+   const { rows } = readDbf(
+     buildDbf([{ name: 'CODE', letter: 'C', length: 13 }, PAID], [{ texts: ['A'.repeat(13), 'F'] }])
+@@ -252,8 +272,10 @@ test('plain Node loads the reader', () => {
+   execFileSync(process.execPath, ['src/modules/import/dbf.ts'], { stdio: 'pipe' })
+ })
+ 
+-test('the builder refuses a text that is not as long as its field, and a character that is not one byte', () => {
++test('the builder refuses what does not fit: a text, a character, and a number in the header', () => {
+   expect(() => buildDbf([NAME], [{ texts: ['Lamp'] }])).toThrow('row 1')
+   expect(() => buildDbf([PAID], [{ texts: [] }])).toThrow('row 1')
+   expect(() => buildDbf([PAID], [{ texts: ['€'] }])).toThrow('one byte')
++  const unfit = [{ length: 300 }, { decimals: 300 }, { letter: 'C', length: 70_000 }, { length: 2.5 }]
++  for (const wrong of unfit) expect(() => buildDbf([{ ...AMOUNT, ...wrong }], [])).toThrow('does not fit')
+ })
+```
+
+- [ ] **Step 2: Run the tests to see the builder's fail**
+
+Run: `npm test -- src/modules/import`
+Expected: 1 failed, 102 passed. `the builder refuses what does not fit: a text, a character, and a number in the header` fails with `expected [Function] to throw an error`: the builder wraps the number and says nothing.
+
+- [ ] **Step 3: Change the builder and the circuit's line, and run the tests to see them pass**
+
+Run: `git apply "$(dirname "$BRIEF")/rest.patch"`, then `npm test -- src/modules/import`
+Expected: 103 passed.
+
+Patch `rest.patch`:
+
+```diff
+diff --git a/docs/circuit/sectors/import.md b/docs/circuit/sectors/import.md
+index b733ecb..8896e58 100644
+--- a/docs/circuit/sectors/import.md
++++ b/docs/circuit/sectors/import.md
+@@ -8,6 +8,6 @@ Bringing in the books kept in the old accounting program, whose data files are d
+ 
+ ## How it is built
+ 
+-- Reading a table file and knowing what it means are two parts: `src/modules/import/dbf.ts` reads any dBase III table and knows nothing of the books. (#14)
++- Reading a table file and knowing what it means are two parts: `src/modules/import/dbf.ts` reads any dBase III table without memo fields and knows nothing of the books. (#14)
+ - A damaged table file is refused whole, never read in part, and the error message holds no value from the file. (#14)
+ - Amounts leave the reader as decimal text, never as JavaScript numbers. (#14)
+diff --git a/tests/fixtures/build-dbf.ts b/tests/fixtures/build-dbf.ts
+index af7ef54..2b12673 100644
+--- a/tests/fixtures/build-dbf.ts
++++ b/tests/fixtures/build-dbf.ts
+@@ -3,7 +3,8 @@ export type RawRow = { texts: string[]; deleted?: boolean }
+ 
+ /**
+  * The bytes of an invented dBase III table. Each character becomes one byte, its code from 0 to 255, and nothing is
+- * padded: a text is already as long as its field. The fields are not checked, so a test can ask for a wrong one.
++ * padded: a text is already as long as its field. Of a field only the numbers are checked, that they fit their bytes, so a
++ * test can ask for a wrong one.
+  */
+ export function buildDbf(fields: RawField[], rows: RawRow[]): Uint8Array {
+   const headerLength = 32 + 32 * fields.length + 1
+@@ -32,5 +33,10 @@ export function buildDbf(fields: RawField[], rows: RawRow[]): Uint8Array {
+ const zeros = (count: number) => '\0'.repeat(count)
+ 
+ /** A whole number as `size` characters, the lowest byte first. */
+-const uint = (value: number, size: number) =>
+-  Array.from({ length: size }, (_, place) => String.fromCharCode(Math.floor(value / 256 ** place) % 256)).join('')
++function uint(value: number, size: number): string {
++  if (!Number.isInteger(value) || value < 0 || value >= 256 ** size) {
++    throw new Error(`${value} does not fit in ${size} bytes`)
++  }
++  const bytes = Array.from({ length: size }, (_, place) => Math.floor(value / 256 ** place) % 256)
++  return String.fromCharCode(...bytes)
++}
+```
+
+- [ ] **Step 4: Prove that the other new tests can fail**
+
+The reader is right, so they pass at once. Put each fault into `src/modules/import/dbf.ts`, run `npm test -- src/modules/import`, note the names of the failing tests, and restore the file with `git checkout -- src/modules/import/dbf.ts` before the next.
+
+| Fault | Command | Expected |
+|---|---|---|
+| one byte of the header's length | `sed -i 's/view.getUint16(8, true)/bytes[8]/' src/modules/import/dbf.ts` | only `reads a table whose header and number of rows each take more than one byte` fails |
+| two bytes of the number of rows | `sed -i 's/view.getUint32(4, true)/view.getUint16(4, true)/' src/modules/import/dbf.ts` | the same test only |
+| wrong month lengths | `sed -i 's/leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31/leap ? 30 : 28, 31, 30, 31, 31, 31, 31, 31, 31, 31, 31/' src/modules/import/dbf.ts` | `month 02`, `month 06`, `month 09` and `month 11 of 2024 ends on day …` fail |
+
+At the end `git diff --stat -- src/modules/import/dbf.ts` prints nothing.
+
+- [ ] **Step 5: Lint and type check**
+
+Run: `npx eslint src/modules/import tests/fixtures && npx prettier --check src/modules/import tests/fixtures && npm run typecheck`
+Expected: all three exit 0.
+
+- [ ] **Step 6: Commit**
+
+```bash
+rm "$(dirname "$BRIEF")/tests.patch" "$(dirname "$BRIEF")/rest.patch"
+git add tests/fixtures/build-dbf.ts src/modules/import/dbf.test.ts docs/circuit/sectors/import.md
+git commit -m "test: refuse what does not fit a table, and read a large one (#14)"
 ```
