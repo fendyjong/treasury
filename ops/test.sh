@@ -86,4 +86,22 @@ same "$(certificate_name <<<"$signed_in")" treasury.example.ts.net 'the name of 
 same "$(certificate_name <<<"${signed_in/Running/NeedsLogin}")" '' 'the name of the page before the sign-in'
 same "$(certificate_name <<<$'{\n  "BackendState": "Running",\n  "CertDomains": null\n}')" '' 'without certificates'
 
+now_doing 'the lock while an interrupted script cleans up'
+cat >"$tmp/slow.sh" <<'EOT'
+. "$1"
+take_lock "$@"
+trap 'touch "$2/cleaning"; sleep 5' EXIT
+touch "$2/started"
+sleep 60
+EOT
+setsid bash "$tmp/slow.sh" "$ops/lib.sh" "$tmp" &
+slow=$!
+until [ -e "$tmp/started" ]; do sleep 0.1; done
+# As when the connection of the terminal is closed: every process of the script gets the signal.
+kill -HUP -- "-$slow"
+until [ -e "$tmp/cleaning" ]; do sleep 0.1; done
+! flock --nonblock "$XDG_STATE_HOME/treasury/lock" true || fail 'the lock is free before the script has ended'
+wait "$slow" || true
+flock --nonblock "$XDG_STATE_HOME/treasury/lock" true || fail 'the lock is still held'
+
 echo 'test: everything works'

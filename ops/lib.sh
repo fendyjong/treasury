@@ -15,7 +15,8 @@ die() {
 }
 
 # take_lock "$@": starts the script again under a lock, so only one of them runs at a time. `flock` holds the lock until
-# the script has ended, in whatever way; with --close nothing that the script started keeps holding it.
+# the script has ended, in whatever way; with --close nothing that the script started keeps holding it. Ctrl-C and a closed
+# connection reach flock as well, so it ignores them: the script then cleans up, and the lock has to last until that is done.
 take_lock() {
   if [ -n "${OPS_LOCKED:-}" ]; then
     unset OPS_LOCKED
@@ -23,7 +24,9 @@ take_lock() {
   fi
   mkdir -p "$state_dir"
   local code=0
-  OPS_LOCKED=1 flock --nonblock --close --conflict-exit-code 75 "$state_dir/lock" bash "$0" "$@" || code=$?
+  trap '' INT TERM HUP
+  OPS_LOCKED=1 flock --nonblock --close --conflict-exit-code 75 "$state_dir/lock" \
+    env --default-signal=INT,TERM,HUP bash "$0" "$@" || code=$?
   [ "$code" -ne 75 ] || die 'install.sh, update.sh or restore.sh is running already'
   exit "$code"
 }
@@ -73,9 +76,14 @@ read_mark() {
 write_mark() { sql postgres "comment on database $1 is 'installed $2'"; }
 
 # Removes what a preparation left behind: the containers that work on treasury_new, then treasury_new.
-drop_new() {
+# remove_containers <service>: those that `run` made and that are still there, because a script was killed
+remove_containers() {
   docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
-    --filter label=com.docker.compose.service=app-check | xargs --no-run-if-empty docker rm --force >/dev/null
+    --filter "label=com.docker.compose.service=$1" | xargs --no-run-if-empty docker rm --force >/dev/null
+}
+
+drop_new() {
+  remove_containers app-check
   sql postgres 'drop database if exists treasury_new with (force)'
 }
 
