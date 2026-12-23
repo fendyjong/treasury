@@ -1,0 +1,106 @@
+import { db } from '@/db/client'
+import { revalidatePath } from 'next/cache'
+import { DatabaseError } from 'pg'
+import 'server-only'
+import { AccessDenied, authorize, can, filterAllowed, requireUser } from './check'
+import { writeEvent } from './events'
+import { guarded } from './guard'
+import { cleanName } from './username'
+
+/** What the household page shows of the signed-in user's own household; null when they may not see it. */
+export async function ownHousehold() {
+  const user = await requireUser()
+  const household = { household: user.householdId }
+  if (!(await can('access.household.view', household))) return null
+
+  const { name, country } = await db
+    .selectFrom('households')
+    .select(['name', 'country'])
+    .where('id', '=', user.householdId)
+    .executeTakeFirstOrThrow()
+  const users = (await can('access.user.view', household))
+    ? await db
+        .selectFrom('users')
+        .select(['id', 'display_name as name'])
+        .where('household_id', '=', user.householdId)
+        .where('switched_off_at', 'is', null)
+        .orderBy('display_name')
+        .execute()
+    : []
+  const taxpayers = await db
+    .selectFrom('taxpayers')
+    .select(['id', 'name', 'kind'])
+    .where('household_id', '=', user.householdId)
+    .orderBy('name')
+    .execute()
+  const self = await db
+    .selectFrom('taxpayers')
+    .select('id')
+    .where('keeper_user_id', '=', user.id)
+    .where('is_self', '=', true)
+    .executeTakeFirst()
+
+  return {
+    name,
+    country,
+    users,
+    taxpayers: await filterAllowed('access.taxpayer.view', taxpayers, ({ id }) => ({ taxpayer: id })),
+    hasSelf: self !== undefined,
+  }
+}
+
+export type TaxpayerAnswer = { ok: true } | { ok: false; error: 'denied' | 'nameLength' } | null
+
+export async function addTaxpayer(_: TaxpayerAnswer, form: FormData): Promise<TaxpayerAnswer> {
+  'use server'
+  return guarded(async () => {
+    const { id: keeper_user_id, householdId: household_id } = await requireUser()
+    await authorize('access.taxpayer.create', { household: household_id })
+    const kind = form.get('kind')
+    if (kind !== 'person' && kind !== 'business') throw new AccessDenied('an unknown kind of taxpayer')
+    const name = cleanName(String(form.get('name') ?? ''))
+    if (!name) return { ok: false, error: 'nameLength' }
+
+    const is_self = kind === 'person' && form.has('isSelf')
+    try {
+      await db.transaction().execute(async (trx) => {
+        const { id } = await trx
+          .insertInto('taxpayers')
+          .values({ household_id, keeper_user_id, kind, name, is_self })
+          .returning('id')
+          .executeTakeFirstOrThrow()
+        await writeEvent(trx, { kind: 'taxpayer_created', actor: keeper_user_id, detail: { taxpayer: id } })
+      })
+    } catch (error) {
+      if (error instanceof DatabaseError && error.constraint === 'taxpayers_one_self_per_keeper') {
+        throw new AccessDenied('the user keeps a record of their own person already')
+      }
+      throw error
+    }
+    revalidatePath('/households')
+    return { ok: true }
+  })
+}
+
+export async function renameTaxpayer(_: TaxpayerAnswer, form: FormData): Promise<TaxpayerAnswer> {
+  'use server'
+  return guarded(async () => {
+    const { id: actor } = await requireUser()
+    const taxpayer = String(form.get('taxpayer') ?? '')
+    await authorize('access.taxpayer.edit', { taxpayer })
+    const name = cleanName(String(form.get('name') ?? ''))
+    if (!name) return { ok: false, error: 'nameLength' }
+
+    await db.transaction().execute(async (trx) => {
+      const { id } = await trx
+        .updateTable('taxpayers')
+        .set({ name })
+        .where('id', '=', taxpayer)
+        .returning('id')
+        .executeTakeFirstOrThrow()
+      await writeEvent(trx, { kind: 'taxpayer_renamed', actor, detail: { taxpayer: id } })
+    })
+    revalidatePath('/households')
+    return { ok: true }
+  })
+}
