@@ -1,5 +1,11 @@
 {
   "default_branch": "main",
+  "out_lap": null,
+  "validate": null,
+  "required_check": "ci",
+  "branch_prefix": "feat/",
+  "circuit_dir": "docs/circuit/",
+  "backlog_milestone": "Backlog",
   "worktree_dir": ".worktrees/",
   "plan_dir": "docs/plans/",
   "claim_expiry_hours": 24
