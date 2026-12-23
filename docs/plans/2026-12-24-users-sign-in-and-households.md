@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, pg, Postgres 19, Node's `crypto`, `qrcode`, Vitest, Playwright.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/11#issuecomment-8001126162 (version 7; the amendment brings #25 along)
+**Spec:** https://github.com/fendyjong/treasury/issues/11#issuecomment-8001126162 (version 9; Amendment 1 brings #25 along, Amendment 3 is the sweep)
 
 ## Global Constraints
 
@@ -27,7 +27,7 @@
 - No REST or JSON endpoint, no route file. No component holds a literal screen text. Keep it simple, and use the components in `src/components/`.
 - No DOM library and nothing new in `vitest.config.mts`. The one new library is `qrcode` 1.5.4, with `@types/qrcode` 1.5.6 for development.
 - A database test empties the tables with `resetDatabase()` in `beforeEach`. `src/db/client.test.ts` writes to no table and needs none.
-- The files under `docs/circuit/` are not edited: they already say what this plan builds.
+- The files under `docs/circuit/` are not edited: they already say what this plan builds. The one line of Task 11 is the exception.
 - `SECRET_KEY` is in the settings file already. Nobody edits that file.
 - Nobody weakens, excludes or lowers a security check. A finding stops that part of the race and goes to the owner.
 
@@ -45,6 +45,7 @@
 | 2 | 4, 5 | both use the schema and the rules; disjoint files |
 | 3 | 6, 7, 8 | all use the session and the check; disjoint files |
 | 4 | 9 | the pages join everything; the browser tests need all of it |
+| 5 | 10, 11, 12 | the sweep; disjoint files, none depends on another |
 
 ### Task 1: The tables, the settings and the screen text
 
@@ -3830,3 +3831,658 @@ git commit -m "feat: the sign-in pages, and every page asks for a signed-in user
 |---|---|---|
 | delete `await requireUser()` from `src/app/(app)/tax/page.tsx` | `src/app/(app)/pages.test.ts` | `every page under the sidebar asks for a signed-in user first`, naming `tax/page.tsx` |
 | in the same page, move it below `getTranslations` | the same | the same |
+
+## Sweep
+
+From review #1 at 2c0278d, by Amendment 3 (version 9) of the spec. The names M1 to M14 are those of the review's report.
+
+### Task 10: One spelling for a password, an even refusal, and the guards of signing in
+
+**Files:**
+- Modify: `src/modules/access/password.ts`
+- Modify: `src/modules/access/sign-in.ts`
+- Test: `src/modules/access/password.test.ts`
+- Test: `src/modules/access/secret-box.test.ts`
+- Test: `src/modules/access/sign-in.test.ts`
+
+**Interfaces:**
+- Depends: 1, 3, 4, 6
+- Model: standard
+- Consumes: `password.ts` and `secret-box.ts` from Task 3, `sign-in.ts` from Task 6, `test-support.ts` from Task 1, the session from Task 4.
+- Produces: `hashPassword`, `isPassword` and `isPasswordLength` as before, which now read a password in its NFKC spelling (M13); `signIn` hashes once for a user who is switched off or not set up (M14).
+
+- [ ] **Step 1: Take over the tests alone**
+
+Patch `src/modules/access/password.test.ts`:
+
+````diff
+diff --git a/src/modules/access/password.test.ts b/src/modules/access/password.test.ts
+index f261df1..e91eee0 100644
+--- a/src/modules/access/password.test.ts
++++ b/src/modules/access/password.test.ts
+@@ -1,3 +1,4 @@
++import { scryptSync } from 'node:crypto'
+ import { expect, test } from 'vitest'
+ import { hashPassword, isPassword, isPasswordLength } from './password'
+ 
+@@ -9,6 +10,22 @@ test('a hash accepts its password and refuses another', async () => {
+   expect(await hashPassword('one long example')).not.toBe(stored)
+ })
+ 
++test('a hash is what scrypt gives at N = 2^17, r = 8, p = 1', async () => {
++  const [, , , , salt, result] = (await hashPassword('one long example')).split('$')
++  const options = { N: 131_072, r: 8, p: 1, maxmem: 2 ** 28 }
++  const expected = scryptSync('one long example', Buffer.from(salt, 'base64'), 32, options)
++  expect(result).toBe(expected.toString('base64'))
++})
++
++test.each([
++  ['an accented letter', 'caf\u00e9 di pojok', 'cafe\u0301 di pojok'],
++  ['full-width digits', 'contoh 12345', 'contoh \uff11\uff12\uff13\uff14\uff15'],
++])('%s opens in either spelling', async (_, one, other) => {
++  const cost = { log: 10, r: 8, p: 1 }
++  expect(await isPassword(other, await hashPassword(one, cost))).toBe(true)
++  expect(await isPassword(one, await hashPassword(other, cost))).toBe(true)
++})
++
+ test('a hash made at another cost still verifies', async () => {
+   const stored = await hashPassword('one long example', { log: 10, r: 4, p: 2 })
+   expect(stored).toMatch(/^scrypt\$10\$4\$2\$/)
+@@ -23,5 +40,6 @@ test.each([
+   [201, false],
+ ])('a password of %i characters: %s', (length, allowed) => {
+   expect(isPasswordLength('é'.repeat(length))).toBe(allowed)
++  expect(isPasswordLength('e\u0301'.repeat(length))).toBe(allowed)
+   expect(isPasswordLength('😀'.repeat(length))).toBe(allowed)
+ })
+````
+
+Patch `src/modules/access/secret-box.test.ts`:
+
+````diff
+diff --git a/src/modules/access/secret-box.test.ts b/src/modules/access/secret-box.test.ts
+index a529e15..09f0b0d 100644
+--- a/src/modules/access/secret-box.test.ts
++++ b/src/modules/access/secret-box.test.ts
+@@ -1,4 +1,4 @@
+-import { randomBytes } from 'node:crypto'
++import { createDecipheriv, randomBytes } from 'node:crypto'
+ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+ import { seal, unseal } from './secret-box'
+ 
+@@ -20,6 +20,14 @@ test('what is encrypted decrypts, and is new each time', () => {
+   expect(seal(plain)).not.toEqual(sealed)
+ })
+ 
++test('the nonce comes first, then the tag, then the ciphertext', () => {
++  const sealed = seal(plain)
++  const key = Buffer.from(process.env.SECRET_KEY!, 'hex')
++  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12), { authTagLength: 16 })
++  decipher.setAuthTag(sealed.subarray(12, 28))
++  expect(Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()])).toEqual(plain)
++})
++
+ test.each([0, 12, 28])('a change of byte %i fails', (index) => {
+   const sealed = seal(plain)
+   sealed[index] ^= 1
+````
+
+Patch `src/modules/access/sign-in.test.ts`:
+
+````diff
+diff --git a/src/modules/access/sign-in.test.ts b/src/modules/access/sign-in.test.ts
+index 2279c0d..25695ca 100644
+--- a/src/modules/access/sign-in.test.ts
++++ b/src/modules/access/sign-in.test.ts
+@@ -4,7 +4,7 @@ import { sql } from 'kysely'
+ import { spawnSync } from 'node:child_process'
+ import { randomBytes } from 'node:crypto'
+ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+-import { hashPassword } from './password'
++import { hashPassword, isPassword } from './password'
+ import { seal } from './secret-box'
+ import { currentUser } from './session'
+ import { hashSetupCode, newSetupCode } from './setup-code'
+@@ -14,6 +14,7 @@ import { codeAt, fromBase32, newKey, stepAt, toBase32 } from './totp'
+ 
+ vi.mock('next/headers', () => import('./test-support'))
+ vi.mock('next/navigation', () => import('./test-support'))
++vi.mock('./password', { spy: true })
+ 
+ const password = 'one long example'
+ const key = newKey()
+@@ -79,6 +80,27 @@ test('every refusal gives the same answer', async () => {
+   expect(await events()).toEqual(Array(4).fill(['sign_in_failed', null, user, null]))
+ })
+ 
++test.each([
++  ['switched off', { switched_off_at: new Date() }],
++  ['not set up', { password_hash: null, totp_secret: null }],
++])('a user who is %s is refused as slowly as any other', async (_, more) => {
++  await db.updateTable('users').set(more).execute()
++  vi.mocked(hashPassword).mockClear()
++  vi.mocked(isPassword).mockClear()
++  expect(await attempt()).toEqual(answer('failed'))
++  expect(vi.mocked(hashPassword).mock.calls).toEqual([[password]])
++  expect(isPassword).not.toHaveBeenCalled()
++})
++
++test('a reset while the password is checked leaves no session', async () => {
++  vi.mocked(isPassword).mockImplementationOnce(async () => {
++    await db.updateTable('users').set({ password_hash: null, totp_secret: null }).execute()
++    return true
++  })
++  expect(await attempt()).toEqual(answer('failed'))
++  expect(await db.selectFrom('sessions').selectAll().execute()).toEqual([])
++})
++
+ test('a code works once, also when it is sent twice at the same time', async () => {
+   const same = code()
+   const both = await Promise.allSettled([attempt({ code: same }), attempt({ code: same })])
+@@ -154,6 +176,8 @@ const finish = (setupCode: string, more: Record<string, string> = {}) => {
+ test('the setup shows a new key, stores nothing before the last step, and signs in', async () => {
+   const setupCode = await giveSetupCode()
+   const before = await row()
++  const other = await addUser(await addHousehold())
++  await signInAs(other)
+   await signInAs(user)
+   setCookie('locale', 'zh')
+ 
+@@ -175,7 +199,8 @@ test('the setup shows a new key, stores nothing before the last step, and signs
+ 
+   expect(await currentUser()).toMatchObject({ id: user, locale: 'zh' })
+   expect(cookieOf('locale')?.value).toBe('zh')
+-  expect(await db.selectFrom('sessions').selectAll().execute()).toHaveLength(1)
++  const sessions = await db.selectFrom('sessions').select('user_id').execute()
++  expect(sessions.map(({ user_id }) => user_id).sort()).toEqual([user, other].sort())
+   expect(await events()).toEqual([['setup_done', user, null, null]])
+ 
+   const again = { username: 'budi', password: chosen }
+````
+
+
+- [ ] **Step 2: Run them to see the new behaviour fail**
+
+Run: `npm test -- src/modules/access/password.test.ts src/modules/access/secret-box.test.ts src/modules/access/sign-in.test.ts`
+Expected: FAIL in `an accented letter opens in either spelling`, `full-width digits opens in either spelling`, two of `a password of … characters`, and `a user who is switched off …` and `a user who is not set up is refused as slowly as any other`. The other tests pass: they prove guards that are there already, and Step 6 shows them failing.
+
+- [ ] **Step 3: Take over the code**
+
+Patch `src/modules/access/password.ts`:
+
+````diff
+diff --git a/src/modules/access/password.ts b/src/modules/access/password.ts
+index b19c24d..5613f9e 100644
+--- a/src/modules/access/password.ts
++++ b/src/modules/access/password.ts
+@@ -4,16 +4,20 @@ import 'server-only'
+ /** The cost of a new hash: N is 2 to the power of `log`. Each hash carries its own, so raising it keeps the old ones. */
+ const COST = { log: 17, r: 8, p: 1 }
+ 
++/** One letter can be typed as other characters on another device. NFKC gives them one spelling. */
++const oneSpelling = (password: string) => password.normalize('NFKC')
++
+ function derive(password: string, salt: Buffer, { log, r, p }: typeof COST) {
+   const N = 2 ** log
+   return new Promise<Buffer>((resolve, reject) => {
+     // scrypt needs 128 * N * r bytes and a little more, which is above Node's own limit.
+-    scrypt(password, salt, 32, { N, r, p, maxmem: 256 * N * r }, (error, key) => (error ? reject(error) : resolve(key)))
++    const options = { N, r, p, maxmem: 256 * N * r }
++    scrypt(oneSpelling(password), salt, 32, options, (error, key) => (error ? reject(error) : resolve(key)))
+   })
+ }
+ 
+ export function isPasswordLength(password: string) {
+-  const { length } = [...password]
++  const { length } = [...oneSpelling(password)]
+   return length >= 12 && length <= 200
+ }
+ 
+````
+
+Patch `src/modules/access/sign-in.ts`:
+
+````diff
+diff --git a/src/modules/access/sign-in.ts b/src/modules/access/sign-in.ts
+index 0353414..eb7d4da 100644
+--- a/src/modules/access/sign-in.ts
++++ b/src/modules/access/sign-in.ts
+@@ -58,12 +58,10 @@ export async function signIn(_: SignInAnswer, form: FormData): Promise<SignInAns
+ 
+   const { id, password_hash, totp_secret, totp_last_step } = user
+   let step: number | null = null
+-  if (
+-    !user.switched_off_at &&
+-    password_hash &&
+-    totp_secret &&
+-    (await isPassword(field(form, 'password'), password_hash))
+-  ) {
++  if (user.switched_off_at || !password_hash || !totp_secret) {
++    // As slow as the check of a password: a quick refusal would tell that the account is not in use.
++    await hashPassword(field(form, 'password'))
++  } else if (await isPassword(field(form, 'password'), password_hash)) {
+     const last = totp_last_step === null ? null : Number(totp_last_step)
+     step = acceptedStep(unseal(totp_secret), field(form, 'code'), last)
+   }
+````
+
+
+- [ ] **Step 4: Run the tests, the types and the lint**
+
+Run: the command of Step 2
+Expected: PASS
+
+Run: `npm run typecheck && npm run lint`
+Expected: both pass
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/modules/access
+git commit -m "fix: one spelling for a password and an even refusal, and tests for the guards of signing in (#11)"
+```
+
+- [ ] **Step 6: Prove the guards**
+
+| Break | Test file | Fails |
+|---|---|---|
+| `password.ts`: `2 ** log` becomes `2 ** (log - 1)` (M5) | `password.test.ts` | `a hash is what scrypt gives at N = 2^17, r = 8, p = 1` |
+| `secret-box.ts`: `seal` returns the nonce, the ciphertext, then the tag, and `unseal` reads them so: `sealed.subarray(-TAG)` and `sealed.subarray(NONCE, -TAG)` (M5) | `secret-box.test.ts` | `the nonce comes first, then the tag, then the ciphertext` |
+| `sign-in.ts`: delete `.where('password_hash', '=', password_hash)` (M1) | `sign-in.test.ts` | `a reset while the password is checked leaves no session` |
+| `sign-in.ts`: drop the `where` when `finishSetup` deletes from `sessions` (M4) | `sign-in.test.ts` | `the setup shows a new key, ...` |
+
+### Task 11: Ids as they are stored, a name for each form, and the guards of the permission check
+
+**Files:**
+- Modify: `src/modules/access/check.ts`
+- Modify: `src/modules/access/households.ts`
+- Modify: `src/modules/access/taxpayer-forms.tsx`
+- Modify: `docs/development.md`
+- Modify: `docs/circuit/sectors/access.md`
+- Test: `src/modules/access/check.test.ts`
+- Test: `src/modules/access/households.test.tsx`
+
+**Interfaces:**
+- Depends: 1, 2, 4, 7
+- Model: standard
+- Consumes: `check.ts` and `decide.ts` from Task 4, the household page's files from Task 7, `test-support.ts` from Task 1, the notes from Task 2.
+- Produces: `can` as before, which now asks `decide` with ids in lower case (M9); the event `taxpayer_renamed` with the id as stored (M9); a rename form named after its taxpayer (M10).
+
+- [ ] **Step 1: Take over the tests alone**
+
+Patch `src/modules/access/check.test.ts`:
+
+````diff
+diff --git a/src/modules/access/check.test.ts b/src/modules/access/check.test.ts
+index 3723e70..52b1054 100644
+--- a/src/modules/access/check.test.ts
++++ b/src/modules/access/check.test.ts
+@@ -2,6 +2,7 @@ import { resetDatabase } from '@/db/test-reset'
+ import { randomUUID } from 'node:crypto'
+ import { beforeEach, expect, test, vi } from 'vitest'
+ import { AccessDenied, authorize, can, filterAllowed, requireUser, type Resource } from './check'
++import { decide } from './decide'
+ import { guarded } from './guard'
+ import { addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
+ 
+@@ -53,6 +54,17 @@ test('the keeper sees their own private record', async () => {
+   expect(await can('access.taxpayer.view', { taxpayer, owner: users.keeper, private: true })).toBe(true)
+ })
+ 
++test('an id in capital letters is the same id', async () => {
++  await signInAs(users.member)
++  expect(await can('access.household.view', { household: household.toUpperCase() })).toBe(true)
++  expect(await can('access.taxpayer.view', { taxpayer, owner: users.member.toUpperCase(), private: true })).toBe(true)
++})
++
++test('the built-in rule refuses a household action it does not list', async () => {
++  await signInAs(users.keeper)
++  expect(await decide(await requireUser(), 'books.household.close', { household })).toBe(false)
++})
++
+ test('an id that is no UUID, or matches nothing, is refused', async () => {
+   await signInAs(users.keeper)
+   for (const id of ['', '1', `${taxpayer}x`, `${taxpayer}\n`, "' or true --"]) {
+````
+
+Patch `src/modules/access/households.test.tsx`:
+
+````diff
+diff --git a/src/modules/access/households.test.tsx b/src/modules/access/households.test.tsx
+index c994657..3f85df7 100644
+--- a/src/modules/access/households.test.tsx
++++ b/src/modules/access/households.test.tsx
+@@ -98,6 +98,29 @@ test('whoever may not see the household gets the refusal and nothing else', asyn
+   expect(html).not.toContain('Rumah Contoh')
+ })
+ 
++test('whoever may not see the users gets no name of one', async () => {
++  vi.mocked(decide).mockResolvedValueOnce(true).mockResolvedValueOnce(false)
++  const html = await page()
++  expect(html).toContain('Rumah Contoh')
++  expect(html).not.toContain('Budi Contoh')
++  expect(html).not.toContain('Siti Contoh')
++})
++
++test('whoever may not add a taxpayer is denied, and nothing is stored', async () => {
++  vi.mocked(decide).mockResolvedValueOnce(false)
++  expect(await add({ name: 'Contoh', kind: 'person' })).toEqual(denied)
++  expect(await taxpayers()).toEqual([])
++  expect(await events()).toEqual([])
++})
++
++test('each rename form carries the name of its taxpayer', async () => {
++  await addTaxpayerOf(budi, household, 'Toko Contoh')
++  await addTaxpayerOf(budi, household, 'Warung Contoh')
++  const html = await page()
++  for (const name of ['Toko Contoh', 'Warung Contoh'])
++    expect(html).toMatch(new RegExp(`<form[^>]* aria-label="${name}"`))
++})
++
+ test('adds a person and a business, kept by the user, and writes the events', async () => {
+   expect(await add({ name: ' Budi Contoh ', kind: 'person', isSelf: 'on' })).toEqual({ ok: true })
+   // The box is ignored for a business.
+@@ -129,7 +152,8 @@ test('a second record of oneself and an unknown kind are denied, and nothing is
+ test('renames a taxpayer the user keeps and no other', async () => {
+   const own = await addTaxpayerOf(budi, household, 'Lama')
+   const other = await addTaxpayerOf(siti, household, 'Rahasia Contoh')
+-  expect(await rename(own, ' Baru ')).toEqual({ ok: true })
++  // The event holds the id as it is stored, also when the form spells it in capital letters.
++  expect(await rename(own.toUpperCase(), ' Baru ')).toEqual({ ok: true })
+   for (const id of [other, randomUUID(), 'x', '']) expect(await rename(id, 'Baru')).toEqual(denied)
+ 
+   expect((await taxpayers()).map(({ name }) => name)).toEqual(['Baru', 'Rahasia Contoh'])
+````
+
+
+- [ ] **Step 2: Run them to see the new behaviour fail**
+
+Run: `npm test -- src/modules/access/check.test.ts src/modules/access/households.test.tsx`
+Expected: FAIL in `an id in capital letters is the same id`, `renames a taxpayer the user keeps and no other` and `each rename form carries the name of its taxpayer`. The other tests pass: they prove guards that are there already, and Step 6 shows them failing.
+
+- [ ] **Step 3: Take over the code and the notes**
+
+The line in the circuit is the amendment's own, at the place it names. Nothing else under `docs/circuit/` changes.
+
+Patch `src/modules/access/check.ts`:
+
+````diff
+diff --git a/src/modules/access/check.ts b/src/modules/access/check.ts
+index bb55de6..f666219 100644
+--- a/src/modules/access/check.ts
++++ b/src/modules/access/check.ts
+@@ -8,7 +8,8 @@ export { currentUser, type User }
+ 
+ /**
+  * What a question is about: a household as a whole, or what is kept under a taxpayer. `owner` is the user who owns the
+- * record, `private` is true when they keep it private, and `id` is the record's own.
++ * record, `private` is true when they keep it private, and `id` is the record's own. The caller loads the record itself
++ * and takes `owner` and `private` from the stored row, never from a form or an address.
+  */
+ export type Resource = { household: string } | { taxpayer: string; owner?: string; private?: boolean; id?: string }
+ 
+@@ -44,7 +45,17 @@ export async function can(action: string, resource: Resource): Promise<boolean>
+   if (!user) return false
+   const ids = 'household' in resource ? [resource.household] : [resource.taxpayer, resource.owner, resource.id]
+   if (!ids.every((id) => id === undefined || UUID.test(id))) return false
+-  return decide(user, action, resource)
++  // Ids are compared as texts, and the database writes them in lower case.
++  const stored =
++    'household' in resource
++      ? { household: resource.household.toLowerCase() }
++      : {
++          ...resource,
++          taxpayer: resource.taxpayer.toLowerCase(),
++          owner: resource.owner?.toLowerCase(),
++          id: resource.id?.toLowerCase(),
++        }
++  return decide(user, action, stored)
+ }
+ 
+ /** Does nothing when `can` is true. Otherwise redirects to the sign-in page, or throws `AccessDenied` for a signed-in user. */
+````
+
+Patch `src/modules/access/households.ts`:
+
+````diff
+diff --git a/src/modules/access/households.ts b/src/modules/access/households.ts
+index 6f4ebb9..fa7e2ad 100644
+--- a/src/modules/access/households.ts
++++ b/src/modules/access/households.ts
+@@ -92,8 +92,13 @@ export async function renameTaxpayer(_: TaxpayerAnswer, form: FormData): Promise
+     if (!name) return { ok: false, error: 'nameLength' }
+ 
+     await db.transaction().execute(async (trx) => {
+-      await trx.updateTable('taxpayers').set({ name }).where('id', '=', taxpayer).execute()
+-      await writeEvent(trx, { kind: 'taxpayer_renamed', actor, detail: { taxpayer } })
++      const { id } = await trx
++        .updateTable('taxpayers')
++        .set({ name })
++        .where('id', '=', taxpayer)
++        .returning('id')
++        .executeTakeFirstOrThrow()
++      await writeEvent(trx, { kind: 'taxpayer_renamed', actor, detail: { taxpayer: id } })
+     })
+     revalidatePath('/households')
+     return { ok: true }
+````
+
+Patch `src/modules/access/taxpayer-forms.tsx`:
+
+````diff
+diff --git a/src/modules/access/taxpayer-forms.tsx b/src/modules/access/taxpayer-forms.tsx
+index a31f51f..28f0fc3 100644
+--- a/src/modules/access/taxpayer-forms.tsx
++++ b/src/modules/access/taxpayer-forms.tsx
+@@ -54,7 +54,7 @@ export function RenameTaxpayerForm({ action, id, name }: { action: Action; id: s
+   const [answer, submit, pending] = useActionState(action, null)
+ 
+   return (
+-    <form action={submit} className="space-y-2">
++    <form action={submit} aria-label={name} className="space-y-2">
+       <input type="hidden" name="taxpayer" value={id} />
+       <div className="flex gap-2">
+         <Input name="name" aria-label={t('name')} defaultValue={name} required />
+````
+
+Patch `docs/development.md`:
+
+````diff
+diff --git a/docs/development.md b/docs/development.md
+index ba96184..edf2030 100644
+--- a/docs/development.md
++++ b/docs/development.md
+@@ -54,7 +54,8 @@ nothing and say nothing.
+   A route may exist only under `src/app/direct/`, to send a stored file or the assistant's answer to a signed-in member.
+ - Every page under `src/app/(app)/` calls `requireUser` first; a layout protects nothing. Every server action and every
+   function that reads data asks `can`, `authorize` or `requireUser` of `src/modules/access/check.ts` itself. An action
+-  wraps its body in `guarded`, and a page returns `<Denied />` when `can` is false. A part declares its actions in
++  wraps its body in `guarded`, and a page returns `<Denied />` when `can` is false. A caller loads the record itself and
++  takes `owner` and `private` from the stored row, never from a form or an address. A part declares its actions in
+   `access_actions`, by its own migration.
+ - `src/db/client.ts` is the one database client. It works on the server only.
+ - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not
+````
+
+Patch `docs/circuit/sectors/access.md`:
+
+````diff
+diff --git a/docs/circuit/sectors/access.md b/docs/circuit/sectors/access.md
+index e7c3e44..753e786 100644
+--- a/docs/circuit/sectors/access.md
++++ b/docs/circuit/sectors/access.md
+@@ -15,6 +15,7 @@ Users, sign-in, households, taxpayers, and who may do what.
+ ## How it is built
+ 
+ - Every other part asks the permission check in `src/modules/access/check.ts` and never decides access itself. Every page under the sidebar calls `requireUser` first, because a layout is not rendered again between pages. (#11)
++- The authenticators' keys are encrypted with `SECRET_KEY`, which lies in the settings and not in the database, so a database without the settings has no working authenticator. (#11)
+ - Each part declares its actions, `<part>.<kind>.<verb>`, in `access_actions` by its own migration, with the scope `taxpayer` or `household`. (#11)
+ - A record kept under a taxpayer stores the taxpayer, never the household, so it moves with the taxpayer. (#11)
+ - A reference to a user, household or taxpayer never cascades on delete, so the database refuses to delete one that has records. `sessions` and `sign_in_attempts` are the only tables that cascade. (#11)
+````
+
+
+- [ ] **Step 4: Run the tests, the types and the lint**
+
+Run: the command of Step 2
+Expected: PASS
+
+Run: `npm run typecheck && npm run lint`
+Expected: both pass
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/modules/access docs/development.md docs/circuit/sectors/access.md
+git commit -m "fix: ids as they are stored and a name for each rename form, and tests for the guards of the check (#11)"
+```
+
+- [ ] **Step 6: Prove the guards**
+
+A break in `households.ts` may also fail the test that runs next, because the answer prepared for `decide` was not used up.
+
+| Break | Test file | Fails |
+|---|---|---|
+| `households.ts`: delete the `authorize` line of `addTaxpayer` (M2) | `households.test.tsx` | `whoever may not add a taxpayer is denied, and nothing is stored` |
+| `households.ts`: `true` in place of `(await can('access.user.view', household))` (M2) | `households.test.tsx` | `whoever may not see the users gets no name of one` |
+| `decide.ts`: drop `&& IN_OWN_HOUSEHOLD.includes(action)` (M3) | `check.test.ts` | `the built-in rule refuses a household action it does not list` |
+
+### Task 12: The guards of the tables and of the administrator's command
+
+**Files:**
+- Test: `src/modules/access/schema.test.ts`
+- Test: `scripts/admin.test.ts`
+
+**Interfaces:**
+- Depends: 1, 5
+- Model: cheapest
+- Consumes: the migration from Task 1 and `scripts/admin.ts` from Task 5.
+- Produces: tests only.
+
+- [ ] **Step 1: Take over the tests**
+
+Patch `src/modules/access/schema.test.ts`:
+
+````diff
+diff --git a/src/modules/access/schema.test.ts b/src/modules/access/schema.test.ts
+index b41958e..3af1f74 100644
+--- a/src/modules/access/schema.test.ts
++++ b/src/modules/access/schema.test.ts
+@@ -49,7 +49,7 @@ test('a user keeps one record of their own person, and a business is nobody', as
+   await add('person', true)
+   await add('person', false)
+   await expect(add('person', true)).rejects.toThrow('taxpayers_one_self_per_keeper')
+-  await expect(add('business', true)).rejects.toThrow('check constraint')
++  await expect(add('business', true)).rejects.toThrow('"taxpayers_check"')
+ })
+ 
+ test.each(['Ab.c', 'ab', 'a'.repeat(33), 'a b c', 'abc\n'])('the user name %j is refused', async (username) => {
+@@ -57,6 +57,24 @@ test.each(['Ab.c', 'ab', 'a'.repeat(33), 'a b c', 'abc\n'])('the user name %j is
+   await expect(user(username, id)).rejects.toThrow('users_username_check')
+ })
+ 
++test.each([
++  ['households_country_check', sql`insert into households (name, country) values ('Contoh', 'Id')`],
++  [
++    'users_locale_check',
++    sql`insert into users (household_id, username, display_name, locale)
++      values (gen_random_uuid(), 'budi', 'Budi Contoh', 'fr')`,
++  ],
++  [
++    'taxpayers_kind_check',
++    sql`insert into taxpayers (household_id, keeper_user_id, name, kind)
++      values (gen_random_uuid(), gen_random_uuid(), 'Contoh', 'trust')`,
++  ],
++  ['access_actions_name_check', sql`insert into access_actions (name) values ('books.close')`],
++  ['access_actions_scope_check', sql`insert into access_actions (name, scope) values ('books.entry.view', 'user')`],
++])('%s refuses another value', async (constraint, insert) => {
++  await expect(insert.execute(db)).rejects.toThrow(`"${constraint}"`)
++})
++
+ test('nothing with records is deleted, and only sessions and attempts go with a user', async () => {
+   const { id: household_id } = await household('A')
+   const { id: user_id } = await user('budi', household_id)
+````
+
+Patch `scripts/admin.test.ts`:
+
+````diff
+diff --git a/scripts/admin.test.ts b/scripts/admin.test.ts
+index 421012e..a234b99 100644
+--- a/scripts/admin.test.ts
++++ b/scripts/admin.test.ts
+@@ -2,9 +2,10 @@ import { db } from '@/db/client'
+ import { resetDatabase } from '@/db/test-reset'
+ import { hashSetupCode } from '@/modules/access/setup-code'
+ import { addHousehold, addUser, signInAs } from '@/modules/access/test-support'
++import { sql } from 'kysely'
+ import { spawn } from 'node:child_process'
+ import { text } from 'node:stream/consumers'
+-import { beforeEach, expect, test } from 'vitest'
++import { beforeEach, expect, test, vi } from 'vitest'
+ 
+ beforeEach(resetDatabase)
+ 
+@@ -53,6 +54,23 @@ test('two runs of init at once create one user', async () => {
+   expect(await db.selectFrom('households').selectAll().execute()).toHaveLength(1)
+ })
+ 
++test('init waits for whoever is writing users', async () => {
++  const run = await db.transaction().execute(async (trx) => {
++    await sql`lock table users in row share mode`.execute(trx)
++    const waiting = init()
++    const isWaiting = async () => {
++      const { rows } = await sql`select from pg_locks where relation = 'users'::regclass and not granted
++        and database = (select oid from pg_database where datname = current_database())`.execute(db)
++      expect(rows).toHaveLength(1)
++    }
++    await vi.waitFor(isWaiting, { timeout: 30_000, interval: 50 })
++    expect(await users()).toEqual([])
++    return { waiting }
++  })
++  expect((await run.waiting).status).toBe(0)
++  expect(await users()).toHaveLength(1)
++})
++
+ test.each([
+   ['an empty name', { household: '' }, 'missing or empty'],
+   ['a name of spaces', { household: '  ' }, '1 to 100 characters'],
+@@ -97,6 +115,7 @@ test('reset gives a user alone in the related households a new setup code and en
+   const user = await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow()
+   expect(user).toMatchObject({ password_hash: null, totp_secret: null, totp_last_step: null })
+   expect(user.setup_code_hash).toEqual(hashSetupCode(code))
++  expect((user.setup_code_expires_at!.getTime() - Date.now()) / 86_400_000).toBeCloseTo(7, 1)
+   expect(await db.selectFrom('sessions').selectAll().execute()).toEqual([])
+   expect(await db.selectFrom('sign_in_attempts').selectAll().execute()).toEqual([])
+   expect(await events()).toEqual([{ kind: 'admin_reset', actor_user_id: null, subject_user_id: id, detail: null }])
+````
+
+
+- [ ] **Step 2: Run the tests, the types and the lint**
+
+Run: `npm test -- src/modules/access/schema.test.ts scripts/admin.test.ts`
+Expected: PASS
+
+Run: `npm run typecheck && npm run lint`
+Expected: both pass
+
+- [ ] **Step 3: Commit**
+
+```bash
+git add src/modules/access/schema.test.ts scripts/admin.test.ts
+git commit -m "test: the guards of the tables and of the administrator's command (#11)"
+```
+
+- [ ] **Step 4: Prove the guards**
+
+The migration is changed for a break only, and put back. A test run makes a database of its own from it.
+
+| Break | Test file | Fails |
+|---|---|---|
+| migration: delete `check (country ~ '^[A-Z]{2}$')` (M6) | `schema.test.ts` | `households_country_check refuses another value` |
+| migration: delete `check (locale in ('id', 'en', 'zh'))` (M6) | `schema.test.ts` | `users_locale_check refuses another value` |
+| migration: delete `check (kind in ('person', 'business'))` (M6) | `schema.test.ts` | `taxpayers_kind_check refuses another value` |
+| migration: delete `check (name ~ '^[a-z]+\.[a-z]+\.[a-z]+$')` (M6) | `schema.test.ts` | `access_actions_name_check refuses another value` |
+| migration: delete `check (scope in ('taxpayer', 'household'))` (M6) | `schema.test.ts` | `access_actions_scope_check refuses another value` |
+| `scripts/admin.ts`: `new Date()` in place of `setupCodeExpiry()` in `reset` (M7) | `admin.test.ts` | `reset gives a user alone in the related households ...` |
+| `scripts/admin.ts`: delete the line `lock table users in exclusive mode` (M8) | `admin.test.ts` | `init waits for whoever is writing users` |
