@@ -13,6 +13,7 @@
     "db:migrate": "bash scripts/with-env.sh node scripts/migrate.mjs",
     "db:types": "bash scripts/with-env.sh node scripts/db-types.mjs",
     "db:reset": "bash scripts/with-env.sh node scripts/db-admin.mjs reset",
+    "admin": "bash scripts/with-env.sh node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts",
     "check": "bash scripts/with-env.sh bash scripts/check.sh"
   },
   "dependencies": {
