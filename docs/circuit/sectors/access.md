@@ -17,6 +17,7 @@ Users, sign-in, households, taxpayers, and who may do what.
 ## How it is built
 
 - Every other part asks the permission check in `src/modules/access/check.ts` and never decides access itself. Every page under the sidebar calls `requireUser` first, because a layout is not rendered again between pages. (#11)
+- The authenticators' keys are encrypted with `SECRET_KEY`, which lies in the settings and not in the database, so a database without the settings has no working authenticator. (#11)
 - Each part declares its actions, `<part>.<kind>.<verb>`, in `access_actions` by its own migration, with the scope `taxpayer` or `household`. (#11)
 - A record kept under a taxpayer stores the taxpayer, never the household, so it moves with the taxpayer. (#11)
 - A reference to a user, household or taxpayer never cascades on delete, so the database refuses to delete one that has records. Only `sessions`, `sign_in_attempts` and the actions of a grant cascade. (#11, #12)

@@ -1,0 +1,135 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# An older run is cancelled only for a pull request. Every run on main has a group of its own, because GitHub drops a
+# waiting run of a group when a newer one arrives, and each push to main must get its secret scan.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          # A throwaway server that lives as long as this job: the password guards nothing.
+          POSTGRES_PASSWORD: throwaway
+          POSTGRES_DB: treasury_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready --host=127.0.0.1 --username=postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run check
+        env:
+          DATABASE_URL: postgres://postgres:throwaway@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/treasury_ci
+          # Guards nothing. A random-looking value here would fail the secret scan.
+          SECRET_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RANGE: ${{ github.event.pull_request.base.sha || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: gitleaks
+        # -m: without it a secret typed while resolving a merge is not seen. --text: a line in .gitattributes could
+        # hide a file. --redact: these logs are public.
+        # git reads the range first: gitleaks stops at a git warning or an unknown range and still reports success.
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar --extract --gzip --file "$RUNNER_TEMP/gitleaks.tar.gz" --directory "$RUNNER_TEMP" gitleaks
+          if ! git log -p -U0 -m --text "$RANGE" 2>"$RUNNER_TEMP/git-stderr" >/dev/null || [ -s "$RUNNER_TEMP/git-stderr" ]; then
+            cat "$RUNNER_TEMP/git-stderr"
+            exit 1
+          fi
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="-m --text $RANGE" .
+      - name: Real-data guard
+        run: node scripts/check-real-data.mjs --commits "$RANGE"
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm audit --omit=dev --audit-level=high
+
+  codeql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      # On a pull request the action would report only findings on the changed lines.
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: javascript-typescript
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          output: sarif-results
+      - name: No finding
+        # main starts with none and every change passes this job, so any result is a new finding.
+        run: |
+          jq --raw-output '.runs[].results[]? | "\(.ruleId) \(.locations[0].physicalLocation | "\(.artifactLocation.uri):\(.region.startLine)")"' sarif-results/*.sarif
+          count=$(jq --slurp '[.[].runs[].results[]?] | length' sarif-results/*.sarif)
+          echo "$count findings"
+          test "$count" -eq 0
+
+  ci:
+    if: always()
+    needs: [check, secrets, audit, codeql]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+    steps:
+      - name: Every job succeeded
+        run: |
+          echo "check, secrets, audit, codeql: $RESULTS"
+          test "$RESULTS" = 'success success success success'

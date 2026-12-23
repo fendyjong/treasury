@@ -14,10 +14,11 @@ Rules for editing it:
 
 ## What this project is
 
-Treasury is a household accounting system: separate books for each taxpayer, scans of owned
-assets, and the figures for monthly and yearly tax reports. Each cash and bank account belongs
-to one person, who can keep it private or let another member do its bookkeeping.
-(ruled 2026-12-23, #1)
+Treasury is an accounting system for households: each household keeps separate books for each
+taxpayer, scans of its owned assets, and the figures for monthly and yearly tax reports under
+its own country's tax law. Each cash and bank account belongs to one person, who can keep it
+private or give another user access to do its bookkeeping. Members of a household can later
+start households of their own in the same system. (ruled 2026-12-23, #1)
 
 ## Vocabulary
 
@@ -52,3 +53,4 @@ Rulings that hold across every sector. One line each, ending with the issue that
 |---|---|
 | [`platform`](sectors/platform.md) | The app's skeleton, migrations, the checks and CI |
 | [`access`](sectors/access.md) | Users, sign-in, households, taxpayers, and who may do what |
+| [`import`](sectors/import.md) | Bringing in the books kept in the old accounting program |
