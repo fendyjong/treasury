@@ -104,4 +104,125 @@ until [ -e "$tmp/cleaning" ]; do sleep 0.1; done
 wait "$slow" || true
 flock --nonblock "$XDG_STATE_HOME/treasury/lock" true || fail 'the lock is still held'
 
+### A server of its own
+
+now_doing 'making the checkout'
+git clone --quiet "$tested" "$tmp/newest"
+git -C "$tmp/newest" checkout --quiet -B main "$(git -C "$tested" rev-parse HEAD)"
+git clone --quiet --branch main "$tmp/newest" "$tmp/checkout"
+cd "$tmp/checkout"
+. ops/lib.sh
+mkdir "$tmp/home" "$tmp/cloud"
+cat >"$OPS_EXTRA_COMPOSE" <<EOT
+services:
+  backup:
+    volumes: &places
+      - $tmp/home:/places/home
+      - $tmp/cloud:/places/cloud
+  restore:
+    volumes: *places
+  # Takes every connection and never says a word.
+  silent:
+    image: \${COMPOSE_PROJECT_NAME}-app:\${TREASURY_COMMIT}
+    pull_policy: never
+    profiles: [silent]
+    user: root
+    command: [node, -e, "require('node:net').createServer(() => {}).listen(22)"]
+EOT
+
+# fill_in <time zone> <address of the cloud>: what the owner does by hand
+fill_in() {
+  sed --in-place -e "s|^TZ=.*|TZ=$1|" -e 's|^TS_AUTHKEY=.*|TS_AUTHKEY=invented|' \
+    -e 's|^BACKUP_HOME=.*|BACKUP_HOME=/places/home|' -e "s|^BACKUP_CLOUD=.*|BACKUP_CLOUD=$2|" "$settings"
+  touch "$settings_dir/backup/known_hosts"
+  # rclone's name for a folder: so the cloud's place is reached the way Google's is.
+  printf '[cloud]\ntype = local\n' >"$settings_dir/backup/rclone.conf"
+}
+# containers [<service>]: the ids of those that run
+containers() {
+  docker ps --quiet --no-trunc --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+    --filter "label=com.docker.compose.service${1:+=$1}" | sort
+}
+app_health() { docker inspect --format '{{.State.Health.Status}} {{.Config.Image}}' "$(containers app)"; }
+app_runs() { same "$(app_health)" "healthy $COMPOSE_PROJECT_NAME-app:$1" 'the app'; }
+the_mark() { sql postgres "select shobj_description(oid, 'pg_database') from pg_database where datname = 'treasury'"; }
+snapshots() { in_backup bash lib.sh "$1" snapshots --no-lock --json --host treasury | grep -oE '"id":"[0-9a-f]+"' | cut -d '"' -f 4; }
+newest_snapshot() { snapshots "$1" | tail -n 1; }
+# Waits until the backup service has made the backups and trials that were due when it started.
+backups_settle() {
+  local end=$((SECONDS + 600))
+  until compose exec -T backup bash -c 'cd /data/backup-state && ls home.ok cloud.ok home.verified cloud.verified' >/dev/null 2>&1; do
+    [ "$SECONDS" -lt "$end" ] || {
+      compose logs backup >&2
+      fail 'the backup service did not finish its first round'
+    }
+    sleep 2
+  done
+}
+the_row() { sql treasury 'select what from invented'; }
+the_file() { compose exec -T app stat --format '%U %s' /data/files/invented; }
+
+now_doing 'the first run, the lock and the configuration'
+expect 1 'still missing' '' ops/install.sh
+expect 1 'is running already' '' flock "$state_dir/lock" ops/install.sh
+fill_in Asia/Jakarta rclone:cloud:/places/cloud
+TZ=Europe/London TREASURY_COMMIT=$(checkout_commit) compose --profile '*' config >"$tmp/config.yaml"
+grep --quiet tailscale "$tmp/config.yaml" || fail 'the configuration is not whole'
+same "$(sed -n 's/^ *TZ: //p' "$tmp/config.yaml" | sort --unique)" Asia/Jakarta 'the time zone, which another one in the environment must not replace'
+! grep --extended-regexp 'ports:|published|network_mode' "$tmp/config.yaml" || fail 'a port is published'
+(
+  # The name the real one has, which no other step of this test uses.
+  unset COMPOSE_PROJECT_NAME
+  same "$(TREASURY_COMMIT=1 compose config --images | grep app)" treasury-prod-app:1 "the name of the app's image"
+)
+
+now_doing 'installing with a time zone that does not exist'
+fill_in Asia/Jakata rclone:cloud:/places/cloud
+expect 1 'knows no time zone' '' ops/install.sh
+
+now_doing 'installing again without the settings, before treasury was installed'
+first_key=$(setting SECRET_KEY)
+mv "$settings_dir" "$tmp/first-settings"
+expect 1 'still missing' '' ops/install.sh
+[ -n "$(setting SECRET_KEY)" ] && [ "$(setting SECRET_KEY)" != "$first_key" ] || fail 'the settings are not new ones'
+
+now_doing 'installing while a place does not answer'
+fill_in Asia/Jakarta rclone:nowhere:/backups
+expect 1 'the cloud (BACKUP_CLOUD) does not answer' '' ops/install.sh
+fill_in Asia/Jakarta rclone:cloud:/places/cloud
+expect 1 'nothing was made there' 'no\n' ops/install.sh
+same "$(find "$tmp/home" "$tmp/cloud" -type f)" '' 'what was made at the places'
+
+now_doing 'installing'
+expect 0 'copy the folder' 'new\nnew\n' ops/install.sh
+installed=$(checkout_commit)
+app_runs "$installed"
+same "$(the_mark)" "installed $installed" 'the mark'
+backups_settle
+for place in home cloud; do same "$(snapshots "$place" | wc -l)" 1 "the first backups at $place"; done
+
+now_doing 'installing again'
+before=$(cat "$settings" && containers && snapshots home && snapshots cloud)
+expect 0 'copy the folder' '' ops/install.sh
+same "$(cat "$settings" && containers && snapshots home && snapshots cloud)" "$before" 'what is installed'
+
+now_doing 'a backup to each place and a trial of it'
+sql treasury "create table invented (what text); insert into invented values ('first')"
+compose exec -T app sh -c 'echo invented >/data/files/invented'
+compose exec -T backup bash -c 'rm /data/backup-state/*.ok /data/backup-state/*.verified'
+for place in home cloud; do
+  compose exec -T backup bash run.sh "$place"
+  compose exec -T backup bash verify.sh "$place"
+done
+same "$(compose exec -T backup bash -c 'cd /data/backup-state && echo *')" \
+  'cloud.ok cloud.verified home.ok home.verified installed' 'the state files'
+same "$(compose exec -T backup ls /work)" lock 'what backups leave behind'
+
+now_doing 'a backup to a machine that never says a word'
+compose --progress quiet up --detach silent
+start=$SECONDS
+expect 1 'does not answer' '' bash ops/compose.sh exec -T --env BACKUP_HOME=sftp:nobody@silent:/backups backup bash run.sh home
+[ $((SECONDS - start)) -lt 120 ] || fail "it took $((SECONDS - start)) seconds"
+compose --progress quiet rm --stop --force silent
+
 echo 'test: everything works'
