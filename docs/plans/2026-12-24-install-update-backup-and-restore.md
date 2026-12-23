@@ -776,13 +776,13 @@ read_mark() {
 
 write_mark() { sql postgres "comment on database $1 is 'installed $2'"; }
 
-# Removes what a preparation left behind: the containers that work on treasury_new, then treasury_new.
 # remove_containers <service>: those that `run` made and that are still there, because a script was killed
 remove_containers() {
   docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
     --filter "label=com.docker.compose.service=$1" | xargs --no-run-if-empty docker rm --force >/dev/null
 }
 
+# Removes what a preparation left behind: the containers that work on treasury_new, then treasury_new.
 drop_new() {
   remove_containers app-check
   sql postgres 'drop database if exists treasury_new with (force)'
@@ -805,8 +805,10 @@ prepare_new() {
   compose --progress quiet rm --stop --force app-check
 }
 
-# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step.
+# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step. From here on the script
+# cannot be interrupted: that would leave treasury stopped, with nothing said about it.
 swap() {
+  trap '' INT TERM HUP
   end_connections treasury
   end_connections treasury_new
   sql postgres 'drop database if exists treasury_before with (force)'
@@ -1462,6 +1464,7 @@ git commit -m "feat: install treasury with one command, and try it in CI (#13)"
 
 **Files:**
 - Create: `ops/restore.sh`
+- Modify: `ops/lib.sh`
 - Test: `ops/test.sh`
 
 **Interfaces:**
@@ -1478,17 +1481,68 @@ In `ops/test.sh`, put this before the last line, `echo 'test: everything works'`
 for place in home cloud; do
   now_doing "restoring from $place"
   sql treasury "update invented set what = 'changed'"
-  compose exec -T app rm /data/files/invented
   if [ "$place" = home ]; then
+    compose exec -T app rm /data/files/invented
     expect 1 'the present treasury was not changed' 'no\n' ops/restore.sh home
     same "$(the_row)" changed 'the row after a restore that was not wanted'
     app_runs "$installed"
+  else
+    # As after a copy that was cut short.
+    compose exec -T app sh -c 'echo inv >/data/files/invented'
+    cut_short=$(compose exec -T app stat --format %i /data/files/invented)
   fi
   expect 0 'treasury is as it was' 'replace\n' ops/restore.sh "$place"
   same "$(the_row)" first 'the row'
   same "$(the_file)" 'node 9' 'the file'
   app_runs "$installed"
 done
+[ "$(compose exec -T app stat --format %i /data/files/invented)" != "$cut_short" ] || fail 'a file in use was written to'
+same "$(compose exec -T app ls /data/files)" invented 'the files'
+
+now_doing 'a restore whose last step before the start fails'
+sql treasury "update invented set what = 'changed'"
+# The command of the guide.
+compose exec -T app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts init \
+  --household 'Rumah Contoh' --country ID --username budi --display-name 'Budi Contoh' >/dev/null
+code=0
+{
+  until grep --quiet 'Type replace' "$tmp/output" 2>/dev/null; do sleep 0.2; done
+  # swap writes it after the database has changed the names.
+  chmod a-w "$state_dir/running.env"
+  echo replace
+} | ops/restore.sh home >"$tmp/output" 2>&1 || code=$?
+chmod u+w "$state_dir/running.env"
+grep --quiet 'treasury is as it was' "$tmp/output" && [ "$code" -eq 0 ] || {
+  cat "$tmp/output" >&2
+  fail "the restore ended with $code and did not say that the backup is in place"
+}
+same "$(sed -n 's/^Users in the //p' "$tmp/output")" $'backup: 0\npresent treasury: 1' 'the users it told about'
+grep --quiet '^The newest backup at the cloud (BACKUP_CLOUD): from 2' "$tmp/output" || fail 'it did not tell about the other place'
+same "$(the_row)" first 'the row'
+app_runs "$installed"
+
+now_doing 'a restore that is interrupted while it reads the backup'
+sql treasury "update invented set what = 'changed'"
+compose --progress quiet up --detach silent
+sed --in-place 's|^BACKUP_HOME=.*|BACKUP_HOME=sftp:nobody@silent:/backups|' "$settings"
+setsid bash ops/restore.sh home >"$tmp/output" 2>&1 </dev/null &
+restore=$!
+until [ -n "$(containers restore)" ]; do
+  kill -0 "$restore" 2>/dev/null || {
+    cat "$tmp/output" >&2
+    fail 'the restore ended before it could be interrupted'
+  }
+  sleep 0.2
+done
+kill -INT -- "-$restore"
+wait "$restore" && fail 'an interrupted restore ended with 0'
+grep --quiet 'the present treasury was not changed' "$tmp/output" || fail 'the interrupted restore did not say what it left'
+same "$(containers restore)" '' 'what goes on after the interruption'
+sed --in-place 's|^BACKUP_HOME=.*|BACKUP_HOME=/places/home|' "$settings"
+compose --progress quiet rm --stop --force silent
+same "$(the_row)" changed 'the row'
+app_runs "$installed"
+expect 0 'treasury is as it was' 'replace\n' ops/restore.sh home
 
 ### A new server with the old settings
 
@@ -1515,7 +1569,7 @@ nothing_runs() {
 }
 # made_up_backup <command that writes /work/treasury.dump>: puts it at the second machine as the newest backup
 made_up_backup() {
-  in_backup bash -c "$1 && bash lib.sh home backup --quiet --host treasury /work/treasury.dump /data/files; rm /work/treasury.dump"
+  in_backup bash -c "$1 && bash lib.sh home backup --quiet --host treasury /work/treasury.dump /data/files && rm /work/treasury.dump"
 }
 
 now_doing 'restoring a broken backup on a new server'
@@ -1580,10 +1634,28 @@ Expected: FAIL while `restoring from home`, with `ended with 1; expected 1 and t
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
-# Runs when a step before the swap fails: what was there goes on.
+# Runs when a step up to the swap fails: what was there goes on.
 give_up() {
   trap - EXIT
   set +e
+  # After Ctrl-C the container of the step goes on by itself.
+  remove_containers restore
+  if [ -n "$swapping" ]; then
+    # The database may have done it all the same. Then treasury_before is the treasury the owner had, and saying that
+    # nothing changed would invite them to restore again, which drops it.
+    case $(sql postgres "select count(*) from pg_database where datname = 'treasury_new'") in
+      0)
+        finish
+        exit 0
+        ;;
+      1) ;;
+      *)
+        say 'the database does not answer, so nobody knows whether the backup is in place.' \
+          'Run ops/install.sh, which starts treasury, and look at its entries before you restore again' >&2
+        exit 1
+        ;;
+    esac
+  fi
   say "stopped while $doing; the present treasury was not changed" >&2
   drop_new
   in_restore rm -rf /work/restore
@@ -1610,15 +1682,47 @@ load_backup() {
 
 # users_in <database>
 users_in() {
-  if [ -z "$(sql "$1" "select to_regclass('public.users')")" ]; then
+  local table
+  table=$(sql "$1" "select to_regclass('public.users')")
+  if [ -z "$table" ]; then
     echo 'no such table'
   else
     sql "$1" 'select count(*) from users'
   fi
 }
 
+# Files of the present treasury are in use, so none is written to: each that is missing or differs is made beside its
+# place, and takes it when it is whole and on the disk.
+copy_files() {
+  in_restore bash -euo pipefail -c '
+    cd /work/restore/data/files
+    find . -type d -print0 | while IFS= read -r -d "" folder; do
+      mkdir --parents "/data/files/$folder"
+      chown --reference="$folder" "/data/files/$folder"
+      chmod --reference="$folder" "/data/files/$folder"
+    done
+    find . -type f -print0 | while IFS= read -r -d "" file; do
+      ! cmp --silent "$file" "/data/files/$file" || continue
+      cp --archive "$file" "/data/files/$file.new" || {
+        rm --force "/data/files/$file.new"
+        exit 1
+      }
+      sync "/data/files/$file.new"
+      mv "/data/files/$file.new" "/data/files/$file"
+    done
+    sync --file-system /data/files'
+}
+
+# The backup is in place. Nothing may keep treasury from starting now.
+finish() {
+  write_installed || say 'the time of the restore could not be written down' >&2
+  in_restore rm -rf /work/restore || say 'the loaded backup could not be removed' >&2
+  start_treasury || die 'the backup is in place, but treasury does not work as it should'
+  say "treasury is as it was at $found"
+}
+
 main() {
-  local head other there found typed= filter=()
+  local head other there users_then users_now typed='' filter=()
   head=$(checkout_commit)
   read_mark
   [ -z "$mark" ] || [ "$mark" = "$head" ] ||
@@ -1651,32 +1755,55 @@ main() {
   prepare_new "$head" load_backup
 
   doing='asking'
+  users_then=$(users_in treasury_new)
+  users_now=$(users_in treasury)
   say "the backup is from $found"
   echo "The newest backup at $(place_name "$other"): $there"
-  echo "Users in the backup: $(users_in treasury_new)"
-  echo "Users in the present treasury: $(users_in treasury)"
+  echo "Users in the backup: $users_then"
+  echo "Users in the present treasury: $users_now"
   echo 'Type replace to put the backup in the place of the present treasury, anything else to stop:'
   read -r typed || true
   [ "$typed" = replace ]
 
   doing='putting the backup in place'
   compose --progress quiet stop app
-  in_restore cp --archive /work/restore/data/files/. /data/files/
+  copy_files
+  swapping=1
   swap "$head"
   trap - EXIT
-  # Nothing may keep treasury from starting now.
-  write_installed || say 'the time of the restore could not be written down' >&2
-  in_restore rm -rf /work/restore || say 'the loaded backup could not be removed' >&2
-  start_treasury || die 'the backup is in place, but treasury does not work as it should'
-  say "treasury is as it was at $found"
+  finish
 }
 
 place=${1:-}
 snapshot=${2:-latest}
+found='' swapping=''
 [[ $place =~ ^(home|cloud)$ ]] || die 'name the place: ops/restore.sh <home|cloud> [<snapshot>]'
 take_lock "$@"
 main
 ````
+
+In `ops/lib.sh`, when `swap` and `drop_new` are not like this yet:
+
+```bash
+# Removes what a preparation left behind: the containers that work on treasury_new, then treasury_new.
+drop_new() {
+  remove_containers app-check
+  sql postgres 'drop database if exists treasury_new with (force)'
+}
+```
+
+```bash
+# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step. From here on the script
+# cannot be interrupted: that would leave treasury stopped, with nothing said about it.
+swap() {
+  trap '' INT TERM HUP
+  end_connections treasury
+  end_connections treasury_new
+  sql postgres 'drop database if exists treasury_before with (force)'
+  sql postgres 'begin; alter database treasury rename to treasury_before; alter database treasury_new rename to treasury; commit'
+  write_running "$1"
+}
+```
 
 - [ ] **Step 4: Commit, and run the test**
 
@@ -1981,8 +2108,8 @@ The server needs Docker with Compose, `git`, `openssl`, `flock` and `ssh-keygen`
 
 ### The first household and user
 
-This needs the part "Users and households" (issue #11). The command prints a setup code once; the user types it on the
-sign-in page, under the link for a setup code, and chooses a password there.
+The command prints a setup code once. The user types it on the page `/sign-in/setup`, chooses a password there, and connects
+an authenticator app.
 
 ```bash
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts init \
