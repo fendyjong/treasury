@@ -1,0 +1,25 @@
+# Tax
+
+The figures a person needs for the monthly and the yearly tax report, as a spreadsheet.
+
+## Vocabulary
+
+| Word | Means |
+|---|---|
+| tax line | What an account counts as in the tax reports, for example "business turnover"; an account has one or none (#8) |
+| unassigned | An income or expense account that has no tax line yet (#8) |
+
+## Rulings
+
+- Each household follows the tax law of its country. Indonesia comes first; another country is added when a household there uses treasury. (ruled 2026-12-23, #1)
+- The first tax reports cover private persons only, not businesses. (ruled 2026-12-24, #8)
+- Each month: the tax on business turnover, the tax withheld for employees, and the totals of income and expenses. No VAT. (ruled 2026-12-24, #8)
+- Treasury prepares the figures and does not work out the tax. (ruled 2026-12-24, #8)
+- The figures are downloaded as a spreadsheet. (ruled 2026-12-24, #8)
+
+## How it is built
+
+- An account's tax line is chosen once, on the tax page, and not at every entry. Each country has its own list of lines, in the code. (#8)
+- Nothing is left out unnoticed: unassigned accounts and entries the user may not see are counted on the page and in the file. (#8)
+- The page itself carries the file. No route and no action sends figures. (#8)
+- Whoever may see a person's reports and assets may download the file; there is no permission of its own. (#8)

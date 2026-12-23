@@ -55,3 +55,4 @@ Rulings that hold across every sector. One line each, ending with the issue that
 | [`books`](sectors/books.md) | Accounts, entries, reports and who may post |
 | [`files`](sectors/files.md) | Files attached to records: storage, viewing, and who sees them |
 | [`assets`](sectors/assets.md) | Asset records and their history, what the journal says about them, and the yearly list |
+| [`tax`](sectors/tax.md) | The figures for the monthly and yearly tax reports, and the spreadsheet |
