@@ -4,7 +4,7 @@ import { sql } from 'kysely'
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { hashPassword } from './password'
+import { hashPassword, isPassword } from './password'
 import { seal } from './secret-box'
 import { currentUser } from './session'
 import { hashSetupCode, newSetupCode } from './setup-code'
@@ -14,6 +14,7 @@ import { codeAt, fromBase32, newKey, stepAt, toBase32 } from './totp'
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
+vi.mock('./password', { spy: true })
 
 const password = 'one long example'
 const key = newKey()
@@ -77,6 +78,27 @@ test('every refusal gives the same answer', async () => {
   expect(cookieOf('session')).toBeUndefined()
   // Nothing is written for a name that no user has.
   expect(await events()).toEqual(Array(4).fill(['sign_in_failed', null, user, null]))
+})
+
+test.each([
+  ['switched off', { switched_off_at: new Date() }],
+  ['not set up', { password_hash: null, totp_secret: null }],
+])('a user who is %s is refused as slowly as any other', async (_, more) => {
+  await db.updateTable('users').set(more).execute()
+  vi.mocked(hashPassword).mockClear()
+  vi.mocked(isPassword).mockClear()
+  expect(await attempt()).toEqual(answer('failed'))
+  expect(vi.mocked(hashPassword).mock.calls).toEqual([[password]])
+  expect(isPassword).not.toHaveBeenCalled()
+})
+
+test('a reset while the password is checked leaves no session', async () => {
+  vi.mocked(isPassword).mockImplementationOnce(async () => {
+    await db.updateTable('users').set({ password_hash: null, totp_secret: null }).execute()
+    return true
+  })
+  expect(await attempt()).toEqual(answer('failed'))
+  expect(await db.selectFrom('sessions').selectAll().execute()).toEqual([])
 })
 
 test('a code works once, also when it is sent twice at the same time', async () => {
@@ -154,6 +176,8 @@ const finish = (setupCode: string, more: Record<string, string> = {}) => {
 test('the setup shows a new key, stores nothing before the last step, and signs in', async () => {
   const setupCode = await giveSetupCode()
   const before = await row()
+  const other = await addUser(await addHousehold())
+  await signInAs(other)
   await signInAs(user)
   setCookie('locale', 'zh')
 
@@ -175,7 +199,8 @@ test('the setup shows a new key, stores nothing before the last step, and signs 
 
   expect(await currentUser()).toMatchObject({ id: user, locale: 'zh' })
   expect(cookieOf('locale')?.value).toBe('zh')
-  expect(await db.selectFrom('sessions').selectAll().execute()).toHaveLength(1)
+  const sessions = await db.selectFrom('sessions').select('user_id').execute()
+  expect(sessions.map(({ user_id }) => user_id).sort()).toEqual([user, other].sort())
   expect(await events()).toEqual([['setup_done', user, null, null]])
 
   const again = { username: 'budi', password: chosen }

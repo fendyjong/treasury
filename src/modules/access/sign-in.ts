@@ -58,12 +58,10 @@ export async function signIn(_: SignInAnswer, form: FormData): Promise<SignInAns
 
   const { id, password_hash, totp_secret, totp_last_step } = user
   let step: number | null = null
-  if (
-    !user.switched_off_at &&
-    password_hash &&
-    totp_secret &&
-    (await isPassword(field(form, 'password'), password_hash))
-  ) {
+  if (user.switched_off_at || !password_hash || !totp_secret) {
+    // As slow as the check of a password: a quick refusal would tell that the account is not in use.
+    await hashPassword(field(form, 'password'))
+  } else if (await isPassword(field(form, 'password'), password_hash)) {
     const last = totp_last_step === null ? null : Number(totp_last_step)
     step = acceptedStep(unseal(totp_secret), field(form, 'code'), last)
   }
