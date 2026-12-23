@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { decide } from './decide'
 import { addTaxpayer, renameTaxpayer } from './households'
-import { addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
+import { addGrant, addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
@@ -119,6 +119,48 @@ test('each rename form carries the name of its taxpayer', async () => {
   const html = await page()
   for (const name of ['Toko Contoh', 'Warung Contoh'])
     expect(html).toMatch(new RegExp(`<form[^>]* aria-label="${name}"`))
+})
+
+test('links to the access page of each taxpayer the user keeps', async () => {
+  const own = await addTaxpayerOf(budi, household, 'Toko Contoh')
+  const other = await addTaxpayerOf(siti, household, 'Warung Contoh')
+  await addGrant({ to_user_id: budi, given_by: siti, taxpayer_id: other }, ['access.taxpayer.view'])
+  const html = await page()
+  expect(html).toMatch(
+    new RegExp(`<a[^>]* aria-label="Access: Toko Contoh"[^>]* href="/households/taxpayers/${own}/access"`)
+  )
+  expect(html).not.toContain(`/households/taxpayers/${other}/access`)
+})
+
+test('a user of the household who may only view a taxpayer sees it without the form to rename it', async () => {
+  const other = await addTaxpayerOf(siti, household, 'Warung Contoh')
+  expect(await page()).not.toContain('Given to you')
+  await addGrant({ to_user_id: budi, given_by: siti, taxpayer_id: other }, ['access.taxpayer.view'])
+  const html = await page()
+  // In the list of the household, and under "Given to you".
+  expect(html.match(/>Warung Contoh</g)).toHaveLength(2)
+  expect(html).toContain('Given to you')
+  expect(html).not.toContain('aria-label="Warung Contoh"')
+  expect(await rename(other, 'Baru')).toEqual(denied)
+})
+
+test('shows what was given in another household, and renames the taxpayer there when that was given', async () => {
+  const elsewhere = await addHousehold()
+  const joko = await addUser(elsewhere)
+  const theirs = await addTaxpayerOf(joko, elsewhere, 'Toko Jauh')
+  const grant = { to_user_id: budi, given_by: joko, taxpayer_id: theirs }
+  await addGrant({ ...grant, ends_on: '2999-12-31' }, ['access.taxpayer.edit'])
+  // On one record the same action does not open the taxpayer's own name.
+  const record = { record_kind: 'test.account', record_id: randomUUID() }
+  await addGrant({ ...grant, ...record }, ['access.taxpayer.edit'])
+
+  const html = await page()
+  for (const text of ['Given to you', 'Toko Jauh', 'Everything under this taxpayer', 'until 2999-12-31', 'Kas Contoh'])
+    expect(html).toContain(text)
+  expect(html.match(/<form[^>]* aria-label="Toko Jauh"/g)).toHaveLength(1)
+
+  expect(await rename(theirs, 'Toko Baru')).toEqual({ ok: true })
+  expect(await page()).toContain('Toko Baru')
 })
 
 test('adds a person and a business, kept by the user, and writes the events', async () => {
