@@ -19,4 +19,6 @@ files=(--file "$ops/compose.yaml")
 [ -z "${OPS_EXTRA_COMPOSE:-}" ] || files+=(--file "$OPS_EXTRA_COMPOSE")
 
 export TREASURY_COMMIT OPS_SETTINGS_DIR=$settings_dir
+# Otherwise every build puts its time into the image, and installing again would replace containers that did not change.
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 exec docker compose --env-file "$settings" "${files[@]}" "$@"
