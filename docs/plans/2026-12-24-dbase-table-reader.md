@@ -9,12 +9,12 @@
 
 **Tech Stack:** TypeScript 6 (only what can be erased), Vitest.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/14#issuecomment-8002388492 (version 2)
+**Spec:** https://github.com/fendyjong/treasury/issues/14#issuecomment-8002388492 (version 3)
 
 ## Global Constraints
 
 - Spec check: 0 mismatches the code settles, 1 decisions, at 3b0fc1c
-- Spec decision: §3 has a field's name decoded "as text is in §4", §2 gives it "as it is in the file"; whether spaces at its end stay was open — decided: they are taken off as in a text, so a name of only spaces is empty and refused, and "AB" and "AB " are the same name twice; nothing else about a name is changed (brainstormer, from the racer's reading sent on 2026-12-24, to which it had no objection)
+- Spec decision: §3 has a field's name decoded "as text is in §4", §2 gives it "as it is in the file"; whether spaces at its end stay was open — decided: they are taken off as in a text, so a name of only spaces is empty and refused, and "AB" and "AB " are the same name twice; nothing else about a name is changed (brainstormer, spec amendment 1, version 3)
 - The repository is public: invented examples only. No table file, name or figure from real books in code, tests, commits or reports. Nothing outside this worktree is opened for examples.
 - Files: `src/modules/import/dbf.ts`, `src/modules/import/dbf.test.ts` and `tests/fixtures/build-dbf.ts`. No other file is changed: no migration, no screen, no screen text, no new library. The files under `docs/circuit/` are not edited.
 - The reader is a module of our own, about a hundred lines. It uses nothing but the language itself and only TypeScript that can be erased, reads nothing from disk, writes nothing and prints nothing.
