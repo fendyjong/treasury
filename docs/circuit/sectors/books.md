@@ -27,3 +27,4 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - A cash account whose owner is not the keeper starts as private, because the keeper's grants would open any other. (#5)
 - "Today" is the date in the country of the taxpayer's household. A country added to `countries.ts` also needs its zone and currency in `today.ts`. (#5)
 - The permission check uses its own connection, so it is asked before a lock is taken, never while one is held. (#5)
+- The owner of a cash account hands it over alone within their household and otherwise with approvals. It is private afterwards, except that with the taxpayer's keeper as the new owner it stays as it was. (#22)
