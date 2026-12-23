@@ -1,0 +1,29 @@
+# Books
+
+Each taxpayer's accounts and entries, and the reports made from them.
+
+## Vocabulary
+
+| Word | Means |
+|---|---|
+| cash account | An account marked as cash or bank (#5) |
+| version | One saved state of an entry; the newest one counts (#5) |
+| visible entry | An entry all of whose accounts, in its current version, the user may view (#5) |
+
+## Rulings
+
+- When the owner of an account is not the taxpayer's keeper, both must give access before someone else can keep that account's books: the owner opens the account, the keeper the rest of the taxpayer's books. (ruled 2026-12-24, #5)
+- All bookkeeping is done through one free-form manual journal form. There are no other entry screens. (ruled 2026-12-24, #5)
+- Each taxpayer's books have one currency, set when they are opened. (ruled 2026-12-24, #5)
+- An entry can be changed or cancelled at any time, and every earlier version is kept and shown. Months are not closed. (ruled 2026-12-24, #5)
+- The cash-flow report is made the direct way: movements on cash accounts, grouped by the other side of the entry. (ruled 2026-12-24, #5)
+
+## How it is built
+
+- An amount is never a floating-point number: `numeric` in the database, text in the code. (#5)
+- The database itself refuses to change or delete a version or a line. (#5)
+- The journal and the reports are made from visible entries only, so what a user sees always balances; a report says how many were left out. The ledger of a cash account shows every line on it to whoever may view the account. (#5)
+- Posting, changing or cancelling needs `books.account.post` on every account of the new and the current version. (#5)
+- A cash account whose owner is not the keeper starts as private, because the keeper's grants would open any other. (#5)
+- "Today" is the date in the country of the taxpayer's household. A country added to `countries.ts` also needs its zone and currency in `today.ts`. (#5)
+- The permission check uses its own connection, so it is asked before a lock is taken, never while one is held. (#5)
