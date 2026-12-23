@@ -316,7 +316,7 @@ git commit -m "feat: tell every user when the backups stop working (#13)"
 **Interfaces:**
 - Depends: none
 - Model: standard
-- Produces, in `ops/lib.sh`, for the scripts of the later tasks: the variables `ops`, `checkout`, `settings_dir`, `settings`, `state_dir`, `project`; the functions `say`, `die`, `take_lock "$@"`, `compose`, `sql <database> <statement>`, `in_backup`, `in_restore`, `setting <name>`, `on_main`, `checkout_commit`, `write_running <commit>`, `read_mark` (sets `mark`), `write_mark <database> <commit>`, `drop_new`, `prepare_new <commit> <command...>`, `swap <commit>`, `end_connections <database>`, `start_treasury`, `certificate_name`, `page_name`, `ask_place <home|cloud>` (sets `answer` and `newest`), `place_name`, `write_installed`.
+- Produces, in `ops/lib.sh`, for the scripts of the later tasks: the variables `ops`, `checkout`, `settings_dir`, `settings`, `state_dir`, `project`; the functions `say`, `die`, `take_lock "$@"`, `compose`, `sql <database> <statement>`, `in_backup`, `in_restore`, `setting <name>`, `on_main`, `checkout_commit`, `write_running <commit>`, `read_mark` (sets `mark`), `write_mark <database> <commit>`, `remove_containers <service>`, `drop_new`, `prepare_new <commit> <command...>`, `swap <commit>`, `end_connections <database>`, `start_treasury`, `certificate_name`, `page_name`, `ask_place <home|cloud>` (sets `answer` and `newest`), `place_name`, `write_installed`.
 - Produces, in the backup container's folder `/backup`: `run.sh <home|cloud> [<seconds since 1970>]`, `verify.sh <home|cloud>`, `loop.sh`, and `lib.sh <home|cloud> <what restic takes>`.
 - Produces, in `ops/test.sh`: `now_doing`, `fail`, `same <found> <expected> <what>`, `expect <exit code> <text> <input> <command...>`. Later tasks put their parts before its last line.
 
@@ -412,6 +412,24 @@ signed_in=$'{\n  "BackendState": "Running",\n  "CertDomains": [\n    "treasury.e
 same "$(certificate_name <<<"$signed_in")" treasury.example.ts.net 'the name of the page'
 same "$(certificate_name <<<"${signed_in/Running/NeedsLogin}")" '' 'the name of the page before the sign-in'
 same "$(certificate_name <<<$'{\n  "BackendState": "Running",\n  "CertDomains": null\n}')" '' 'without certificates'
+
+now_doing 'the lock while an interrupted script cleans up'
+cat >"$tmp/slow.sh" <<'EOT'
+. "$1"
+take_lock "$@"
+trap 'touch "$2/cleaning"; sleep 5' EXIT
+touch "$2/started"
+sleep 60
+EOT
+setsid bash "$tmp/slow.sh" "$ops/lib.sh" "$tmp" &
+slow=$!
+until [ -e "$tmp/started" ]; do sleep 0.1; done
+# As when the connection of the terminal is closed: every process of the script gets the signal.
+kill -HUP -- "-$slow"
+until [ -e "$tmp/cleaning" ]; do sleep 0.1; done
+! flock --nonblock "$XDG_STATE_HOME/treasury/lock" true || fail 'the lock is free before the script has ended'
+wait "$slow" || true
+flock --nonblock "$XDG_STATE_HOME/treasury/lock" true || fail 'the lock is still held'
 
 echo 'test: everything works'
 ````
@@ -696,7 +714,8 @@ die() {
 }
 
 # take_lock "$@": starts the script again under a lock, so only one of them runs at a time. `flock` holds the lock until
-# the script has ended, in whatever way; with --close nothing that the script started keeps holding it.
+# the script has ended, in whatever way; with --close nothing that the script started keeps holding it. Ctrl-C and a closed
+# connection reach flock as well, so it ignores them: the script then cleans up, and the lock has to last until that is done.
 take_lock() {
   if [ -n "${OPS_LOCKED:-}" ]; then
     unset OPS_LOCKED
@@ -704,7 +723,9 @@ take_lock() {
   fi
   mkdir -p "$state_dir"
   local code=0
-  OPS_LOCKED=1 flock --nonblock --close --conflict-exit-code 75 "$state_dir/lock" bash "$0" "$@" || code=$?
+  trap '' INT TERM HUP
+  OPS_LOCKED=1 flock --nonblock --close --conflict-exit-code 75 "$state_dir/lock" \
+    env --default-signal=INT,TERM,HUP bash "$0" "$@" || code=$?
   [ "$code" -ne 75 ] || die 'install.sh, update.sh or restore.sh is running already'
   exit "$code"
 }
@@ -754,9 +775,14 @@ read_mark() {
 write_mark() { sql postgres "comment on database $1 is 'installed $2'"; }
 
 # Removes what a preparation left behind: the containers that work on treasury_new, then treasury_new.
-drop_new() {
+# remove_containers <service>: those that `run` made and that are still there, because a script was killed
+remove_containers() {
   docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
-    --filter label=com.docker.compose.service=app-check | xargs --no-run-if-empty docker rm --force >/dev/null
+    --filter "label=com.docker.compose.service=$1" | xargs --no-run-if-empty docker rm --force >/dev/null
+}
+
+drop_new() {
+  remove_containers app-check
   sql postgres 'drop database if exists treasury_new with (force)'
 }
 
@@ -1406,7 +1432,7 @@ git commit -m "feat: install treasury with one command, and try it in CI (#13)"
 **Interfaces:**
 - Depends: 2, 3
 - Model: standard
-- Consumes: from Task 2 the functions of `ops/lib.sh` (`take_lock`, `compose`, `sql`, `in_restore`, `read_mark`, `prepare_new`, `drop_new`, `swap`, `start_treasury`, `ask_place`, `place_name`, `write_installed`, `checkout_commit`); from Task 3 an installed treasury in `ops/test.sh` with the table `invented` (one row, `first`), the file `/data/files/invented`, and the test's functions `containers`, `app_runs`, `the_mark`, `snapshots`, `newest_snapshot`, `backups_settle`, `the_row`, `the_file`, `$installed`.
+- Consumes: from Task 2 the functions of `ops/lib.sh` (`take_lock`, `compose`, `sql`, `in_restore`, `read_mark`, `prepare_new`, `remove_containers`, `drop_new`, `swap`, `start_treasury`, `ask_place`, `place_name`, `write_installed`, `checkout_commit`); from Task 3 an installed treasury in `ops/test.sh` with the table `invented` (one row, `first`), the file `/data/files/invented`, and the test's functions `containers`, `app_runs`, `the_mark`, `snapshots`, `newest_snapshot`, `backups_settle`, `the_row`, `the_file`, `$installed`.
 - Produces: `ops/restore.sh <home|cloud> [<snapshot>]`; an installed treasury at the end of the test's part, with the row `first`.
 
 - [ ] **Step 1: Extend the test**
@@ -1472,7 +1498,7 @@ from_newer=$(newest_snapshot home)
 expect 1 'run git pull, then ops/install.sh, then ops/restore.sh again' '' ops/restore.sh home
 nothing_runs
 
-now_doing 'restoring on a new server, from the place that is one backup behind and has a lock left'
+now_doing 'restoring on a new server, from the place that is one backup behind and has a lock and a container left'
 in_backup bash -c 'cd "$BACKUP_HOME/locks" || exit 1
   until [ -n "$(ls)" ]; do
     restic --repo "$BACKUP_HOME" check >/dev/null 2>&1 &
@@ -1481,7 +1507,9 @@ in_backup bash -c 'cd "$BACKUP_HOME/locks" || exit 1
     wait $!
   done 2>/dev/null
   [ -n "$(ls)" ]'
+left=$(compose --progress quiet run --detach --no-deps restore sleep infinity)
 expect 0 'treasury is as it was' 'replace\n' ops/restore.sh home "$good"
+! docker inspect "$left" >/dev/null 2>&1 || fail 'the container that was left is still there'
 same "$(the_row)" first 'the row'
 same "$(the_file)" 'node 9' 'the file'
 app_runs "$installed"
@@ -1573,6 +1601,8 @@ main() {
   trap give_up EXIT
   doing='reading the backup'
   compose --progress quiet stop backup
+  # One that a killed run left behind may still be writing to /work/restore.
+  remove_containers restore
   # Nothing else uses the place now, so a lock there can only be one that was left behind.
   in_restore bash lib.sh "$place" unlock --remove-all
   # restic takes either a filter or the name of a snapshot.
