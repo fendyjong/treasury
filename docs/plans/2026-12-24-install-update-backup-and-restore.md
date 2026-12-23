@@ -1928,6 +1928,8 @@ copy_running() {
 # have a database server that does not start.
 give_up() {
   trap - EXIT
+  # A second Ctrl-C would leave treasury stopped.
+  trap '' INT TERM HUP
   set +e
   say "failed while $doing" >&2
   git -C "$checkout" reset --quiet --keep "$old" || say "the checkout could not be set back to $old" >&2
