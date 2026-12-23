@@ -20,10 +20,11 @@ Each taxpayer's accounts and entries, and the reports made from them.
 
 ## How it is built
 
-- An amount is never a floating-point number: `numeric` in the database, text in the code. (#5)
+- An amount is never a floating-point number: `numeric` in the database, text in the code. One exception: an assessed value, which is never booked, is text in the database too, inside the asset's record. (#5, #19)
 - The database itself refuses to change or delete a version or a line. (#5)
 - The journal and the reports are made from visible entries only, so what a user sees always balances; a report says how many were left out. The ledger of a cash account shows every line on it to whoever may view the account. (#5)
 - Posting, changing or cancelling needs `books.account.post` on every account of the new and the current version. (#5)
 - A cash account whose owner is not the keeper starts as private, because the keeper's grants would open any other. (#5)
 - "Today" is the date in the country of the taxpayer's household. A country added to `countries.ts` also needs its zone and currency in `today.ts`. (#5)
 - The permission check uses its own connection, so it is asked before a lock is taken, never while one is held. (#5)
+- A journal line on an asset or expense account may name an asset of the same taxpayer. The part `assets` reads its figures from these lines. (#19)

@@ -54,3 +54,4 @@ Rulings that hold across every sector. One line each, ending with the issue that
 | [`access`](sectors/access.md) | Users, sign-in, households, taxpayers, and who may do what |
 | [`books`](sectors/books.md) | Accounts, entries, reports and who may post |
 | [`files`](sectors/files.md) | Files attached to records: storage, viewing, and who sees them |
+| [`assets`](sectors/assets.md) | Asset records and their history, what the journal says about them, and the yearly list |
