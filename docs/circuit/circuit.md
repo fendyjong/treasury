@@ -52,3 +52,4 @@ Rulings that hold across every sector. One line each, ending with the issue that
 |---|---|
 | [`platform`](sectors/platform.md) | The app's skeleton, migrations, the checks and CI |
 | [`access`](sectors/access.md) | Users, sign-in, households, taxpayers, and who may do what |
+| [`files`](sectors/files.md) | Files attached to records: storage, viewing, and who sees them |
