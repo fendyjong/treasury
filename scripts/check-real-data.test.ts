@@ -107,9 +107,14 @@ describe('on a repository', () => {
   test('judges the whole repository from a subfolder, by the full paths', async () => {
     await add('tests/fixtures/invented.csv')
     await add('export.csv')
-    const { status, stderr } = guardIn('tests')
-    expect(status).toBe(1)
-    expect(stderr).toMatch(/^export\.csv: .*\n$/)
+    git('commit', '--quiet', '--message=add')
+    git('config', 'diff.relative', 'true')
+
+    for (const args of [[], ['--commits', 'start..HEAD']]) {
+      const { status, stderr } = guardIn('tests', ...args)
+      expect(status).toBe(1)
+      expect(stderr).toMatch(/^export\.csv: .*\n$/)
+    }
   })
 
   test('a path added in one commit and removed in the next offends', async () => {

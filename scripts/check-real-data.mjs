@@ -42,8 +42,10 @@ export function brokenRule(file) {
 
 /** @param {string[]} args */
 function listedBy(...args) {
+  // From the top folder: started in a subfolder, git may list that folder alone.
+  const cwd = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).slice(0, -1)
   // -z: without it git quotes a path that holds a letter outside ASCII, and its extension is no longer seen.
-  const output = execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 ** 3 })
+  const output = execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1024 ** 3 })
   return [...new Set(output.split('\0').filter(Boolean))]
 }
 
@@ -57,8 +59,7 @@ if (import.meta.main) {
   const files = option
     ? // -m: without it a merge commit lists nothing. --format=: without it the first path is glued to a header.
       listedBy('log', '-m', '-z', '--format=', '--diff-filter=ACMR', '--name-only', '--end-of-options', range, '--')
-    : // :/ is the whole repository, also from a subfolder.
-      listedBy('ls-files', '-z', '--full-name', '--', ':/')
+    : listedBy('ls-files', '-z')
 
   for (const file of files) {
     const rule = brokenRule(file)
