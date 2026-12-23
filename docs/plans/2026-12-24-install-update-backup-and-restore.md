@@ -1179,6 +1179,17 @@ mv "$settings_dir" "$tmp/first-settings"
 expect 1 'still missing' '' ops/install.sh
 [ -n "$(setting SECRET_KEY)" ] && [ "$(setting SECRET_KEY)" != "$first_key" ] || fail 'the settings are not new ones'
 
+now_doing 'installing with settings written by hand'
+mv "$settings" "$tmp/whole.env"
+printf 'RESTIC_PASSWORD=of-paper' >"$settings"
+expect 1 'Docker does not answer' '' env DOCKER_HOST=unix:///nowhere.sock ops/install.sh
+same "$(setting SECRET_KEY)" '' 'the key, while nobody knows whether treasury is installed'
+same "$(setting RESTIC_PASSWORD)" of-paper 'the password that was there'
+expect 1 'still missing' '' ops/install.sh
+same "$(setting RESTIC_PASSWORD)" of-paper 'the password that was there'
+[ -n "$(setting POSTGRES_PASSWORD)" ] && [ -n "$(setting SECRET_KEY)" ] || fail 'a setting without a value got none'
+mv "$tmp/whole.env" "$settings"
+
 now_doing 'installing while a place does not answer'
 fill_in Asia/Jakarta rclone:nowhere:/backups
 expect 1 'the cloud (BACKUP_CLOUD) does not answer' '' ops/install.sh
@@ -1236,17 +1247,21 @@ set -euo pipefail
 
 # fill <name>: gives an empty setting a random value. A value that is there is never replaced.
 fill() {
+  local value
   [ -z "$(setting "$1")" ] || return 0
+  value=$(openssl rand -hex 32)
   if grep -q "^$1=" "$settings"; then
     # As a script and not as an argument, which every user of the server could read.
-    sed --in-place --file=<(printf 's/^%s=.*/%s=%s/\n' "$1" "$1" "$(openssl rand -hex 32)") "$settings"
+    sed --in-place --file=<(printf 's/^%s=.*/%s=%s/\n' "$1" "$1" "$value") "$settings"
   else
-    printf '%s=%s\n' "$1" "$(openssl rand -hex 32)" >>"$settings"
+    # In a file written by hand the last line may have no end, and this would become a part of its value.
+    [ -z "$(tail --bytes=1 "$settings")" ] || echo >>"$settings"
+    printf '%s=%s\n' "$1" "$value" >>"$settings"
   fi
 }
 
 make_settings() {
-  local lost=()
+  local volume lost=()
   umask 077
   mkdir -p "$settings_dir/backup"
   chmod 700 "$settings_dir"
@@ -1259,7 +1274,8 @@ make_settings() {
   [ -n "$(setting RESTIC_PASSWORD)" ] || lost+=(RESTIC_PASSWORD)
   [ ${#lost[@]} -gt 0 ] || return 0
   # New values would shut every user and every backup of an installed treasury out.
-  if docker volume inspect "${project}_db" >/dev/null 2>&1; then
+  volume=$(docker volume ls --quiet --filter "name=^${project}_db$") || die 'Docker does not answer'
+  if [ -n "$volume" ]; then
     read_mark
     [ -z "$mark" ] || die "treasury is installed here, but its settings lack ${lost[*]}." \
       "Put the copy of $settings_dir back, or the values from paper into $settings"
