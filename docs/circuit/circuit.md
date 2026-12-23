@@ -41,3 +41,4 @@ Rulings that hold across every sector. One line each, ending with the issue that
 
 | Sector | Covers |
 |---|---|
+| [`import`](sectors/import.md) | Bringing in the books kept in the old accounting program |
