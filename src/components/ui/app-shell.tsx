@@ -17,7 +17,10 @@ import { LanguageSwitcher } from './language-switcher'
 
 export type Entry = { href: string; label: string }
 
-export function AppShell({ entries, children }: { entries: Entry[]; children: React.ReactNode }) {
+type AppShellProps = { entries: Entry[]; account: React.ReactNode; children: React.ReactNode }
+
+/** `account` stands at the foot of the sidebar, above the language switcher. */
+export function AppShell({ entries, account, children }: AppShellProps) {
   const t = useTranslations('common')
   const pathname = usePathname()
 
@@ -42,6 +45,7 @@ export function AppShell({ entries, children }: { entries: Entry[]; children: Re
             </SidebarSection>
           </SidebarBody>
           <SidebarFooter>
+            {account}
             <LanguageSwitcher />
           </SidebarFooter>
         </Sidebar>

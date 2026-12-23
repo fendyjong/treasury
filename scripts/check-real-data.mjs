@@ -1,6 +1,6 @@
 // Fails when git tracks a path that looks like real data: the old books, exports, scans, dumps.
-//   node scripts/check-real-data.mjs                     every tracked path
-//   node scripts/check-real-data.mjs --commits <range>   every path the commits in the range added, changed or renamed
+//   node scripts/check-real-data.mjs                          every tracked path
+//   node scripts/check-real-data.mjs --commits <from>..<to>   every path the commits in the range added, changed or renamed
 // It judges paths, never contents: that tests/fixtures/ holds invented data only is for people and reviews.
 import { execFileSync } from 'node:child_process'
 

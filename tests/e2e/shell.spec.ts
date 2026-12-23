@@ -1,6 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
+import { createUser, setUpAndSignIn } from './helpers'
+
+test.setTimeout(180_000)
 
 const entries = (page: Page) => page.getByRole('navigation').getByRole('link')
+
+test.beforeEach(async ({ page }) => {
+  await setUpAndSignIn(page, await createUser())
+})
 
 test('starts in Indonesian and follows the language a member picks', async ({ page }) => {
   await page.goto('/')

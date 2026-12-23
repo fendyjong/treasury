@@ -1,12 +1,17 @@
 import { AppShell } from '@/components/ui/app-shell'
 import { BackupNotice } from '@/components/ui/backup-notice'
+import { currentUser } from '@/modules/access/check'
+import { SignedInAs } from '@/modules/access/signed-in-as'
 import { getTranslations } from 'next-intl/server'
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const t = await getTranslations('common')
+  // A layout protects nothing: it is not rendered again between pages. Every page calls `requireUser` itself.
+  const user = await currentUser()
 
   return (
     <AppShell
+      account={user && <SignedInAs name={user.displayName} />}
       entries={[
         { href: '/', label: t('nav.home') },
         { href: '/households', label: t('nav.households') },
