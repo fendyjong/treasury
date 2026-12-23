@@ -65,6 +65,15 @@ test('rolls a failing file back, names it, and keeps the earlier ones', async ()
   expect(await query(`select to_regclass('half') as found`)).toEqual([{ found: null }])
 })
 
+test('names the file during which the connection was lost', async () => {
+  const name = '20260101000000_platform_cut.sql'
+  await write(name, 'select pg_terminate_backend(pg_backend_pid())')
+
+  const { status, stderr } = run()
+  expect(status).toBe(1)
+  expect(stderr).toMatch(new RegExp(`^migrate: ${name}: .*\\n$`))
+})
+
 test('a file and its record are one transaction', async () => {
   const name = '20260101000000_platform_twice.sql'
   await write(name, `create table half (id int); insert into schema_migrations (name) values ('${name}')`)

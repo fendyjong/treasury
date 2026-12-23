@@ -9,7 +9,12 @@ export const db = new Kysely<DB>({
     pool: async () => {
       const connectionString = process.env.DATABASE_URL
       if (!connectionString) throw new Error('DATABASE_URL is not set')
-      return new Pool({ connectionString })
+      const pool = new Pool({ connectionString })
+      // A database reset cuts idle connections. Unheard, that is an uncaught error, and its text can name address and port.
+      pool.on('error', (error) => {
+        console.error('an idle database connection was lost:', 'code' in error ? error.code : 'no code')
+      })
+      return pool
     },
   }),
 })
