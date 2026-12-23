@@ -1971,6 +1971,12 @@ test('a user gives another household access to a taxpayer and takes it back', as
   await expect(rename).not.toBeChecked()
   await form.getByRole('button', { name: 'Semua' }).click()
   await expect(rename).toBeChecked()
+  // A box can still be changed by itself, both ways.
+  await view.click()
+  await expect(view).not.toBeChecked()
+  await expect(rename).toBeChecked()
+  await view.click()
+  await expect(view).toBeChecked()
   await form.getByRole('button', { name: 'Hanya lihat' }).click()
   await expect(view).toBeChecked()
   await expect(rename).not.toBeChecked()
@@ -2214,3 +2220,4 @@ git commit -m "feat: the access page of a taxpayer, and what was given to you (#
 4. The household page: `{mayEdit && <RenameTaxpayerForm …/>}` without `mayEdit &&`. Fails: "a user of the household who may only view …" (`npm test -- src/modules/access/households.test.tsx`).
 5. The household page: `{mayGive && (` → `{true && (`. Fails: "links to the access page of each taxpayer the user keeps".
 6. The household page: drop `!grant.record &&`. Fails: "shows what was given in another household, …".
+7. `grant-form.tsx`, the box's `onChange`: tick and untick the wrong way round (`!on ?`). Fails: the browser test, at the first box that is clicked by itself (`npm run test:e2e -- tests/e2e/access.spec.ts`).
