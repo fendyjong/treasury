@@ -243,4 +243,93 @@ expect 1 'does not answer' '' bash ops/compose.sh exec -T --env BACKUP_HOME=sftp
 [ $((SECONDS - start)) -lt 120 ] || fail "it took $((SECONDS - start)) seconds"
 compose --progress quiet rm --stop --force silent
 
+for place in home cloud; do
+  now_doing "restoring from $place"
+  sql treasury "update invented set what = 'changed'"
+  compose exec -T app rm /data/files/invented
+  if [ "$place" = home ]; then
+    expect 1 'the present treasury was not changed' 'no\n' ops/restore.sh home
+    same "$(the_row)" changed 'the row after a restore that was not wanted'
+    app_runs "$installed"
+  fi
+  expect 0 'treasury is as it was' 'replace\n' ops/restore.sh "$place"
+  same "$(the_row)" first 'the row'
+  same "$(the_file)" 'node 9' 'the file'
+  app_runs "$installed"
+done
+
+### A new server with the old settings
+
+now_doing 'installing on a new server'
+sql treasury "update invented set what = 'second'"
+compose exec -T backup bash run.sh cloud
+good=$(newest_snapshot home)
+newer=$(newest_snapshot cloud)
+before=$(snapshots home && snapshots cloud)
+compose --progress quiet down --volumes
+rm -r "$state_dir"
+expect 0 'run ops/restore.sh now' '' ops/install.sh
+expect 0 'run ops/restore.sh now' '' ops/install.sh
+mv "$tmp/cloud" "$tmp/away"
+expect 0 'run ops/restore.sh now' '' ops/install.sh
+rmdir "$tmp/cloud"
+mv "$tmp/away" "$tmp/cloud"
+same "$(snapshots home && snapshots cloud)" "$before" 'the backups'
+
+# nothing_runs: an empty treasury was not started
+nothing_runs() {
+  same "$(containers app)$(containers backup)" '' 'what runs without an installed treasury'
+  same "$(the_mark)" '' 'the mark'
+}
+# made_up_backup <command that writes /work/treasury.dump>: puts it at the second machine as the newest backup
+made_up_backup() {
+  in_backup bash -c "$1 && bash lib.sh home backup --quiet --host treasury /work/treasury.dump /data/files; rm /work/treasury.dump"
+}
+
+now_doing 'restoring a broken backup on a new server'
+made_up_backup 'echo broken >/work/treasury.dump'
+expect 1 'stopped while preparing the database' '' ops/restore.sh home
+nothing_runs
+
+now_doing 'restoring the backup of a newer version on a new server'
+sql postgres 'create database invented_newer'
+sql invented_newer "create table schema_migrations (name text primary key, applied_at timestamptz not null default now());
+  insert into schema_migrations values ('29990101000000_platform_of_a_newer_version.sql')"
+made_up_backup 'pg_dump --format=custom --file=/work/treasury.dump invented_newer'
+sql postgres 'drop database invented_newer'
+from_newer=$(newest_snapshot home)
+expect 1 'run git pull, then ops/install.sh, then ops/restore.sh again' '' ops/restore.sh home
+nothing_runs
+
+now_doing 'restoring on a new server, from the place that is one backup behind and has a lock and a container left'
+in_backup bash -c 'cd "$BACKUP_HOME/locks" || exit 1
+  until [ -n "$(ls)" ]; do
+    restic --repo "$BACKUP_HOME" check >/dev/null 2>&1 &
+    while kill -0 $! 2>/dev/null && [ -z "$(ls)" ]; do sleep 0.01; done
+    kill -KILL $!
+    wait $!
+  done 2>/dev/null
+  [ -n "$(ls)" ]'
+left=$(compose --progress quiet run --detach --no-deps restore sleep infinity)
+expect 0 'treasury is as it was' 'replace\n' ops/restore.sh home "$good"
+! docker inspect "$left" >/dev/null 2>&1 || fail 'the container that was left is still there'
+same "$(the_row)" first 'the row'
+same "$(the_file)" 'node 9' 'the file'
+app_runs "$installed"
+backups_settle
+compose exec -T backup bash run.sh cloud
+grep --quiet "$newer" <<<"$(snapshots cloud)" || fail 'the newer backup at the other place is gone'
+
+now_doing 'installing without the settings of an installed treasury'
+mv "$settings_dir" "$tmp/settings"
+expect 1 'Put the copy of' '' ops/install.sh
+same "$(setting SECRET_KEY)$(setting RESTIC_PASSWORD)" '' 'the settings that must not be made anew'
+rm -r "$settings_dir"
+mv "$tmp/settings" "$settings_dir"
+
+now_doing 'restoring the backup of a newer version'
+expect 1 'run ops/update.sh, then ops/restore.sh again' '' ops/restore.sh home "$from_newer"
+same "$(the_row)" first 'the row'
+app_runs "$installed"
+
 echo 'test: everything works'
