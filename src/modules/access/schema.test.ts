@@ -94,6 +94,54 @@ test('nothing with records is deleted, and only sessions and attempts go with a 
   expect(await db.selectFrom('sign_in_attempts').selectAll().execute()).toEqual([])
 })
 
+test('a grant is for another user, and names a record whole or not at all', async () => {
+  const { id: household_id } = await household('A')
+  const { id: given_by } = await user('budi', household_id)
+  const { id: to_user_id } = await user('siti', household_id)
+  const taxpayer = { household_id, keeper_user_id: given_by, name: 'Contoh', kind: 'person' }
+  const { id: taxpayer_id } = await db
+    .insertInto('taxpayers')
+    .values(taxpayer)
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  const grant = { to_user_id, given_by, taxpayer_id }
+  const add = (more: object) =>
+    db
+      .insertInto('access_grants')
+      .values({ ...grant, ...more })
+      .execute()
+
+  await add({})
+  await add({ record_kind: 'books.account', record_id: taxpayer_id, record_label: 'Kas Contoh' })
+  await expect(add({ to_user_id: given_by })).rejects.toThrow('"access_grants_not_to_oneself"')
+  for (const part of [{ record_id: taxpayer_id }, { record_kind: 'books.account', record_label: 'Kas Contoh' }])
+    await expect(add(part)).rejects.toThrow('"access_grants_record_whole"')
+})
+
+test('a grant that was taken back still keeps its holder, giver and taxpayer, and its actions go with it', async () => {
+  const { id: household_id } = await household('A')
+  const { id: keeper_user_id } = await user('budi', household_id)
+  const { id: given_by } = await user('siti', household_id)
+  const { id: to_user_id } = await user('wati', household_id)
+  const { id: taxpayer_id } = await db
+    .insertInto('taxpayers')
+    .values({ household_id, keeper_user_id, name: 'Contoh', kind: 'person' })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  const { id: grant_id } = await db
+    .insertInto('access_grants')
+    .values({ to_user_id, given_by, taxpayer_id, taken_back_at: new Date() })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  await db.insertInto('access_grant_actions').values({ grant_id, action: 'access.taxpayer.view' }).execute()
+
+  for (const id of [given_by, to_user_id])
+    await expect(db.deleteFrom('users').where('id', '=', id).execute()).rejects.toThrow('foreign key')
+  await expect(db.deleteFrom('taxpayers').execute()).rejects.toThrow('foreign key')
+  await db.deleteFrom('access_grants').execute()
+  expect(await db.selectFrom('access_grant_actions').selectAll().execute()).toEqual([])
+})
+
 test('the reset keeps the declared actions', async () => {
   const actions = await db.selectFrom('access_actions').selectAll().orderBy('name').execute()
   expect(actions).toEqual([

@@ -44,5 +44,34 @@
     "isSelf": "This is me",
     "save": "Save",
     "nameLength": "The name needs 1 to 100 characters."
+  },
+  "grants": {
+    "title": "Access",
+    "give": "Give access",
+    "to": "To",
+    "username": "User name",
+    "scopeAll": "Everything under this taxpayer",
+    "preset": {
+      "view": "View only",
+      "bookkeeping": "Bookkeeping",
+      "everything": "Everything"
+    },
+    "endsOn": "Ends on (optional)",
+    "until": "until {date}",
+    "save": "Save",
+    "takeBack": "Take back",
+    "none": "No access given yet.",
+    "givenToYou": "Given to you",
+    "userNotFound": "No such user.",
+    "self": "You cannot give access to yourself.",
+    "noActions": "Choose at least one action.",
+    "endInPast": "The end date is not valid or is in the past."
+  },
+  "actions": {
+    "taxpayer": {
+      "title": "Taxpayer",
+      "view": "View the taxpayer",
+      "edit": "Rename the taxpayer"
+    }
   }
 }

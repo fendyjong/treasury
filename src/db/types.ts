@@ -38,6 +38,24 @@ export interface AccessEvents {
   subject_user_id: string | null
 }
 
+export interface AccessGrantActions {
+  action: string
+  grant_id: string
+}
+
+export interface AccessGrants {
+  created_at: Generated<Timestamp>
+  ends_on: Timestamp | null
+  given_by: string
+  id: Generated<string>
+  record_id: string | null
+  record_kind: string | null
+  record_label: string | null
+  taken_back_at: Timestamp | null
+  taxpayer_id: string
+  to_user_id: string
+}
+
 export interface Households {
   country: string
   created_at: Generated<Timestamp>
@@ -94,6 +112,8 @@ export interface Users {
 export interface DB {
   access_actions: AccessActions
   access_events: AccessEvents
+  access_grant_actions: AccessGrantActions
+  access_grants: AccessGrants
   households: Households
   schema_migrations: SchemaMigrations
   sessions: Sessions
