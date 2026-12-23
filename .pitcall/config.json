@@ -1,4 +1,5 @@
 {
+  "default_branch": "main",
   "worktree_dir": ".worktrees/",
   "plan_dir": "docs/plans/",
   "claim_expiry_hours": 24
