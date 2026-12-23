@@ -13,7 +13,8 @@
 
 ## Global Constraints
 
-- Spec check: 0 mismatches the code settles, 0 decisions, at b617150
+- Spec check: 1 mismatches the code settles, 0 decisions, at b617150
+- Spec mismatch: the spec says `npm run admin` runs `node scripts/admin.ts`; the code has a `package.json` without a `type` (`package.json:1`), so Node prints a warning about it on every run of a `.ts` file, and `"type": "module"` would break `next.config.ts`, which uses `__dirname` (`next.config.ts:6`); the plan follows the code and adds `--disable-warning=MODULE_TYPELESS_PACKAGE_JSON`.
 - The repository is public: invented examples only. No real name, figure or path of a private file in code, tests, commits or reports.
 - No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`. No test holds a random-looking key, token or seed as a literal: it is built at run time, and the RFC's seed is written as the text `12345678901234567890`.
 - Exact values: a password has 12 to 200 characters; scrypt with N = 2^17, r = 8, p = 1, a 16-byte salt and a 32-byte result, stored as `scrypt$17$8$1$<salt>$<result>` in base64; the authenticator key is 20 bytes, its codes six digits, SHA-1, 30 seconds, with the step before and after accepted and each step used once; AES-256-GCM stored as the 12-byte nonce, the 16-byte tag and the ciphertext; a setup code is 12 characters of `0123456789ABCDEFGHJKMNPQRSTVWXYZ` in three groups, valid for 7 days; a session token is 32 random bytes in base64url; codes and tokens are stored as SHA-256.
@@ -27,6 +28,7 @@
 - No DOM library and nothing new in `vitest.config.mts`. The one new library is `qrcode` 1.5.4, with `@types/qrcode` 1.5.6 for development.
 - A database test empties the tables with `resetDatabase()` in `beforeEach`. `src/db/client.test.ts` writes to no table and needs none.
 - The files under `docs/circuit/` are not edited: they already say what this plan builds.
+- `SECRET_KEY` is in the settings file already. Nobody edits that file.
 - Nobody weakens, excludes or lowers a security check. A finding stops that part of the race and goes to the owner.
 
 **How a task gives its code:** a line ``File `<path>`:`` is followed by the file's full content, and a line ``Patch `<path>`:`` by a diff for `git apply`. Take them over with the script the dispatch names (`python3 <take.py> <brief> [path...]`), not by retyping. The code was run as a whole before the plan was written: lint, types, every test and the browser tests passed.
@@ -715,7 +717,7 @@ Patch `docs/development.md`:
 
 ````diff
 diff --git a/docs/development.md b/docs/development.md
-index 9983927..e5c77d8 100644
+index 9983927..ba96184 100644
 --- a/docs/development.md
 +++ b/docs/development.md
 @@ -3,7 +3,8 @@
@@ -767,7 +769,7 @@ index 9983927..e5c77d8 100644
  - `src/db/client.ts` is the one database client. It works on the server only.
  - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not
    copied. `src/components/catalyst/` holds the UI kit; its `README.md` says when a file there may be edited.
-@@ -55,9 +65,15 @@ version without `import.meta.main`, such as 24.1, they do nothing and say nothin
+@@ -55,17 +65,23 @@ version without `import.meta.main`, such as 24.1, they do nothing and say nothin
  ## Tests and dates
  
  - Database tests share one database and run one file after another. A test file that writes to it empties the tables
@@ -785,6 +787,16 @@ index 9983927..e5c77d8 100644
  - A date or time is always shown with an explicit time zone, which the server component picks and hands to a client
    component; neither the server's nor the browser's own is relied on. A calendar day without a time stays the text
    `YYYY-MM-DD`, also when it is read from the database.
+ 
+ ## Screen text
+ 
+-- The languages are Indonesian (`id`, the default), English (`en`) and Simplified Chinese (`zh`). The choice is kept in
+-  the cookie `locale`.
++- The languages are Indonesian (`id`, the default), English (`en`) and Simplified Chinese (`zh`). The choice is kept with
++  the user, in `users.locale`; the cookie `locale` decides only while nobody is signed in.
+ - No component holds a literal text. Add the key to the same namespace in all three languages; a test names a key that
+   one of them lacks.
+ 
 ````
 
 
@@ -800,7 +812,7 @@ Expected: both pass
 
 ```bash
 git add src/db/client.ts src/db/client.test.ts scripts/check-real-data.mjs docs/development.md
-git commit -m "fix: listen for errors on database connections in use, and the notes for #11 (#25)"
+git commit -m "fix: listen for errors on database connections in use, and the notes for #11" -m "Closes #25"
 ```
 
 ### Task 3: The rules: names, codes, passwords and encryption
