@@ -3,7 +3,8 @@ export type RawRow = { texts: string[]; deleted?: boolean }
 
 /**
  * The bytes of an invented dBase III table. Each character becomes one byte, its code from 0 to 255, and nothing is
- * padded: a text is already as long as its field. The fields are not checked, so a test can ask for a wrong one.
+ * padded: a text is already as long as its field. Of a field only the numbers are checked, that they fit their bytes, so a
+ * test can ask for a wrong one.
  */
 export function buildDbf(fields: RawField[], rows: RawRow[]): Uint8Array {
   const headerLength = 32 + 32 * fields.length + 1
@@ -32,5 +33,10 @@ export function buildDbf(fields: RawField[], rows: RawRow[]): Uint8Array {
 const zeros = (count: number) => '\0'.repeat(count)
 
 /** A whole number as `size` characters, the lowest byte first. */
-const uint = (value: number, size: number) =>
-  Array.from({ length: size }, (_, place) => String.fromCharCode(Math.floor(value / 256 ** place) % 256)).join('')
+function uint(value: number, size: number): string {
+  if (!Number.isInteger(value) || value < 0 || value >= 256 ** size) {
+    throw new Error(`${value} does not fit in ${size} bytes`)
+  }
+  const bytes = Array.from({ length: size }, (_, place) => Math.floor(value / 256 ** place) % 256)
+  return String.fromCharCode(...bytes)
+}

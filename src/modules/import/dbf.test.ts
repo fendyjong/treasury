@@ -8,11 +8,11 @@ const AMOUNT: RawField = { name: 'AMOUNT', letter: 'N', length: 8, decimals: 2 }
 const DAY: RawField = { name: 'DAY', letter: 'D', length: 8 }
 const PAID: RawField = { name: 'PAID', letter: 'L', length: 1 }
 
-/** The one value of a table of one field and one row. */
-function valueOf(letter: string, text: string) {
-  const { rows } = readDbf(buildDbf([{ name: 'VALUE', letter, length: text.length }], [{ texts: [text] }]))
-  return rows[0].values.VALUE
-}
+/** A table of one field, VALUE, and one row. */
+const tableOf = (letter: string, text: string) =>
+  buildDbf([{ name: 'VALUE', letter, length: text.length }], [{ texts: [text] }])
+
+const valueOf = (letter: string, text: string) => readDbf(tableOf(letter, text)).rows[0].values.VALUE
 
 /** What the reader says about a file it refuses. */
 function refusal(bytes: Uint8Array): string {
@@ -73,6 +73,7 @@ test.each<[string, string, string | boolean | null]>([
   ['N', '5.', '5'],
   ['D', '20000229', '2000-02-29'],
   ['D', '19991231', '1999-12-31'],
+  ['D', '20230228', '2023-02-28'],
   ['D', '00010101', '0001-01-01'],
   ['L', 'T', true],
   ['L', 't', true],
@@ -99,9 +100,16 @@ test.each([
   ...['2024 101', '2024-1-1', '0000000\0', '       1'].map((text) => ['D', text]),
   ...['x', '1', '\0', '*'].map((text) => ['L', text]),
 ])('refuses %s %j', (letter, text) => {
-  const message = refusal(buildDbf([{ name: 'VALUE', letter, length: text.length }], [{ texts: [text] }]))
+  const message = refusal(tableOf(letter, text))
   const type = { N: 'number', D: 'date', L: 'boolean' }[letter]
   expect(message).toBe(`row 1, field 1 "VALUE": the value is not a ${type}`)
+})
+
+test.each(
+  [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((days, index) => [String(index + 1).padStart(2, '0'), days])
+)('month %s of 2024 ends on day %i', (month, days) => {
+  expect(valueOf('D', `2024${month}${days}`)).toBe(`2024-${month}-${days}`)
+  expect(refusal(tableOf('D', `2024${month}${Number(days) + 1}`))).toContain('is not a date')
 })
 
 test('a refusal names the row by its place in the file and the field, and never holds the value', () => {
@@ -117,6 +125,18 @@ test('reads a text field longer than 255', () => {
   )
   expect(fields[0]).toEqual({ name: 'NOTE', type: 'text', length: 300, decimals: 0 })
   expect(rows[0].values).toEqual({ NOTE: text, PAID: true })
+})
+
+test('reads a table whose header and number of rows each take more than one byte', () => {
+  const fields = Array.from({ length: 8 }, (_, index) => ({ name: `F${index + 1}`, letter: 'N', length: 5 }))
+  const last = 65_537
+  const raw = Array.from({ length: last }, (_, index) => ({ texts: fields.map(() => String(index + 1).padStart(5)) }))
+  const { rows } = readDbf(buildDbf(fields, raw))
+  expect(rows).toHaveLength(last)
+  expect(rows[last - 1]).toEqual({
+    number: last,
+    values: Object.fromEntries(fields.map((field) => [field.name, String(last)])),
+  })
 })
 
 test('a field of length 13 does not end the list of fields', () => {
@@ -252,8 +272,10 @@ test('plain Node loads the reader', () => {
   execFileSync(process.execPath, ['src/modules/import/dbf.ts'], { stdio: 'pipe' })
 })
 
-test('the builder refuses a text that is not as long as its field, and a character that is not one byte', () => {
+test('the builder refuses what does not fit: a text, a character, and a number in the header', () => {
   expect(() => buildDbf([NAME], [{ texts: ['Lamp'] }])).toThrow('row 1')
   expect(() => buildDbf([PAID], [{ texts: [] }])).toThrow('row 1')
   expect(() => buildDbf([PAID], [{ texts: ['€'] }])).toThrow('one byte')
+  const unfit = [{ length: 300 }, { decimals: 300 }, { letter: 'C', length: 70_000 }, { length: 2.5 }]
+  for (const wrong of unfit) expect(() => buildDbf([{ ...AMOUNT, ...wrong }], [])).toThrow('does not fit')
 })
