@@ -1,0 +1,21 @@
+name: treasury
+
+services:
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is not set, see .env.example}
+      POSTGRES_DB: treasury_dev
+    ports:
+      - '127.0.0.1:${DB_PORT:?is not set, see .env.example}:5432'
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: the server that prepares a new volume listens on its socket only.
+      test: ['CMD', 'pg_isready', '--host=127.0.0.1', '--username=postgres']
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+volumes:
+  db:

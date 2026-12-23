@@ -1,0 +1,15 @@
+{
+  "appName": "Treasury",
+  "nav": {
+    "home": "首页",
+    "households": "家庭",
+    "books": "账簿",
+    "assets": "资产",
+    "tax": "税务",
+    "assistant": "助手",
+    "open": "打开导航",
+    "close": "关闭导航"
+  },
+  "notAvailableYet": "尚未开放",
+  "language": "语言"
+}

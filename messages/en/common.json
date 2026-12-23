@@ -1,0 +1,15 @@
+{
+  "appName": "Treasury",
+  "nav": {
+    "home": "Home",
+    "households": "Households",
+    "books": "Books",
+    "assets": "Assets",
+    "tax": "Tax",
+    "assistant": "Assistant",
+    "open": "Open navigation",
+    "close": "Close navigation"
+  },
+  "notAvailableYet": "Not available yet",
+  "language": "Language"
+}

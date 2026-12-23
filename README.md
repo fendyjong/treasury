@@ -1,0 +1,26 @@
+# Treasury
+
+Treasury is an accounting system for households: each household keeps separate books for each taxpayer, scans of its owned assets, and the figures for monthly and yearly tax reports under its own country's tax law. Each cash and bank account belongs to one person, who can keep it private or give another user access to do its bookkeeping. Members of a household can later start households of their own in the same system.
+
+## Parts
+
+- **Users and households**: sign-in with a password and an authenticator code; households, their members and their taxpayers. Adding a user or switching one off needs the approval of related people; nobody is in charge of everyone.
+- **Access**: nobody sees another person's records unless that access was given, action by action.
+- **Books**: a chart of accounts, one journal form, and the balance sheet, profit and loss and cash-flow reports, per taxpayer, with a combined view for the household.
+- **Files**: documents photographed or uploaded and kept with the records they belong to.
+- **Assets**: what a household owns, its documents and payments, and the yearly asset list.
+- **Documents**: the personal documents of members and the documents of a household.
+- **Tax reports**: the figures for the monthly and yearly reports, by country.
+- **Import**: brings in the books kept in an older accounting program.
+- **Handing down**: what a household holds can pass to another household, with its history.
+- **Assistant**: an AI agent that helps to find and enter records.
+
+Treasury is being built part by part; the [issues](../../issues) show what is done and what is next.
+
+## Where the data lives
+
+Everything is stored on a server at home, and treasury is reached on a private network only, never from the internet. There is one exception: when a user asks the assistant something, what that request needs is sent to an outside AI service. This repository holds code and invented examples only, never real names, figures or documents.
+
+## Development
+
+How to start, the checks and the conventions are in [docs/development.md](docs/development.md).
