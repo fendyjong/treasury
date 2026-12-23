@@ -1,0 +1,48 @@
+{
+  "signIn": {
+    "title": "Masuk",
+    "username": "Nama pengguna",
+    "password": "Kata sandi",
+    "code": "Kode autentikator",
+    "submit": "Masuk",
+    "failed": "Nama pengguna, kata sandi, atau kode salah.",
+    "locked": "Terlalu banyak percobaan. Coba lagi dalam 15 menit.",
+    "firstTime": "Pertama kali? Gunakan kode penyiapan"
+  },
+  "setup": {
+    "title": "Siapkan akun",
+    "setupCode": "Kode penyiapan",
+    "continue": "Lanjut",
+    "invalid": "Nama pengguna atau kode penyiapan salah, atau kodenya sudah kedaluwarsa.",
+    "newPassword": "Kata sandi baru",
+    "repeatPassword": "Ulangi kata sandi",
+    "passwordLength": "Kata sandi harus 12 sampai 200 karakter.",
+    "passwordMismatch": "Kedua kata sandi tidak sama.",
+    "scan": "Pindai kode ini dengan aplikasi autentikator, atau ketik kuncinya.",
+    "key": "Kunci",
+    "confirmCode": "Kode dari aplikasi",
+    "codeWrong": "Kode salah. Coba kode berikutnya.",
+    "finish": "Selesai"
+  },
+  "signOut": "Keluar",
+  "denied": "Anda tidak memiliki akses.",
+  "error": {
+    "generic": "Terjadi kesalahan. Coba lagi."
+  },
+  "household": {
+    "country": "Negara",
+    "users": "Pengguna"
+  },
+  "taxpayers": {
+    "title": "Wajib pajak",
+    "none": "Belum ada wajib pajak.",
+    "add": "Tambah wajib pajak",
+    "name": "Nama",
+    "kind": "Jenis",
+    "person": "Orang pribadi",
+    "business": "Badan usaha",
+    "isSelf": "Ini saya sendiri",
+    "save": "Simpan",
+    "nameLength": "Nama harus 1 sampai 100 karakter."
+  }
+}

@@ -45,6 +45,8 @@ jobs:
       - run: npm run check
         env:
           DATABASE_URL: postgres://postgres:throwaway@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/treasury_ci
+          # Guards nothing. A random-looking value here would fail the secret scan.
+          SECRET_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
 
   secrets:
     runs-on: ubuntu-latest
