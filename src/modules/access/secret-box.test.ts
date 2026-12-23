@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createDecipheriv, randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { seal, unseal } from './secret-box'
 
@@ -18,6 +18,14 @@ test('what is encrypted decrypts, and is new each time', () => {
   expect(sealed.includes(plain)).toBe(false)
   expect(unseal(sealed)).toEqual(plain)
   expect(seal(plain)).not.toEqual(sealed)
+})
+
+test('the nonce comes first, then the tag, then the ciphertext', () => {
+  const sealed = seal(plain)
+  const key = Buffer.from(process.env.SECRET_KEY!, 'hex')
+  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12), { authTagLength: 16 })
+  decipher.setAuthTag(sealed.subarray(12, 28))
+  expect(Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()])).toEqual(plain)
 })
 
 test.each([0, 12, 28])('a change of byte %i fails', (index) => {

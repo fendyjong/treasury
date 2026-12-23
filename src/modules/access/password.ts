@@ -4,16 +4,20 @@ import 'server-only'
 /** The cost of a new hash: N is 2 to the power of `log`. Each hash carries its own, so raising it keeps the old ones. */
 const COST = { log: 17, r: 8, p: 1 }
 
+/** One letter can be typed as other characters on another device. NFKC gives them one spelling. */
+const oneSpelling = (password: string) => password.normalize('NFKC')
+
 function derive(password: string, salt: Buffer, { log, r, p }: typeof COST) {
   const N = 2 ** log
   return new Promise<Buffer>((resolve, reject) => {
     // scrypt needs 128 * N * r bytes and a little more, which is above Node's own limit.
-    scrypt(password, salt, 32, { N, r, p, maxmem: 256 * N * r }, (error, key) => (error ? reject(error) : resolve(key)))
+    const options = { N, r, p, maxmem: 256 * N * r }
+    scrypt(oneSpelling(password), salt, 32, options, (error, key) => (error ? reject(error) : resolve(key)))
   })
 }
 
 export function isPasswordLength(password: string) {
-  const { length } = [...password]
+  const { length } = [...oneSpelling(password)]
   return length >= 12 && length <= 200
 }
 
