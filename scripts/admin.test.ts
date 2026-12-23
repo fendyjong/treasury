@@ -2,9 +2,10 @@ import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
 import { hashSetupCode } from '@/modules/access/setup-code'
 import { addHousehold, addUser, signInAs } from '@/modules/access/test-support'
+import { sql } from 'kysely'
 import { spawn } from 'node:child_process'
 import { text } from 'node:stream/consumers'
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 
 beforeEach(resetDatabase)
 
@@ -53,6 +54,23 @@ test('two runs of init at once create one user', async () => {
   expect(await db.selectFrom('households').selectAll().execute()).toHaveLength(1)
 })
 
+test('init waits for whoever is writing users', async () => {
+  const run = await db.transaction().execute(async (trx) => {
+    await sql`lock table users in row share mode`.execute(trx)
+    const waiting = init()
+    const isWaiting = async () => {
+      const { rows } = await sql`select from pg_locks where relation = 'users'::regclass and not granted
+        and database = (select oid from pg_database where datname = current_database())`.execute(db)
+      expect(rows).toHaveLength(1)
+    }
+    await vi.waitFor(isWaiting, { timeout: 30_000, interval: 50 })
+    expect(await users()).toEqual([])
+    return { waiting }
+  })
+  expect((await run.waiting).status).toBe(0)
+  expect(await users()).toHaveLength(1)
+})
+
 test.each([
   ['an empty name', { household: '' }, 'missing or empty'],
   ['a name of spaces', { household: '  ' }, '1 to 100 characters'],
@@ -97,6 +115,7 @@ test('reset gives a user alone in the related households a new setup code and en
   const user = await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow()
   expect(user).toMatchObject({ password_hash: null, totp_secret: null, totp_last_step: null })
   expect(user.setup_code_hash).toEqual(hashSetupCode(code))
+  expect((user.setup_code_expires_at!.getTime() - Date.now()) / 86_400_000).toBeCloseTo(7, 1)
   expect(await db.selectFrom('sessions').selectAll().execute()).toEqual([])
   expect(await db.selectFrom('sign_in_attempts').selectAll().execute()).toEqual([])
   expect(await events()).toEqual([{ kind: 'admin_reset', actor_user_id: null, subject_user_id: id, detail: null }])

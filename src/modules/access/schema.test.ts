@@ -49,12 +49,30 @@ test('a user keeps one record of their own person, and a business is nobody', as
   await add('person', true)
   await add('person', false)
   await expect(add('person', true)).rejects.toThrow('taxpayers_one_self_per_keeper')
-  await expect(add('business', true)).rejects.toThrow('check constraint')
+  await expect(add('business', true)).rejects.toThrow('"taxpayers_check"')
 })
 
 test.each(['Ab.c', 'ab', 'a'.repeat(33), 'a b c', 'abc\n'])('the user name %j is refused', async (username) => {
   const { id } = await household('A')
   await expect(user(username, id)).rejects.toThrow('users_username_check')
+})
+
+test.each([
+  ['households_country_check', sql`insert into households (name, country) values ('Contoh', 'Id')`],
+  [
+    'users_locale_check',
+    sql`insert into users (household_id, username, display_name, locale)
+      values (gen_random_uuid(), 'budi', 'Budi Contoh', 'fr')`,
+  ],
+  [
+    'taxpayers_kind_check',
+    sql`insert into taxpayers (household_id, keeper_user_id, name, kind)
+      values (gen_random_uuid(), gen_random_uuid(), 'Contoh', 'trust')`,
+  ],
+  ['access_actions_name_check', sql`insert into access_actions (name) values ('books.close')`],
+  ['access_actions_scope_check', sql`insert into access_actions (name, scope) values ('books.entry.view', 'user')`],
+])('%s refuses another value', async (constraint, insert) => {
+  await expect(insert.execute(db)).rejects.toThrow(`"${constraint}"`)
 })
 
 test('nothing with records is deleted, and only sessions and attempts go with a user', async () => {
