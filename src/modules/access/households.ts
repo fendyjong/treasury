@@ -4,8 +4,29 @@ import { DatabaseError } from 'pg'
 import 'server-only'
 import { AccessDenied, authorize, can, filterAllowed, requireUser } from './check'
 import { writeEvent } from './events'
+import { mayGive } from './grants'
 import { guarded } from './guard'
 import { cleanName } from './username'
+
+/** The users of the signed-in user's own household who are switched on; none when they may not see them. */
+export async function ownHouseholdUsers() {
+  const { householdId } = await requireUser()
+  if (!(await can('access.user.view', { household: householdId }))) return []
+  return db
+    .selectFrom('users')
+    .select(['id', 'username', 'display_name as name'])
+    .where('household_id', '=', householdId)
+    .where('switched_off_at', 'is', null)
+    .orderBy('display_name')
+    .execute()
+}
+
+/** The name of a taxpayer; null when the signed-in user may not see it. */
+export async function taxpayerName(taxpayer: string) {
+  if (!(await can('access.taxpayer.view', { taxpayer }))) return null
+  const { name } = await db.selectFrom('taxpayers').select('name').where('id', '=', taxpayer).executeTakeFirstOrThrow()
+  return name
+}
 
 /** What the household page shows of the signed-in user's own household; null when they may not see it. */
 export async function ownHousehold() {
@@ -18,15 +39,7 @@ export async function ownHousehold() {
     .select(['name', 'country'])
     .where('id', '=', user.householdId)
     .executeTakeFirstOrThrow()
-  const users = (await can('access.user.view', household))
-    ? await db
-        .selectFrom('users')
-        .select(['id', 'display_name as name'])
-        .where('household_id', '=', user.householdId)
-        .where('switched_off_at', 'is', null)
-        .orderBy('display_name')
-        .execute()
-    : []
+  const users = await ownHouseholdUsers()
   const taxpayers = await db
     .selectFrom('taxpayers')
     .select(['id', 'name', 'kind'])
@@ -40,11 +53,18 @@ export async function ownHousehold() {
     .where('is_self', '=', true)
     .executeTakeFirst()
 
+  const seen = await filterAllowed('access.taxpayer.view', taxpayers, ({ id }) => ({ taxpayer: id }))
   return {
     name,
     country,
     users,
-    taxpayers: await filterAllowed('access.taxpayer.view', taxpayers, ({ id }) => ({ taxpayer: id })),
+    taxpayers: await Promise.all(
+      seen.map(async (taxpayer) => ({
+        ...taxpayer,
+        mayEdit: await can('access.taxpayer.edit', { taxpayer: taxpayer.id }),
+        mayGive: await mayGive(taxpayer.id),
+      }))
+    ),
     hasSelf: self !== undefined,
   }
 }
