@@ -19,7 +19,11 @@ Treasury is being built part by part; the [issues](../../issues) show what is do
 
 ## Where the data lives
 
-Everything is stored on a server at home, and treasury is reached on a private network only, never from the internet. There is one exception: when a user asks the assistant something, what that request needs is sent to an outside AI service. This repository holds code and invented examples only, never real names, figures or documents.
+Everything is stored at home, and treasury is reached on a private network only, never from the internet. Data leaves the home in two ways only: an encrypted backup is kept with a cloud company, which cannot read it, and when a user asks the assistant something, what that request needs is sent to an outside AI service. This repository holds code and invented examples only, never real names, figures or documents.
+
+## Running it at home
+
+How to install, update, back up and restore treasury is in [docs/operations.md](docs/operations.md).
 
 ## Development
 
