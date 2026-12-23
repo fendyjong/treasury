@@ -31,13 +31,21 @@ Rulings that hold across every sector. One line each, ending with the issue that
 
 - Treasury keeps one set of books per taxpayer, with a combined household view on top. It does not keep one set of books for the whole household. (ruled 2026-12-23, #1)
 - Treasury has a cash-flow report: "for cash flow add it in." (ruled 2026-12-23, #1)
-- The repository is public. No real figure, person's name, account number or scan from the household's books goes into the repository, issues, specs, test data or CI logs. Examples are invented. Real data lives only in the running system and in local files outside the checkout. (ruled 2026-12-23, #1)
+- The repository is public. No real figure, person's name, account number, scan or backup from the household's books goes into the repository, issues, specs, pull requests, test data or CI logs. Examples are invented. Real data lives only in the running system and in local files outside the checkout. (ruled 2026-12-23, #1)
+- Everything is stored only in the homelab. The AI agent is the one way data leaves: only what a user's request needs is sent to an outside AI service. (ruled 2026-12-23, #1)
+- Treasury is reached on a private network only, never from the internet. (ruled 2026-12-23, #1)
+- Screens are in Indonesian, English and Simplified Chinese; Indonesian until a user picks. (ruled 2026-12-23, #1)
+- A simple design, and reusable components wherever possible. (ruled 2026-12-23, #1)
 
 ## How it is built
 
 - The database is Postgres. (ruled 2026-12-23, #1)
+- One TypeScript codebase: a Next.js app with Tailwind and the Catalyst UI kit, for phone and computer, with server code of our own. (ruled 2026-12-23, #1)
+- No data API. Pages read through server components and write through server actions; a route may only send a stored file or the AI agent's answer to a signed-in user. (ruled 2026-12-23, #1, #3)
+- Each part has its own folder, tables, actions and screen text, so parts can be built side by side. (#3)
 
 ## Sectors
 
 | Sector | Covers |
 |---|---|
+| [`platform`](sectors/platform.md) | The app's skeleton, migrations, the checks and CI |
