@@ -6,12 +6,14 @@ import { execFileSync } from 'node:child_process'
 
 const DATA = new Set(
   [
-    '.dbf .dat .ntx .mem .dez .mdb .accdb',
-    '.csv .tsv .xls .xlsx .ods',
+    '.dbf .dat .ntx .mem .dez .mdb .accdb .dbt .ndx .cdx',
+    '.csv .tsv .xls .xlsx .ods .doc .docx .odt .xlsm .xlsb',
     '.pdf .jpg .jpeg .heic .tif .tiff .bmp .gif',
-    '.zip .7z .rar .tar .gz .tgz .bak .dump .sqlite .db',
+    '.zip .7z .rar .tar .gz .tgz .bak .dump .sqlite .db .sqlite3 .db3 .xz .bz2 .zst',
   ].flatMap((extensions) => extensions.split(' '))
 )
+// git takes `..HEAD` for a range as well, an empty one, in which nothing would offend.
+const TWO_SIDES = /[^.]\.{2,3}[^.]/
 const IMAGES = new Set(['.png', '.webp', '.ico'])
 
 /**
@@ -21,7 +23,8 @@ const IMAGES = new Set(['.png', '.webp', '.ico'])
 export function brokenRule(file) {
   /** @param {string[]} folders */
   const inside = (...folders) => folders.some((folder) => file.startsWith(folder))
-  const extension = /\.[^./]*$/.exec(file)?.[0].toLowerCase() ?? ''
+  // `scan.pdf ` and `scan.pdf.` are scans too.
+  const extension = /\.[^./]*$/.exec(file.replace(/[\s.]+$/, ''))?.[0].toLowerCase() ?? ''
 
   if (file.split('/').some((segment) => segment.toLowerCase().startsWith('newmf'))) {
     return 'the old books are never tracked'
@@ -46,15 +49,16 @@ function listedBy(...args) {
 
 if (import.meta.main) {
   const [option, range, ...rest] = process.argv.slice(2)
-  if (option !== undefined && (option !== '--commits' || !range || rest.length > 0)) {
-    console.error('usage: node scripts/check-real-data.mjs [--commits <range>]')
+  if (option !== undefined && (option !== '--commits' || !TWO_SIDES.test(range) || rest.length > 0)) {
+    console.error('usage: node scripts/check-real-data.mjs [--commits <from>..<to>]')
     process.exit(2)
   }
 
   const files = option
     ? // -m: without it a merge commit lists nothing. --format=: without it the first path is glued to a header.
-      listedBy('log', '-m', '-z', '--format=', '--diff-filter=ACMR', '--name-only', range)
-    : listedBy('ls-files', '-z')
+      listedBy('log', '-m', '-z', '--format=', '--diff-filter=ACMR', '--name-only', '--end-of-options', range, '--')
+    : // :/ is the whole repository, also from a subfolder.
+      listedBy('ls-files', '-z', '--full-name', '--', ':/')
 
   for (const file of files) {
     const rule = brokenRule(file)

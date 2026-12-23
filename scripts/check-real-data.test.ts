@@ -21,6 +21,8 @@ test.each([
   'db/migrations.sql',
   'src/components/logo.png',
   'photo.webp',
+  'scan.pdf ',
+  'old.csv.',
 ])('%s offends', (file) => {
   expect(brokenRule(file)).toEqual(expect.any(String))
 })
@@ -37,9 +39,23 @@ test.each([
   'src/app/icon.png',
   'src/app/favicon.ico',
   'src/csv',
+  'src/app/help/page.mdx',
   'Dockerfile',
 ])('%s is allowed', (file) => {
   expect(brokenRule(file)).toBeUndefined()
+})
+
+test.each(
+  [
+    '.dbf .dat .ntx .mem .dez .mdb .accdb .dbt .ndx .cdx',
+    '.csv .tsv .xls .xlsx .ods .doc .docx .odt .xlsm .xlsb',
+    '.pdf .jpg .jpeg .heic .tif .tiff .bmp .gif',
+    '.zip .7z .rar .tar .gz .tgz .bak .dump .sqlite .db .sqlite3 .db3 .xz .bz2 .zst',
+    '.sql .png .webp .ico',
+  ].flatMap((extensions) => extensions.split(' '))
+)('%s offends at the root and is allowed in tests/fixtures/', (extension) => {
+  expect(brokenRule(`invented${extension}`)).toEqual(expect.any(String))
+  expect(brokenRule(`tests/fixtures/invented${extension}`)).toBeUndefined()
 })
 
 describe('on a repository', () => {
@@ -58,10 +74,11 @@ describe('on a repository', () => {
     git('add', '--force', file)
   }
 
-  function guard(...args: string[]) {
+  function guardIn(folder: string, ...args: string[]) {
     const script = path.resolve('scripts/check-real-data.mjs')
-    return spawnSync('node', [script, ...args], { cwd: repository, encoding: 'utf8' })
+    return spawnSync('node', [script, ...args], { cwd: path.join(repository, folder), encoding: 'utf8' })
   }
+  const guard = (...args: string[]) => guardIn('.', ...args)
 
   beforeEach(async () => {
     repository = await mkdtemp(path.join(tmpdir(), 'treasury-guard-'))
@@ -85,6 +102,14 @@ describe('on a repository', () => {
     expect(status).toBe(1)
     expect(stderr).toContain('dump.sql: ')
     expect(stderr).toContain('scans/akta-é.pdf: ')
+  })
+
+  test('judges the whole repository from a subfolder, by the full paths', async () => {
+    await add('tests/fixtures/invented.csv')
+    await add('export.csv')
+    const { status, stderr } = guardIn('tests')
+    expect(status).toBe(1)
+    expect(stderr).toMatch(/^export\.csv: .*\n$/)
   })
 
   test('a path added in one commit and removed in the next offends', async () => {
@@ -131,7 +156,17 @@ describe('on a repository', () => {
     expect(guard('--commits', 'added..HEAD')).toMatchObject({ status: 0, stderr: '' })
   })
 
-  test.each([[['--commits']], [['--commits', 'no-such-ref..HEAD']], [['--other']]])('%j fails', (args) => {
+  test.each([
+    [['--commits']],
+    [['--commits', 'no-such-ref..HEAD']],
+    [['--commits', '..HEAD']],
+    [['--commits', 'start..']],
+    [['--commits', 'HEAD']],
+    [['--commits', 'readme.md']],
+    [['--commits', '-n0']],
+    [['--commits', '--max-count=0..1']],
+    [['--other']],
+  ])('%j fails', (args) => {
     expect(guard(...args).status).not.toBe(0)
   })
 })
