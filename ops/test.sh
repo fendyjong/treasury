@@ -186,6 +186,17 @@ mv "$settings_dir" "$tmp/first-settings"
 expect 1 'still missing' '' ops/install.sh
 [ -n "$(setting SECRET_KEY)" ] && [ "$(setting SECRET_KEY)" != "$first_key" ] || fail 'the settings are not new ones'
 
+now_doing 'installing with settings written by hand'
+mv "$settings" "$tmp/whole.env"
+printf 'RESTIC_PASSWORD=of-paper' >"$settings"
+expect 1 'Docker does not answer' '' env DOCKER_HOST=unix:///nowhere.sock ops/install.sh
+same "$(setting SECRET_KEY)" '' 'the key, while nobody knows whether treasury is installed'
+same "$(setting RESTIC_PASSWORD)" of-paper 'the password that was there'
+expect 1 'still missing' '' ops/install.sh
+same "$(setting RESTIC_PASSWORD)" of-paper 'the password that was there'
+[ -n "$(setting POSTGRES_PASSWORD)" ] && [ -n "$(setting SECRET_KEY)" ] || fail 'a setting without a value got none'
+mv "$tmp/whole.env" "$settings"
+
 now_doing 'installing while a place does not answer'
 fill_in Asia/Jakarta rclone:nowhere:/backups
 expect 1 'the cloud (BACKUP_CLOUD) does not answer' '' ops/install.sh
@@ -202,9 +213,16 @@ backups_settle
 for place in home cloud; do same "$(snapshots "$place" | wc -l)" 1 "the first backups at $place"; done
 
 now_doing 'installing again'
-before=$(cat "$settings" && containers && snapshots home && snapshots cloud)
+# Each on a line of its own, so that a failure shows which one changed, and of the settings only a checksum.
+all_of_it() {
+  sha256sum <"$settings"
+  for service in db app backup; do echo "$service $(containers "$service")"; done
+  snapshots home
+  snapshots cloud
+}
+before=$(all_of_it)
 expect 0 'copy the folder' '' ops/install.sh
-same "$(cat "$settings" && containers && snapshots home && snapshots cloud)" "$before" 'what is installed'
+same "$(all_of_it)" "$before" 'what is installed'
 
 now_doing 'a backup to each place and a trial of it'
 sql treasury "create table invented (what text); insert into invented values ('first')"
