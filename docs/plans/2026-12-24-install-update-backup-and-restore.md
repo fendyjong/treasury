@@ -1697,7 +1697,7 @@ copy_files() {
   in_restore bash -euo pipefail -c '
     cd /work/restore/data/files
     find . -type d -print0 | while IFS= read -r -d "" folder; do
-      mkdir --parents "/data/files/$folder"
+      mkdir -p "/data/files/$folder"
       chown --reference="$folder" "/data/files/$folder"
       chmod --reference="$folder" "/data/files/$folder"
     done
