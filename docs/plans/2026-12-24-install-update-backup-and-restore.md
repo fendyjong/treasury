@@ -691,6 +691,8 @@ files=(--file "$ops/compose.yaml")
 [ -z "${OPS_EXTRA_COMPOSE:-}" ] || files+=(--file "$OPS_EXTRA_COMPOSE")
 
 export TREASURY_COMMIT OPS_SETTINGS_DIR=$settings_dir
+# Otherwise every build puts its time into the image, and installing again would replace containers that did not change.
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 exec docker compose --env-file "$settings" "${files[@]}" "$@"
 ````
 
@@ -1083,6 +1085,7 @@ git commit -m "feat: the containers of treasury at home and its backup scripts (
 
 **Files:**
 - Create: `ops/install.sh`
+- Modify: `ops/compose.sh`
 - Modify: `.github/workflows/ci.yml`
 - Test: `ops/test.sh`
 
@@ -1206,9 +1209,16 @@ backups_settle
 for place in home cloud; do same "$(snapshots "$place" | wc -l)" 1 "the first backups at $place"; done
 
 now_doing 'installing again'
-before=$(cat "$settings" && containers && snapshots home && snapshots cloud)
+# Each on a line of its own, so that a failure shows which one changed, and of the settings only a checksum.
+all_of_it() {
+  sha256sum <"$settings"
+  for service in db app backup; do echo "$service $(containers "$service")"; done
+  snapshots home
+  snapshots cloud
+}
+before=$(all_of_it)
 expect 0 'copy the folder' '' ops/install.sh
-same "$(cat "$settings" && containers && snapshots home && snapshots cloud)" "$before" 'what is installed'
+same "$(all_of_it)" "$before" 'what is installed'
 
 now_doing 'a backup to each place and a trial of it'
 sql treasury "create table invented (what text); insert into invented values ('first')"
@@ -1386,6 +1396,15 @@ docker compose version >/dev/null 2>&1 || die 'Docker Compose is missing'
 take_lock "$@"
 main "$@"
 ````
+
+When `ops/compose.sh` does not end with these lines yet, bring it to them. GitHub's Docker Compose replaced the containers of an unchanged installation without the variable:
+
+```bash
+export TREASURY_COMMIT OPS_SETTINGS_DIR=$settings_dir
+# Otherwise every build puts its time into the image, and installing again would replace containers that did not change.
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1
+exec docker compose --env-file "$settings" "${files[@]}" "$@"
+```
 
 - [ ] **Step 4: Commit, and run the test**
 
