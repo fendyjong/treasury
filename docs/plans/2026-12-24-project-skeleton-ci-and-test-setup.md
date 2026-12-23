@@ -32,6 +32,8 @@
 
 **How a task gives a file:** a line ``File `<path>`:`` is followed by a fenced block with the file's full content. Take it over exactly; do it with a small script and not by retyping. The code was run as a whole before this plan was written, so a failure points to a step that was missed.
 
+**How a sweep task gives a change:** a line ``Patch `<path>`:`` is followed by a fenced diff against the branch as it stands after Task 6. Apply it with `git apply`, not by retyping. The changes were run as a whole before the sweep was written.
+
 **While a lap runs:** the machine is under heavy load. Run only the commands a task names, one at a time, with a timeout of at least five minutes. Nobody runs `npm run check` before Task 6, and never two at once.
 
 ## Laps
@@ -43,6 +45,7 @@
 | 3 | 3, 4 | disjoint files; both need the test setup |
 | 4 | 5 | needs the kit, the languages and the database scripts |
 | 5 | 6 | the whole check needs every other task |
+| 6 | 7, 8, 9 | the sweep: disjoint files, and none needs another |
 
 ---
 
@@ -2456,3 +2459,550 @@ rm -rf "$clone"
 ```
 
 Expected: it installs the libraries first, goes through every step, ends with `3 passed` and `exit 0`. The databases are `postgres`, `template0`, `template1` and `treasury_dev`: none is left behind. Allow fifteen minutes.
+
+---
+
+## Sweep
+
+What review #1 found and the spec's Amendment 1 (version 6) takes into this run. The bracketed numbers are those of the review's report.
+
+### Task 7: The real-data guard misses nothing it should see
+
+**Files:**
+- Modify: `scripts/check-real-data.mjs`
+- Test: `scripts/check-real-data.test.ts`
+
+**Interfaces:**
+- Depends: 3
+- Model: cheapest
+- Consumes: `brokenRule` and the `--commits` option from Task 3.
+- Produces: the same two calls. `--commits` takes only a range with two sides (`<from>..<to>` or `<from>...<to>`); anything else ends with status 2 or git's own failure.
+
+Items 6, 7, 8, 10 and 11: a name that ends in a space or a dot, a start in a subfolder, a value that is not a range, a test for every extension, and thirteen more extensions.
+
+- [ ] **Step 1: Change the test**
+
+Patch `scripts/check-real-data.test.ts`:
+
+````diff
+diff --git a/scripts/check-real-data.test.ts b/scripts/check-real-data.test.ts
+index dcc6eeb..e1a0419 100644
+--- a/scripts/check-real-data.test.ts
++++ b/scripts/check-real-data.test.ts
+@@ -21,6 +21,8 @@ test.each([
+   'db/migrations.sql',
+   'src/components/logo.png',
+   'photo.webp',
++  'scan.pdf ',
++  'old.csv.',
+ ])('%s offends', (file) => {
+   expect(brokenRule(file)).toEqual(expect.any(String))
+ })
+@@ -37,11 +39,25 @@ test.each([
+   'src/app/icon.png',
+   'src/app/favicon.ico',
+   'src/csv',
++  'src/app/help/page.mdx',
+   'Dockerfile',
+ ])('%s is allowed', (file) => {
+   expect(brokenRule(file)).toBeUndefined()
+ })
+ 
++test.each(
++  [
++    '.dbf .dat .ntx .mem .dez .mdb .accdb .dbt .ndx .cdx',
++    '.csv .tsv .xls .xlsx .ods .doc .docx .odt .xlsm .xlsb',
++    '.pdf .jpg .jpeg .heic .tif .tiff .bmp .gif',
++    '.zip .7z .rar .tar .gz .tgz .bak .dump .sqlite .db .sqlite3 .db3 .xz .bz2 .zst',
++    '.sql .png .webp .ico',
++  ].flatMap((extensions) => extensions.split(' '))
++)('%s offends at the root and is allowed in tests/fixtures/', (extension) => {
++  expect(brokenRule(`invented${extension}`)).toEqual(expect.any(String))
++  expect(brokenRule(`tests/fixtures/invented${extension}`)).toBeUndefined()
++})
++
+ describe('on a repository', () => {
+   let repository: string
+ 
+@@ -58,10 +74,11 @@ describe('on a repository', () => {
+     git('add', '--force', file)
+   }
+ 
+-  function guard(...args: string[]) {
++  function guardIn(folder: string, ...args: string[]) {
+     const script = path.resolve('scripts/check-real-data.mjs')
+-    return spawnSync('node', [script, ...args], { cwd: repository, encoding: 'utf8' })
++    return spawnSync('node', [script, ...args], { cwd: path.join(repository, folder), encoding: 'utf8' })
+   }
++  const guard = (...args: string[]) => guardIn('.', ...args)
+ 
+   beforeEach(async () => {
+     repository = await mkdtemp(path.join(tmpdir(), 'treasury-guard-'))
+@@ -87,6 +104,14 @@ describe('on a repository', () => {
+     expect(stderr).toContain('scans/akta-é.pdf: ')
+   })
+ 
++  test('judges the whole repository from a subfolder, by the full paths', async () => {
++    await add('tests/fixtures/invented.csv')
++    await add('export.csv')
++    const { status, stderr } = guardIn('tests')
++    expect(status).toBe(1)
++    expect(stderr).toMatch(/^export\.csv: .*\n$/)
++  })
++
+   test('a path added in one commit and removed in the next offends', async () => {
+     await add('a.txt')
+     await add('scan-é.pdf')
+@@ -131,7 +156,17 @@ describe('on a repository', () => {
+     expect(guard('--commits', 'added..HEAD')).toMatchObject({ status: 0, stderr: '' })
+   })
+ 
+-  test.each([[['--commits']], [['--commits', 'no-such-ref..HEAD']], [['--other']]])('%j fails', (args) => {
++  test.each([
++    [['--commits']],
++    [['--commits', 'no-such-ref..HEAD']],
++    [['--commits', '..HEAD']],
++    [['--commits', 'start..']],
++    [['--commits', 'HEAD']],
++    [['--commits', 'readme.md']],
++    [['--commits', '-n0']],
++    [['--commits', '--max-count=0..1']],
++    [['--other']],
++  ])('%j fails', (args) => {
+     expect(guard(...args).status).not.toBe(0)
+   })
+ })
+````
+
+- [ ] **Step 2: See it fail**
+
+Run: `bash scripts/with-env.sh npx vitest run scripts/check-real-data.test.ts`
+Expected: 22 tests fail: the two names, the thirteen new extensions, the subfolder, and six values of `--commits` (`..HEAD`, `start..`, `HEAD`, `readme.md`, `-n0`, `--max-count=0..1`).
+
+- [ ] **Step 3: Change the guard**
+
+Patch `scripts/check-real-data.mjs`:
+
+````diff
+diff --git a/scripts/check-real-data.mjs b/scripts/check-real-data.mjs
+index 0da6041..721a3b7 100644
+--- a/scripts/check-real-data.mjs
++++ b/scripts/check-real-data.mjs
+@@ -6,12 +6,14 @@ import { execFileSync } from 'node:child_process'
+ 
+ const DATA = new Set(
+   [
+-    '.dbf .dat .ntx .mem .dez .mdb .accdb',
+-    '.csv .tsv .xls .xlsx .ods',
++    '.dbf .dat .ntx .mem .dez .mdb .accdb .dbt .ndx .cdx',
++    '.csv .tsv .xls .xlsx .ods .doc .docx .odt .xlsm .xlsb',
+     '.pdf .jpg .jpeg .heic .tif .tiff .bmp .gif',
+-    '.zip .7z .rar .tar .gz .tgz .bak .dump .sqlite .db',
++    '.zip .7z .rar .tar .gz .tgz .bak .dump .sqlite .db .sqlite3 .db3 .xz .bz2 .zst',
+   ].flatMap((extensions) => extensions.split(' '))
+ )
++// git takes `..HEAD` for a range as well, an empty one, in which nothing would offend.
++const TWO_SIDES = /[^.]\.{2,3}[^.]/
+ const IMAGES = new Set(['.png', '.webp', '.ico'])
+ 
+ /**
+@@ -21,7 +23,8 @@ const IMAGES = new Set(['.png', '.webp', '.ico'])
+ export function brokenRule(file) {
+   /** @param {string[]} folders */
+   const inside = (...folders) => folders.some((folder) => file.startsWith(folder))
+-  const extension = /\.[^./]*$/.exec(file)?.[0].toLowerCase() ?? ''
++  // `scan.pdf ` and `scan.pdf.` are scans too.
++  const extension = /\.[^./]*$/.exec(file.replace(/[\s.]+$/, ''))?.[0].toLowerCase() ?? ''
+ 
+   if (file.split('/').some((segment) => segment.toLowerCase().startsWith('newmf'))) {
+     return 'the old books are never tracked'
+@@ -46,15 +49,16 @@ function listedBy(...args) {
+ 
+ if (import.meta.main) {
+   const [option, range, ...rest] = process.argv.slice(2)
+-  if (option !== undefined && (option !== '--commits' || !range || rest.length > 0)) {
+-    console.error('usage: node scripts/check-real-data.mjs [--commits <range>]')
++  if (option !== undefined && (option !== '--commits' || !TWO_SIDES.test(range) || rest.length > 0)) {
++    console.error('usage: node scripts/check-real-data.mjs [--commits <from>..<to>]')
+     process.exit(2)
+   }
+ 
+   const files = option
+     ? // -m: without it a merge commit lists nothing. --format=: without it the first path is glued to a header.
+-      listedBy('log', '-m', '-z', '--format=', '--diff-filter=ACMR', '--name-only', range)
+-    : listedBy('ls-files', '-z')
++      listedBy('log', '-m', '-z', '--format=', '--diff-filter=ACMR', '--name-only', '--end-of-options', range, '--')
++    : // :/ is the whole repository, also from a subfolder.
++      listedBy('ls-files', '-z', '--full-name', '--', ':/')
+ 
+   for (const file of files) {
+     const rule = brokenRule(file)
+````
+
+- [ ] **Step 4: See it pass, run the guard here, lint, commit**
+
+Run: `bash scripts/with-env.sh npx vitest run scripts/check-real-data.test.ts`
+Expected: PASS.
+
+Run: `node scripts/check-real-data.mjs && node scripts/check-real-data.mjs --commits origin/main..HEAD && npx eslint scripts && npx prettier --check scripts`
+Expected: exit 0.
+
+```bash
+git add --all && git status --short
+git commit -m "fix: close the gaps of the real-data guard (#3)"
+```
+
+### Task 8: A lost database connection is reported, not thrown
+
+**Files:**
+- Modify: `scripts/migrate.mjs`
+- Modify: `src/db/client.ts`
+- Test: `scripts/migrate.test.ts`
+- Test: `src/db/client.test.ts`
+
+**Interfaces:**
+- Depends: 2
+- Model: standard
+- Consumes: `connect(address)` of `scripts/migrate.mjs` and `db` of `src/db/client.ts` from Task 2.
+- Produces: the same names and types.
+
+Items 2 and 3: the runner names the migration during which the connection was lost, and the pool logs a cut idle connection by its code alone.
+
+- [ ] **Step 1: Change the tests**
+
+Patch `scripts/migrate.test.ts`:
+
+````diff
+diff --git a/scripts/migrate.test.ts b/scripts/migrate.test.ts
+index 43c0ded..fd07ee3 100644
+--- a/scripts/migrate.test.ts
++++ b/scripts/migrate.test.ts
+@@ -65,6 +65,15 @@ test('rolls a failing file back, names it, and keeps the earlier ones', async ()
+   expect(await query(`select to_regclass('half') as found`)).toEqual([{ found: null }])
+ })
+ 
++test('names the file during which the connection was lost', async () => {
++  const name = '20260101000000_platform_cut.sql'
++  await write(name, 'select pg_terminate_backend(pg_backend_pid())')
++
++  const { status, stderr } = run()
++  expect(status).toBe(1)
++  expect(stderr).toMatch(new RegExp(`^migrate: ${name}: .*\\n$`))
++})
++
+ test('a file and its record are one transaction', async () => {
+   const name = '20260101000000_platform_twice.sql'
+   await write(name, `create table half (id int); insert into schema_migrations (name) values ('${name}')`)
+````
+
+Patch `src/db/client.test.ts`:
+
+````diff
+diff --git a/src/db/client.test.ts b/src/db/client.test.ts
+index 740d862..df13570 100644
+--- a/src/db/client.test.ts
++++ b/src/db/client.test.ts
+@@ -1,8 +1,10 @@
+ import { afterEach, expect, test, vi } from 'vitest'
++import { connect } from '../../scripts/migrate.mjs'
+ 
+ afterEach(() => {
+   vi.unstubAllEnvs()
+   vi.resetModules()
++  vi.restoreAllMocks()
+ })
+ 
+ test('reads schema_migrations', async () => {
+@@ -12,6 +14,23 @@ test('reads schema_migrations', async () => {
+   await db.destroy()
+ })
+ 
++test('logs an idle connection that is cut by its code alone, and connects again', async () => {
++  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
++  const { db } = await import('./client')
++  const read = () => db.selectFrom('schema_migrations').select('name').execute()
++  await read()
++
++  const other = await connect(process.env.DATABASE_URL!)
++  await other.query(
++    'select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()'
++  )
++  await other.end()
++
++  await vi.waitFor(() => expect(log.mock.calls).toEqual([['an idle database connection was lost:', '57P01']]))
++  await read()
++  await db.destroy()
++})
++
+ test('throws on first use, not on import, when DATABASE_URL is empty', async () => {
+   vi.stubEnv('DATABASE_URL', '')
+   const { db } = await import('./client')
+````
+
+- [ ] **Step 2: See both fail, without printing the port**
+
+The uncaught error that Vitest prints here holds the port. Write the output to a file outside the checkout and show only the lines named below; delete the file afterwards.
+
+```bash
+log=$(mktemp)
+bash scripts/with-env.sh npx vitest run scripts/migrate.test.ts src/db/client.test.ts >"$log" 2>&1; echo "exit $?"
+grep -E "×|AssertionError|Tests |Errors " "$log" | cut -c1-160
+rm "$log"
+```
+
+Expected: exit 1; `names the file during which the connection was lost` and `logs an idle connection that is cut by its code alone, and connects again` fail, each on its assertion.
+
+- [ ] **Step 3: Add the two listeners**
+
+Patch `scripts/migrate.mjs`:
+
+````diff
+diff --git a/scripts/migrate.mjs b/scripts/migrate.mjs
+index 6700947..dec4c7f 100644
+--- a/scripts/migrate.mjs
++++ b/scripts/migrate.mjs
+@@ -26,6 +26,8 @@ function keepsRule(name) {
+  */
+ export async function connect(address) {
+   const client = new pg.Client({ connectionString: address })
++  // Without a listener a lost connection ends the process at once; with one, the query fails and its caller reports it.
++  client.on('error', () => {})
+   try {
+     await client.connect()
+   } catch (error) {
+````
+
+Patch `src/db/client.ts`:
+
+````diff
+diff --git a/src/db/client.ts b/src/db/client.ts
+index e7efc8b..472dcfc 100644
+--- a/src/db/client.ts
++++ b/src/db/client.ts
+@@ -9,7 +9,12 @@ export const db = new Kysely<DB>({
+     pool: async () => {
+       const connectionString = process.env.DATABASE_URL
+       if (!connectionString) throw new Error('DATABASE_URL is not set')
+-      return new Pool({ connectionString })
++      const pool = new Pool({ connectionString })
++      // A database reset cuts idle connections. Unheard, that is an uncaught error, and its text can name address and port.
++      pool.on('error', (error) => {
++        console.error('an idle database connection was lost:', 'code' in error ? error.code : 'no code')
++      })
++      return pool
+     },
+   }),
+ })
+````
+
+- [ ] **Step 4: See them pass, lint, commit**
+
+Run the block of Step 2 again.
+Expected: exit 0 and no failing test.
+
+Run: `npm run typecheck && npx eslint scripts src && npx prettier --check scripts src`
+Expected: exit 0.
+
+```bash
+git add --all && git status --short
+git commit -m "fix: report a lost database connection instead of crashing (#3)"
+```
+
+### Task 9: Tool settings, the secret scan and the notes
+
+**Files:**
+- Modify: `eslint.config.mjs`
+- Modify: `vitest.config.mts`
+- Modify: `.github/workflows/ci.yml`
+- Modify: `docs/development.md`
+
+**Interfaces:**
+- Depends: 1, 5, 6
+- Model: standard
+- Consumes: `EmptyState` of `src/components/ui/empty-state.tsx` from Task 5, for a check that is not kept.
+- Produces: Vitest collects `**/*.test.ts` and `**/*.test.tsx`, outside `tests/e2e/` and `.pitcall/`.
+
+Items 1, 16 and 20, and recommendations 2, 3 and 5. These are settings and text: each setting is proven by a check run before and after the change, and none of the scratch files is kept.
+
+- [ ] **Step 1: Make the scratch files and see the old settings go wrong**
+
+```bash
+mkdir -p .pitcall/race/scratch
+printf 'import { expect, test } from "vitest"\ntest("collected", () => expect(1).toBe(1))\n' | tee .pitcall/race/scratch/scratch.test.ts > tests/e2e/scratch.test.ts
+echo 'const = 1' > .pitcall/race/scratch/scratch.mjs
+cat > src/components/ui/scratch.test.tsx <<'END'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, test } from 'vitest'
+import { EmptyState } from './empty-state'
+
+test('renders', () => {
+  expect(renderToStaticMarkup(<EmptyState>Nothing yet</EmptyState>)).toContain('Nothing yet')
+})
+END
+npx vitest list --filesOnly | grep scratch
+npx eslint .; echo "exit $?"
+```
+
+Expected: Vitest lists the two `scratch.test.ts` and not the `.tsx`; ESLint reports a parsing error in `.pitcall/race/scratch/scratch.mjs` and ends with 1.
+
+- [ ] **Step 2: Change the settings and see them right**
+
+Patch `eslint.config.mjs`:
+
+````diff
+diff --git a/eslint.config.mjs b/eslint.config.mjs
+index dea9a5b..e26d8d0 100644
+--- a/eslint.config.mjs
++++ b/eslint.config.mjs
+@@ -7,6 +7,7 @@ export default defineConfig([
+     '.next/**',
+     'next-env.d.ts',
+     '.worktrees/**',
++    '.pitcall/**',
+     'playwright-report/**',
+     'test-results/**',
+     'coverage/**',
+````
+
+Patch `vitest.config.mts`:
+
+````diff
+diff --git a/vitest.config.mts b/vitest.config.mts
+index b653639..564df52 100644
+--- a/vitest.config.mts
++++ b/vitest.config.mts
+@@ -10,8 +10,8 @@ export default defineConfig({
+     },
+   },
+   test: {
+-    include: ['**/*.test.ts'],
+-    exclude: [...configDefaults.exclude, '.worktrees/**'],
++    include: ['**/*.test.{ts,tsx}'],
++    exclude: [...configDefaults.exclude, '.worktrees/**', '.pitcall/**', 'tests/e2e/**'],
+     globalSetup: './tests/global-setup.ts',
+     // The files share one database, so two must never write to it at once.
+     fileParallelism: false,
+````
+
+```bash
+npx vitest list --filesOnly | grep scratch
+npx eslint .; echo "exit $?"
+bash scripts/with-env.sh npx vitest run src/components/ui
+rm -r .pitcall/race/scratch tests/e2e/scratch.test.ts src/components/ui/scratch.test.tsx
+```
+
+Expected: only `src/components/ui/scratch.test.tsx` is listed, ESLint ends with 0, and the run passes with the scratch test in it. Remove only the scratch files: `.pitcall/config.json` stays.
+
+- [ ] **Step 3: See the secret scan miss a hidden file**
+
+Write this script to a file outside the checkout, for example `scan-trial.sh`, and run it with `bash` from the checkout. It takes the step's own lines out of the workflow, the download with its checksum included, and runs them on a throwaway repository with a token made at run time, then on this branch.
+
+````bash
+set -uo pipefail
+work=$(mktemp -d)
+sed -n '/- name: gitleaks/,/- name: Real-data guard/p' .github/workflows/ci.yml | sed -n 's/^          //p' > "$work/step.sh"
+export RUNNER_TEMP="$work" GITLEAKS_VERSION=8.30.1 NO_COLOR=1
+export GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+RANGE=origin/main..HEAD bash -e "$work/step.sh"; echo "this branch: exit $?"
+git init --quiet "$work/repository"; cd "$work/repository"
+commit() { git add --all; git -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit --quiet --message="$1"; }
+echo one > readme.md; commit first; git tag start
+printf 'token = "ghp_%s"\n' "$(head -c 300 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 36)" > conf.txt
+echo 'conf.txt -diff' > .gitattributes; commit hidden
+RANGE=start..HEAD bash -e "$work/step.sh"; echo "hidden token: exit $?"
+rm -rf "$work"
+````
+
+Expected: `no leaks found` and exit 0 for both: the token is missed.
+
+- [ ] **Step 4: Let it see the file**
+
+Patch `.github/workflows/ci.yml`:
+
+````diff
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index e79db8c..cb1597e 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -63,18 +63,19 @@ jobs:
+           node-version-file: .nvmrc
+           package-manager-cache: false
+       - name: gitleaks
+-        # -m: without it a secret typed while resolving a merge is not seen. --redact: these logs are public.
++        # -m: without it a secret typed while resolving a merge is not seen. --text: a line in .gitattributes could
++        # hide a file. --redact: these logs are public.
+         # git reads the range first: gitleaks stops at a git warning or an unknown range and still reports success.
+         run: |
+           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/gitleaks.tar.gz" \
+             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+           echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+           tar --extract --gzip --file "$RUNNER_TEMP/gitleaks.tar.gz" --directory "$RUNNER_TEMP" gitleaks
+-          if ! git log -p -U0 -m "$RANGE" 2>"$RUNNER_TEMP/git-stderr" >/dev/null || [ -s "$RUNNER_TEMP/git-stderr" ]; then
++          if ! git log -p -U0 -m --text "$RANGE" 2>"$RUNNER_TEMP/git-stderr" >/dev/null || [ -s "$RUNNER_TEMP/git-stderr" ]; then
+             cat "$RUNNER_TEMP/git-stderr"
+             exit 1
+           fi
+-          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="-m $RANGE" .
++          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="-m --text $RANGE" .
+       - name: Real-data guard
+         run: node scripts/check-real-data.mjs --commits "$RANGE"
+ 
+````
+
+Run the script of Step 3 again, then delete it.
+Expected: for this branch `no leaks found`, a number of commits above 0 and exit 0; for the hidden token `leaks found: 1` and exit 1.
+
+Run: `docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:latest -color=false`
+Expected: no output.
+
+- [ ] **Step 5: Write the notes**
+
+Patch `docs/development.md`:
+
+````diff
+diff --git a/docs/development.md b/docs/development.md
+index 9b85bbd..9983927 100644
+--- a/docs/development.md
++++ b/docs/development.md
+@@ -2,7 +2,8 @@
+ 
+ ## Start
+ 
+-You need Node (the version in `.nvmrc`; the scripts do nothing on one older than 24.2), Docker with Compose, and git.
++You need Node, Docker with Compose, and git. The version of Node is in `.nvmrc`. The scripts also run on 22.23, but on a
++version without `import.meta.main`, such as 24.1, they do nothing and say nothing.
+ 
+ 1. Make the settings file. It lives outside every checkout, so a password never sits in one, and every worktree reads
+    the same file:
+@@ -48,8 +49,18 @@ You need Node (the version in `.nvmrc`; the scripts do nothing on one older than
+ - `src/db/client.ts` is the one database client. It works on the server only.
+ - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not
+   copied. `src/components/catalyst/` holds the UI kit; its `README.md` says when a file there may be edited.
+-- Unit and database tests sit beside the code as `*.test.ts`, browser tests in `tests/e2e/`, invented test data in
+-  `tests/fixtures/`.
++- Unit and database tests sit beside the code as `*.test.ts` or, for a component, `*.test.tsx`. Browser tests are
++  `tests/e2e/*.spec.ts`, and invented test data is in `tests/fixtures/`.
++
++## Tests and dates
++
++- Database tests share one database and run one file after another. A test file that writes to it empties the tables
++  before each test, with `resetDatabase()` from `src/db/test-reset.ts`, which comes with issue #11.
++- Browser tests run at the same time against one app and one database. Each makes its own users and records, asserts only
++  on those, and never empties a table or counts on one being empty.
++- A date or time is always shown with an explicit time zone, which the server component picks and hands to a client
++  component; neither the server's nor the browser's own is relied on. A calendar day without a time stays the text
++  `YYYY-MM-DD`, also when it is read from the database.
+ 
+ ## Screen text
+ 
+````
+
+- [ ] **Step 6: Lint, commit**
+
+Run: `npx eslint . && npx prettier --check . && git status --short`
+Expected: exit 0, and only this task's four files.
+
+```bash
+git add --all && git status --short
+git commit -m "chore: tighten the test settings and the secret scan, and note the test rules (#3)"
+```
