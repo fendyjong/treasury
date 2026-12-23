@@ -1,0 +1,132 @@
+# Treasury at home. Run it through ops/compose.sh, which brings the settings and the version. No port is published.
+name: treasury-prod
+
+x-app: &app
+  image: ${COMPOSE_PROJECT_NAME}-app:${TREASURY_COMMIT}
+  # Only the scripts build. A start never does: it would give the checkout's code the name of another version.
+  pull_policy: never
+  build:
+    context: ..
+    dockerfile: ops/app.Dockerfile
+  healthcheck:
+    test:
+      - CMD
+      - node
+      - -e
+      - "fetch('http://127.0.0.1:3000/', { redirect: 'manual' }).then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"
+    interval: 10s
+    timeout: 10s
+    retries: 6
+    start_period: 2m
+
+x-app-environment: &app-environment
+  SECRET_KEY: ${SECRET_KEY}
+  TZ: ${TZ}
+  FILES_DIR: /data/files
+  BACKUP_STATE_DIR: /data/backup-state
+
+x-backup: &backup
+  image: ${COMPOSE_PROJECT_NAME}-backup:${TREASURY_COMMIT}
+  pull_policy: never
+  build:
+    context: ..
+    dockerfile: ops/backup.Dockerfile
+  # restic knows by this name which of the locks at a place are its own.
+  hostname: treasury-backup
+  user: root
+  init: true
+  # The Postgres image asks for SIGINT, which bash does not hear while it waits for a command.
+  stop_signal: SIGTERM
+  environment:
+    TZ: ${TZ}
+    PGHOST: db
+    PGUSER: postgres
+    PGPASSWORD: ${POSTGRES_PASSWORD}
+    PGOPTIONS: --client-min-messages=warning
+    RESTIC_PASSWORD: ${RESTIC_PASSWORD}
+    RCLONE_CONFIG: /settings/rclone.conf
+    BACKUP_HOME: ${BACKUP_HOME}
+    BACKUP_CLOUD: ${BACKUP_CLOUD}
+  # The Postgres image asks for a volume here, which a container without a server does not need.
+  tmpfs: /var/lib/postgresql
+
+services:
+  db:
+    image: postgres:19.0
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: treasury
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: the server that prepares a new volume listens on its socket only.
+      test: ['CMD', 'pg_isready', '--host=127.0.0.1', '--username=postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  app:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      <<: *app-environment
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/treasury
+    volumes:
+      - files:/data/files
+      - backup-state:/data/backup-state:ro
+
+  # Tries a version on the database that is being prepared. No user can reach it.
+  app-check:
+    <<: *app
+    profiles: [check]
+    restart: 'no'
+    environment:
+      <<: *app-environment
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/treasury_new
+    volumes:
+      - files:/data/files:ro
+      - backup-state:/data/backup-state:ro
+
+  # The only one on the private network. Its web server passes requests to the app and says who sent them.
+  tailscale:
+    image: tailscale/tailscale:v1.106.6
+    restart: unless-stopped
+    hostname: treasury
+    environment:
+      TS_HOSTNAME: treasury
+      TS_AUTHKEY: ${TS_AUTHKEY}
+      TS_AUTH_ONCE: 'true'
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale:/var/lib/tailscale
+      # The whole folder: Tailscale does not notice a change of a file that is mounted alone.
+      - ./tailscale:/config:ro
+
+  backup:
+    <<: *backup
+    restart: unless-stopped
+    volumes:
+      - files:/data/files:ro
+      - backup-state:/data/backup-state
+      - work:/work
+      - ${OPS_SETTINGS_DIR}/backup:/settings
+
+  # Used by ops/restore.sh only.
+  restore:
+    <<: *backup
+    profiles: [restore]
+    restart: 'no'
+    volumes:
+      - files:/data/files
+      - backup-state:/data/backup-state
+      - work:/work
+      - ${OPS_SETTINGS_DIR}/backup:/settings
+
+volumes:
+  db:
+  files:
+  backup-state:
+  work:
+  tailscale:
