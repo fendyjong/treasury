@@ -7,6 +7,7 @@ export default defineConfig([
     '.next/**',
     'next-env.d.ts',
     '.worktrees/**',
+    '.pitcall/**',
     'playwright-report/**',
     'test-results/**',
     'coverage/**',

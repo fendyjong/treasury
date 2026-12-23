@@ -63,18 +63,19 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - name: gitleaks
-        # -m: without it a secret typed while resolving a merge is not seen. --redact: these logs are public.
+        # -m: without it a secret typed while resolving a merge is not seen. --text: a line in .gitattributes could
+        # hide a file. --redact: these logs are public.
         # git reads the range first: gitleaks stops at a git warning or an unknown range and still reports success.
         run: |
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/gitleaks.tar.gz" \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
           tar --extract --gzip --file "$RUNNER_TEMP/gitleaks.tar.gz" --directory "$RUNNER_TEMP" gitleaks
-          if ! git log -p -U0 -m "$RANGE" 2>"$RUNNER_TEMP/git-stderr" >/dev/null || [ -s "$RUNNER_TEMP/git-stderr" ]; then
+          if ! git log -p -U0 -m --text "$RANGE" 2>"$RUNNER_TEMP/git-stderr" >/dev/null || [ -s "$RUNNER_TEMP/git-stderr" ]; then
             cat "$RUNNER_TEMP/git-stderr"
             exit 1
           fi
-          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="-m $RANGE" .
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="-m --text $RANGE" .
       - name: Real-data guard
         run: node scripts/check-real-data.mjs --commits "$RANGE"
 
