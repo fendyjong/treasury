@@ -64,14 +64,18 @@ jobs:
           package-manager-cache: false
       - name: gitleaks
         # -m: without it a secret typed while resolving a merge is not seen. --redact: these logs are public.
+        # git reads the range first: gitleaks stops at a git warning or an unknown range and still reports success.
         run: |
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/gitleaks.tar.gz" \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
           tar --extract --gzip --file "$RUNNER_TEMP/gitleaks.tar.gz" --directory "$RUNNER_TEMP" gitleaks
+          if ! git log -p -U0 -m "$RANGE" 2>"$RUNNER_TEMP/git-stderr" >/dev/null || [ -s "$RUNNER_TEMP/git-stderr" ]; then
+            cat "$RUNNER_TEMP/git-stderr"
+            exit 1
+          fi
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="-m $RANGE" .
       - name: Real-data guard
-        # It also fails on a range git does not know, where gitleaks scans nothing and reports success.
         run: node scripts/check-real-data.mjs --commits "$RANGE"
 
   audit:
@@ -93,6 +97,9 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    env:
+      # On a pull request the action would report only findings on the changed lines.
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
