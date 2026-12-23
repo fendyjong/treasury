@@ -246,17 +246,68 @@ compose --progress quiet rm --stop --force silent
 for place in home cloud; do
   now_doing "restoring from $place"
   sql treasury "update invented set what = 'changed'"
-  compose exec -T app rm /data/files/invented
   if [ "$place" = home ]; then
+    compose exec -T app rm /data/files/invented
     expect 1 'the present treasury was not changed' 'no\n' ops/restore.sh home
     same "$(the_row)" changed 'the row after a restore that was not wanted'
     app_runs "$installed"
+  else
+    # As after a copy that was cut short.
+    compose exec -T app sh -c 'echo inv >/data/files/invented'
+    cut_short=$(compose exec -T app stat --format %i /data/files/invented)
   fi
   expect 0 'treasury is as it was' 'replace\n' ops/restore.sh "$place"
   same "$(the_row)" first 'the row'
   same "$(the_file)" 'node 9' 'the file'
   app_runs "$installed"
 done
+[ "$(compose exec -T app stat --format %i /data/files/invented)" != "$cut_short" ] || fail 'a file in use was written to'
+same "$(compose exec -T app ls /data/files)" invented 'the files'
+
+now_doing 'a restore whose last step before the start fails'
+sql treasury "update invented set what = 'changed'"
+# The command of the guide.
+compose exec -T app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts init \
+  --household 'Rumah Contoh' --country ID --username budi --display-name 'Budi Contoh' >/dev/null
+code=0
+{
+  until grep --quiet 'Type replace' "$tmp/output" 2>/dev/null; do sleep 0.2; done
+  # swap writes it after the database has changed the names.
+  chmod a-w "$state_dir/running.env"
+  echo replace
+} | ops/restore.sh home >"$tmp/output" 2>&1 || code=$?
+chmod u+w "$state_dir/running.env"
+grep --quiet 'treasury is as it was' "$tmp/output" && [ "$code" -eq 0 ] || {
+  cat "$tmp/output" >&2
+  fail "the restore ended with $code and did not say that the backup is in place"
+}
+same "$(sed -n 's/^Users in the //p' "$tmp/output")" $'backup: 0\npresent treasury: 1' 'the users it told about'
+grep --quiet '^The newest backup at the cloud (BACKUP_CLOUD): from 2' "$tmp/output" || fail 'it did not tell about the other place'
+same "$(the_row)" first 'the row'
+app_runs "$installed"
+
+now_doing 'a restore that is interrupted while it reads the backup'
+sql treasury "update invented set what = 'changed'"
+compose --progress quiet up --detach silent
+sed --in-place 's|^BACKUP_HOME=.*|BACKUP_HOME=sftp:nobody@silent:/backups|' "$settings"
+setsid bash ops/restore.sh home >"$tmp/output" 2>&1 </dev/null &
+restore=$!
+until [ -n "$(containers restore)" ]; do
+  kill -0 "$restore" 2>/dev/null || {
+    cat "$tmp/output" >&2
+    fail 'the restore ended before it could be interrupted'
+  }
+  sleep 0.2
+done
+kill -INT -- "-$restore"
+wait "$restore" && fail 'an interrupted restore ended with 0'
+grep --quiet 'the present treasury was not changed' "$tmp/output" || fail 'the interrupted restore did not say what it left'
+same "$(containers restore)" '' 'what goes on after the interruption'
+sed --in-place 's|^BACKUP_HOME=.*|BACKUP_HOME=/places/home|' "$settings"
+compose --progress quiet rm --stop --force silent
+same "$(the_row)" changed 'the row'
+app_runs "$installed"
+expect 0 'treasury is as it was' 'replace\n' ops/restore.sh home
 
 ### A new server with the old settings
 
@@ -283,7 +334,7 @@ nothing_runs() {
 }
 # made_up_backup <command that writes /work/treasury.dump>: puts it at the second machine as the newest backup
 made_up_backup() {
-  in_backup bash -c "$1 && bash lib.sh home backup --quiet --host treasury /work/treasury.dump /data/files; rm /work/treasury.dump"
+  in_backup bash -c "$1 && bash lib.sh home backup --quiet --host treasury /work/treasury.dump /data/files && rm /work/treasury.dump"
 }
 
 now_doing 'restoring a broken backup on a new server'
