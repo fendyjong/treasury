@@ -51,12 +51,13 @@ The server needs Docker with Compose, `git`, `openssl`, `flock` and `ssh-keygen`
 7. Copy the settings folder and write the two values on paper, as the top of this page says.
 8. Try a restore from each place, before anything real is entered: `ops/restore.sh home`, then `ops/restore.sh cloud`.
 
-`ops/install.sh` can be run again at any time. It goes on where something was missing and never replaces a value.
+`ops/install.sh` can be run again at any time. It goes on where something was missing and never replaces a value. **Run it
+after every change in the settings folder:** only then does treasury use the new value.
 
 ### The first household and user
 
-The command prints a setup code once. The user types it on the page `/sign-in/setup`, chooses a password there, and connects
-an authenticator app.
+The command works only while there is no user. It prints a setup code once, which is valid for 7 days. The user types it on
+the page `/sign-in/setup`, chooses a password there, and connects an authenticator app.
 
 ```bash
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts init \
@@ -89,8 +90,18 @@ invitation, and open the page's address. The free plan has room for six users, f
 beyond that makes a free Tailscale account of their own: under "Machines", open `treasury`, choose "Share", and send them
 the link. They then see that one machine only.
 
-**A lost phone.** Under "Machines", remove the phone; it reaches nothing from that moment. Then the user signs in to
-treasury on another device. When the authenticator was on the lost phone, their sign-in has to be reset (issue #15).
+**A lost phone.** Under "Machines", remove the phone; it reaches nothing from that moment. The phone of a person with a
+Tailscale account of their own is not in your list: they remove it in their own console, or you end the share of `treasury`
+with them and make a new one. Then the user signs in to treasury on another device.
+
+When the authenticator was on the lost phone, their sign-in has to be reset. This prints a new setup code, and ends every
+sign-in of that user:
+
+```bash
+ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts reset --username <user name>
+```
+
+It refuses while another user could approve the reset; the page for that comes with issue #15.
 
 **The page cannot be reached and Tailscale's volume or key is lost.** Nothing of treasury is lost. In this order:
 
@@ -104,8 +115,8 @@ treasury on another device. When the authenticator was on the lost phone, their 
 Any computer at home that is on at night and takes ssh connections. Best give it a fixed address.
 
 1. Make a user for the backups there, and a folder that belongs to that user.
-2. Add the public key that `ops/install.sh` showed to that user's file `~/.ssh/authorized_keys`, as one line, with the
-   word `restrict` and a space before it.
+2. Add the server's public key to that user's file `~/.ssh/authorized_keys`, as one line, with the word `restrict` and a
+   space before it. On the server, `ssh-keygen -y -f ~/.config/treasury/prod/backup/id_ed25519` shows the key.
 3. On the server, note who the second machine is:
    `ssh-keyscan <machine> > ~/.config/treasury/prod/backup/known_hosts`. Write `<machine>` exactly as in `BACKUP_HOME`.
    Compare the result of `ssh-keygen -lf ~/.config/treasury/prod/backup/known_hosts` with what
@@ -127,11 +138,12 @@ The backup is encrypted at home, so Google cannot read it. Treasury needs a perm
 **Keep this client.** Another one would not see the old backups. Its id and secret are in `rclone.conf`, and so in your copy
 of the settings folder. Google deletes a client that nobody used for six months, and can bring it back for 30 days more.
 
-**The permission has ended** (the log of `backup` speaks of a token or of `invalid_grant`): run
-`rclone config reconnect drive:` with the file `rclone.conf` on a computer with a browser, and copy the file back.
+**The permission has ended** (the log of `backup` speaks of a token or of `invalid_grant`): copy the server's `rclone.conf`
+to a computer with a browser, run `rclone --config <that copy> config reconnect drive:` there, and copy the file back.
 
-**The client is gone for good.** This way back was never tried: Google Drive still shows you the folder in the browser.
-Download it, put it on the second machine, and name that folder in `BACKUP_HOME`.
+**The client is gone for good.** Make a new one as above, name a new folder in `BACKUP_CLOUD`, and run `ops/install.sh`; type
+`new` when it asks. The old backups stay in the old folder, which Google Drive still shows you in the browser. If you ever
+need one of them, this way was never tried: download that folder, put it on the second machine, and name it in `BACKUP_HOME`.
 
 ## Updating
 
@@ -139,15 +151,17 @@ Download it, put it on the second machine, and name that folder in `BACKUP_HOME`
 ops/update.sh
 ```
 
-It gets the newest version from `main`, builds it while the old one runs, and tries it on a copy of the database where no
-user can reach it. Only when that works does it take the old one's place; that takes a few minutes, in which the page cannot
-be reached. When anything fails before that, the old version goes on with its own database, and the message says what failed.
+It gets the newest version from `main` and builds it while the old one runs. Then the page is away for a few minutes: the
+new version is tried on a copy of the database, where no user can reach it, and takes the old one's place only when it
+works. When anything fails before that, the old version goes on with its own database, and the message says what failed.
 After a power cut, run it again.
 
 **Going back to the version from before the last update.** The database from before is kept under the name
 `treasury_before` until the next update or restore. **Whatever was entered since the update is then no longer seen.**
 
-1. See which version belongs to it: the text is `installed <commit>`.
+1. See which version belongs to it: the text beside `treasury_before` is `installed <commit>`. **Without a
+   `treasury_before` in the list there is no way back: stop here.** When the list has a `treasury_after`, from an earlier way
+   back, delete it first with the last command of this section.
 
    ```bash
    ops/compose.sh exec db psql --username=postgres --command="select datname, shobj_description(oid, 'pg_database') from pg_database"
@@ -157,7 +171,8 @@ After a power cut, run it again.
 
    ```bash
    ops/compose.sh stop app backup
-   ops/compose.sh exec db psql --username=postgres --command='alter database treasury rename to treasury_after' \
+   ops/compose.sh exec db psql --username=postgres --single-transaction --set=ON_ERROR_STOP=1 \
+     --command='alter database treasury rename to treasury_after' \
      --command='alter database treasury_before rename to treasury'
    ```
 
@@ -168,14 +183,15 @@ what was entered in between: `ops/compose.sh exec db dropdb --username=postgres 
 
 ## Backups
 
-A backup holds the database and the stored files. One is made at two every night for each place, and made up for when the
-server was off. Each place keeps every backup of the last 30 days, one for each of the last 12 months, and one for each year
+A backup holds the database and the stored files. One is made for each place soon after two every night, and made up for when
+the server was off. Each place keeps every backup of the last 30 days, one for each of the last 12 months, and one for each year
 for ever. Once a month the newest backup of each place is restored into a database of its own and looked at.
 
 - **Make one now**, before something big such as an import: `ops/compose.sh exec backup bash run.sh home`, and the same with
   `cloud`.
 - **Try one now:** `ops/compose.sh exec backup bash verify.sh home`.
-- **List them:** `ops/compose.sh exec backup bash lib.sh home snapshots`. The first column is the name of each.
+- **List them:** `ops/compose.sh run --rm --no-deps backup bash lib.sh home snapshots`. This works on a new server too,
+  before anything is restored. The first column, `ID`, is what `ops/restore.sh` takes.
 
 ### When the page says that backups are not working
 
@@ -184,7 +200,8 @@ but the next fault of the server could lose what is new since the date in the te
 
 1. `ops/compose.sh logs --since 48h backup` names the place, `home` or `cloud`, and the reason.
 2. Then, by reason:
-   - **The second machine does not answer:** is it on? Did its address change?
+   - **The second machine does not answer:** is it on? When its address changed, change `BACKUP_HOME`, make `known_hosts`
+     anew as [above](#the-second-machine), and run `ops/install.sh`.
    - **Google refuses:** see "The permission has ended" [above](#google-drive).
    - **The place is full:** make room there. The disk of the server is full: `docker image prune` and `df -h` help.
    - **`backup` does not run at all:** `ops/install.sh` starts what stands still.
@@ -198,12 +215,15 @@ page.** The present database is kept under the name `treasury_before` until the 
 
 **On the same server:**
 
-1. `ops/restore.sh home`, or `cloud`. For another backup than the newest, list them as above and add the name:
+1. `ops/restore.sh home`, or `cloud`. For another backup than the newest, list them as above and add the `ID`:
    `ops/restore.sh home 1a2b3c4d`.
 2. It loads the backup beside the present database, says from when it is, from when the newest at the other place is, and
    how many users each has. It goes on only when you type `replace`.
 
-When it says that the backup was made by a newer version, run `ops/update.sh` first and then restore again.
+When it says that the backup was made by a newer version, run `ops/update.sh` first and then restore again. After a power
+cut, restore again too, or run `ops/install.sh` to go on with what was there.
+
+**To undo a restore,** give `treasury_before` its place back with the same steps as after an [update](#updating).
 
 **On a new server:**
 
@@ -211,18 +231,26 @@ When it says that the backup was made by a newer version, run `ops/update.sh` fi
 2. Put the copy of the settings folder back as `~/.config/treasury/prod/`. In Tailscale's console, remove the old machine
    `treasury`, generate a new key and put it into `TS_AUTHKEY`.
 3. `ops/install.sh`. It finds the backups, says that `ops/restore.sh` comes next, and starts nothing.
-4. `ops/restore.sh home`, or `cloud`: take the place whose newest backup is newer.
+4. `ops/restore.sh home`, or `cloud`. Before it asks for the word `replace`, it says from when this backup is and from when
+   the newest at the other place is. When the other is newer, type anything else, and restore from there.
 
 When it says that the backup was made by a newer version, run `git pull`, then `ops/install.sh`, then `ops/restore.sh` again.
 
-**The copy of the settings folder is lost too, and only the paper is left.** Run `ops/install.sh` once, so that it makes a
-new folder. Write the two values from paper over `RESTIC_PASSWORD` and `SECRET_KEY` in `settings.env`, and fill in the rest
-as when installing. The second machine has to know the new public key. For Google Drive, get a new secret for **the same**
-client in Google's console and make `rclone.conf` anew with it. Then go on with step 3.
+**The copy of the settings folder is lost too, and only the paper is left.** In place of step 2:
 
-**The second machine is lost together with the server:** restore from `cloud` first. `ops/restore.sh cloud` needs no answer
-from the second machine. Then name the new machine in `BACKUP_HOME`, prepare it as [above](#the-second-machine), and run
-`ops/install.sh`, which asks for the word `new` there.
+- Run `ops/install.sh` once, so that it makes a new folder. Write the two values from paper over `RESTIC_PASSWORD` and
+  `SECRET_KEY` in `settings.env`.
+- In Tailscale's console, remove the old machine `treasury`, generate a new key and put it into `TS_AUTHKEY`.
+- Fill in the rest as when installing. The second machine has to know the new public key. For Google Drive, get a new
+  secret for **the same** client in Google's console and make `rclone.conf` anew with it.
+
+Then go on with step 3.
+
+**The second machine is lost together with the server:** restore from `cloud` first; that needs no answer from the second
+machine. When only the paper is left, `ops/install.sh` still wants a value in `BACKUP_HOME` and a file `known_hosts`: write
+the address the new machine will have, and make an empty file with
+`touch ~/.config/treasury/prod/backup/known_hosts`. After the restore, prepare the new machine as
+[above](#the-second-machine), name it in `BACKUP_HOME`, and run `ops/install.sh`, which asks for the word `new` there.
 
 **Only the second machine is lost:** prepare a new one, change `BACKUP_HOME`, and run `ops/install.sh`; type `new` when it
 asks. Then copy the settings folder again.

@@ -31,7 +31,7 @@ How to run treasury for real is in [operations.md](operations.md).
 
 | Command | Does |
 |---|---|
-| `npm run check` | Every check a change must pass, but one; CI runs the same, and `ops/test.sh` too |
+| `npm run check` | Every check a change must pass, except `ops/test.sh`; CI runs both |
 | `bash ops/test.sh` | Tries installing, backups, restoring and updating in containers of its own; takes minutes |
 | `npm test` | Unit and database tests |
 | `npm run test:e2e` | Builds the app and runs the browser tests; arguments go to Playwright |
