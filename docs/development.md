@@ -54,7 +54,8 @@ nothing and say nothing.
   A route may exist only under `src/app/direct/`, to send a stored file or the assistant's answer to a signed-in member.
 - Every page under `src/app/(app)/` calls `requireUser` first; a layout protects nothing. Every server action and every
   function that reads data asks `can`, `authorize` or `requireUser` of `src/modules/access/check.ts` itself. An action
-  wraps its body in `guarded`, and a page returns `<Denied />` when `can` is false. A part declares its actions in
+  wraps its body in `guarded`, and a page returns `<Denied />` when `can` is false. A caller loads the record itself and
+  takes `owner` and `private` from the stored row, never from a form or an address. A part declares its actions in
   `access_actions`, by its own migration.
 - `src/db/client.ts` is the one database client. It works on the server only.
 - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not

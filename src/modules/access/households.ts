@@ -92,8 +92,13 @@ export async function renameTaxpayer(_: TaxpayerAnswer, form: FormData): Promise
     if (!name) return { ok: false, error: 'nameLength' }
 
     await db.transaction().execute(async (trx) => {
-      await trx.updateTable('taxpayers').set({ name }).where('id', '=', taxpayer).execute()
-      await writeEvent(trx, { kind: 'taxpayer_renamed', actor, detail: { taxpayer } })
+      const { id } = await trx
+        .updateTable('taxpayers')
+        .set({ name })
+        .where('id', '=', taxpayer)
+        .returning('id')
+        .executeTakeFirstOrThrow()
+      await writeEvent(trx, { kind: 'taxpayer_renamed', actor, detail: { taxpayer: id } })
     })
     revalidatePath('/households')
     return { ok: true }

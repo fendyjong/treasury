@@ -98,6 +98,29 @@ test('whoever may not see the household gets the refusal and nothing else', asyn
   expect(html).not.toContain('Rumah Contoh')
 })
 
+test('whoever may not see the users gets no name of one', async () => {
+  vi.mocked(decide).mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+  const html = await page()
+  expect(html).toContain('Rumah Contoh')
+  expect(html).not.toContain('Budi Contoh')
+  expect(html).not.toContain('Siti Contoh')
+})
+
+test('whoever may not add a taxpayer is denied, and nothing is stored', async () => {
+  vi.mocked(decide).mockResolvedValueOnce(false)
+  expect(await add({ name: 'Contoh', kind: 'person' })).toEqual(denied)
+  expect(await taxpayers()).toEqual([])
+  expect(await events()).toEqual([])
+})
+
+test('each rename form carries the name of its taxpayer', async () => {
+  await addTaxpayerOf(budi, household, 'Toko Contoh')
+  await addTaxpayerOf(budi, household, 'Warung Contoh')
+  const html = await page()
+  for (const name of ['Toko Contoh', 'Warung Contoh'])
+    expect(html).toMatch(new RegExp(`<form[^>]* aria-label="${name}"`))
+})
+
 test('adds a person and a business, kept by the user, and writes the events', async () => {
   expect(await add({ name: ' Budi Contoh ', kind: 'person', isSelf: 'on' })).toEqual({ ok: true })
   // The box is ignored for a business.
@@ -129,7 +152,8 @@ test('a second record of oneself and an unknown kind are denied, and nothing is 
 test('renames a taxpayer the user keeps and no other', async () => {
   const own = await addTaxpayerOf(budi, household, 'Lama')
   const other = await addTaxpayerOf(siti, household, 'Rahasia Contoh')
-  expect(await rename(own, ' Baru ')).toEqual({ ok: true })
+  // The event holds the id as it is stored, also when the form spells it in capital letters.
+  expect(await rename(own.toUpperCase(), ' Baru ')).toEqual({ ok: true })
   for (const id of [other, randomUUID(), 'x', '']) expect(await rename(id, 'Baru')).toEqual(denied)
 
   expect((await taxpayers()).map(({ name }) => name)).toEqual(['Baru', 'Rahasia Contoh'])
