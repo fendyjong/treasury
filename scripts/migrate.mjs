@@ -26,6 +26,8 @@ function keepsRule(name) {
  */
 export async function connect(address) {
   const client = new pg.Client({ connectionString: address })
+  // Without a listener a lost connection ends the process at once; with one, the query fails and its caller reports it.
+  client.on('error', () => {})
   try {
     await client.connect()
   } catch (error) {
