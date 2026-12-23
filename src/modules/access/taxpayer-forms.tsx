@@ -54,7 +54,7 @@ export function RenameTaxpayerForm({ action, id, name }: { action: Action; id: s
   const [answer, submit, pending] = useActionState(action, null)
 
   return (
-    <form action={submit} className="space-y-2">
+    <form action={submit} aria-label={name} className="space-y-2">
       <input type="hidden" name="taxpayer" value={id} />
       <div className="flex gap-2">
         <Input name="name" aria-label={t('name')} defaultValue={name} required />

@@ -2,6 +2,7 @@ import { resetDatabase } from '@/db/test-reset'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { AccessDenied, authorize, can, filterAllowed, requireUser, type Resource } from './check'
+import { decide } from './decide'
 import { guarded } from './guard'
 import { addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
 
@@ -51,6 +52,17 @@ test.each([
 test('the keeper sees their own private record', async () => {
   await signInAs(users.keeper)
   expect(await can('access.taxpayer.view', { taxpayer, owner: users.keeper, private: true })).toBe(true)
+})
+
+test('an id in capital letters is the same id', async () => {
+  await signInAs(users.member)
+  expect(await can('access.household.view', { household: household.toUpperCase() })).toBe(true)
+  expect(await can('access.taxpayer.view', { taxpayer, owner: users.member.toUpperCase(), private: true })).toBe(true)
+})
+
+test('the built-in rule refuses a household action it does not list', async () => {
+  await signInAs(users.keeper)
+  expect(await decide(await requireUser(), 'books.household.close', { household })).toBe(false)
 })
 
 test('an id that is no UUID, or matches nothing, is refused', async () => {

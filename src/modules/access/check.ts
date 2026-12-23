@@ -8,7 +8,8 @@ export { currentUser, type User }
 
 /**
  * What a question is about: a household as a whole, or what is kept under a taxpayer. `owner` is the user who owns the
- * record, `private` is true when they keep it private, and `id` is the record's own.
+ * record, `private` is true when they keep it private, and `id` is the record's own. The caller loads the record itself
+ * and takes `owner` and `private` from the stored row, never from a form or an address.
  */
 export type Resource = { household: string } | { taxpayer: string; owner?: string; private?: boolean; id?: string }
 
@@ -44,7 +45,17 @@ export async function can(action: string, resource: Resource): Promise<boolean> 
   if (!user) return false
   const ids = 'household' in resource ? [resource.household] : [resource.taxpayer, resource.owner, resource.id]
   if (!ids.every((id) => id === undefined || UUID.test(id))) return false
-  return decide(user, action, resource)
+  // Ids are compared as texts, and the database writes them in lower case.
+  const stored =
+    'household' in resource
+      ? { household: resource.household.toLowerCase() }
+      : {
+          ...resource,
+          taxpayer: resource.taxpayer.toLowerCase(),
+          owner: resource.owner?.toLowerCase(),
+          id: resource.id?.toLowerCase(),
+        }
+  return decide(user, action, stored)
 }
 
 /** Does nothing when `can` is true. Otherwise redirects to the sign-in page, or throws `AccessDenied` for a signed-in user. */
