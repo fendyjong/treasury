@@ -220,8 +220,10 @@ page.** The present database is kept under the name `treasury_before` until the 
 2. It loads the backup beside the present database, says from when it is, from when the newest at the other place is, and
    how many users each has. It goes on only when you type `replace`.
 
-When it says that the backup was made by a newer version, run `ops/update.sh` first and then restore again. After a power
-cut, restore again too, or run `ops/install.sh` to go on with what was there.
+When it says that the backup was made by a newer version, run `ops/update.sh` first and then restore again.
+
+**After a power cut during a restore,** run `ops/install.sh` first and look at the entries. Restore again only when they are
+still the old ones: after a restore that went through, a second one deletes what you had before.
 
 **To undo a restore,** give `treasury_before` its place back with the same steps as after an [update](#updating).
 
