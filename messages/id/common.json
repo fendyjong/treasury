@@ -1,0 +1,15 @@
+{
+  "appName": "Treasury",
+  "nav": {
+    "home": "Beranda",
+    "households": "Rumah tangga",
+    "books": "Pembukuan",
+    "assets": "Aset",
+    "tax": "Pajak",
+    "assistant": "Asisten",
+    "open": "Buka navigasi",
+    "close": "Tutup navigasi"
+  },
+  "notAvailableYet": "Belum tersedia",
+  "language": "Bahasa"
+}

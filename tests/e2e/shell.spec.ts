@@ -1,0 +1,37 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const entries = (page: Page) => page.getByRole('navigation').getByRole('link')
+
+test('starts in Indonesian and follows the language a member picks', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'id')
+  await expect(entries(page)).toHaveText(['Beranda', 'Rumah tangga', 'Pembukuan', 'Aset', 'Pajak', 'Asisten'])
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Treasury')
+
+  await page.getByRole('combobox', { name: 'Bahasa' }).selectOption({ label: 'English' })
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await expect(entries(page)).toHaveText(['Home', 'Households', 'Books', 'Assets', 'Tax', 'Assistant'])
+
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await expect(page.getByRole('combobox', { name: 'Language' })).toHaveValue('en')
+})
+
+test('a placeholder page says it is not available yet and marks its entry', async ({ page }) => {
+  await page.goto('/books')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pembukuan')
+  await expect(page.getByText('Belum tersedia')).toBeVisible()
+  await expect(page.locator('nav [aria-current=page]')).toHaveText('Pembukuan')
+})
+
+test('on a phone the menu button opens the navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/')
+  await expect(entries(page)).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Buka navigasi' }).click()
+  await expect(page.getByRole('button', { name: 'Tutup navigasi' })).toBeVisible()
+  await entries(page).filter({ hasText: 'Pembukuan' }).click()
+  await expect(page).toHaveURL('/books')
+  await expect(entries(page)).toHaveCount(0)
+})
