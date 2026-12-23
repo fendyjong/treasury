@@ -23,7 +23,9 @@ to one person, who can keep it private or let another member do its bookkeeping.
 
 | Word | Means |
 |---|---|
-| taxpayer | A person who files tax, or the business if it files on its own (ruled 2026-12-23, #1) |
+| taxpayer | A record in a household: a person who files tax, or a business that files on its own. A person need not have a user account. (ruled 2026-12-23, #1, #11) |
+| keeper | The user who answers for a taxpayer record (#11) |
+| administrator | Whoever keeps the server, database and network running; has no power over users (ruled 2026-12-23, #1) |
 
 ## Standing rulings
 
@@ -49,3 +51,4 @@ Rulings that hold across every sector. One line each, ending with the issue that
 | Sector | Covers |
 |---|---|
 | [`platform`](sectors/platform.md) | The app's skeleton, migrations, the checks and CI |
+| [`access`](sectors/access.md) | Users, sign-in, households, taxpayers, and who may do what |
