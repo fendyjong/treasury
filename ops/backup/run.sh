@@ -21,6 +21,9 @@ if [ -n "${2:-}" ] && made=$(read_time "$state/$place.ok" "$(date +%s)") && [ "$
   exit
 fi
 
+# A server whose volume was lost makes an empty database, which must not become the newest good backup.
+psql --dbname=treasury --quiet --tuples-only --command='select from schema_migrations limit 1' >/dev/null ||
+  fail 'the database does not answer, or holds no treasury'
 trap 'rm -f /work/treasury.dump' EXIT
 # The database first: a file is stored before the database names it, so every file it names is still to be read.
 pg_dump --format=custom --compress=0 --file=/work/treasury.dump treasury || fail 'the database could not be written out'

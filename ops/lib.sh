@@ -133,7 +133,10 @@ end_connections() {
 start_treasury() {
   local services=() failed=
   [ -z "${OPS_NO_TAILSCALE:-}" ] || services=(db app backup)
-  compose --progress quiet up --detach "${services[@]}" || failed=1
+  compose --progress quiet up --detach "${services[@]}" || {
+    say 'Docker could not start everything; its message is above. Look at: ops/compose.sh ps --all' >&2
+    failed=1
+  }
   if ! compose --progress quiet up --detach --no-recreate --wait --wait-timeout 120 app; then
     say 'the app does not answer. Look at: ops/compose.sh logs app' >&2
     failed=1
