@@ -68,8 +68,8 @@ checkout_commit() { git -C "$checkout" rev-parse HEAD; }
 write_running() {
   mkdir -p "$state_dir"
   # Beside it first: on a full disk the old one has to stay whole, or no container can be started.
-  echo "TREASURY_COMMIT=$1" >"$state_dir/running.env.new"
-  mv --force "$state_dir/running.env.new" "$state_dir/running.env"
+  echo "TREASURY_COMMIT=$1" >"$state_dir/running.env.new" &&
+    mv --force "$state_dir/running.env.new" "$state_dir/running.env"
 }
 
 # The mark: the comment on the database `treasury` names the commit it was installed or updated to. It moves with the
