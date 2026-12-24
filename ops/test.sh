@@ -91,6 +91,14 @@ now_doing 'what is said when Docker cannot start something'
   expect 1 'Docker could not start everything' '' start_treasury
 )
 
+now_doing 'an app that never works, with a Compose that says it does'
+(
+  compose() { :; }
+  docker() { :; }
+  sleep() { SECONDS=$((SECONDS + 60)); }
+  expect 1 'the app does not answer' '' start_treasury
+)
+
 now_doing 'what Tailscale says about itself'
 signed_in=$'{\n  "BackendState": "Running",\n  "CertDomains": [\n    "treasury.example.ts.net"\n  ]\n}'
 same "$(certificate_name <<<"$signed_in")" treasury.example.ts.net 'the name of the page'
