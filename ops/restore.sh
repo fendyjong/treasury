@@ -5,6 +5,7 @@ set -euo pipefail
 
 # Runs when a step up to the swap fails: what was there goes on.
 give_up() {
+  go_on_to_the_end
   trap - EXIT
   set +e
   # After Ctrl-C the container of the step goes on by itself.

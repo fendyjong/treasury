@@ -8,7 +8,8 @@ settings=$settings_dir/settings.env
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/treasury
 project=${COMPOSE_PROJECT_NAME:-treasury-prod}
 
-say() { echo "$(basename "$0" .sh): $*"; }
+# Nobody may be there to read it any more, and that must not end the script.
+say() { echo "$(basename "$0" .sh): $*" || true; }
 die() {
   say "$@" >&2
   exit 1
@@ -31,8 +32,16 @@ take_lock() {
   exit "$code"
 }
 
+# From here on the script goes on to its end, also after Ctrl-C or when the connection is lost: stopping halfway would leave
+# treasury stopped. Docker listens to Ctrl-C even when it is told not to, so it also runs apart from the terminal.
+apart=()
+go_on_to_the_end() {
+  trap '' INT TERM HUP PIPE
+  apart=(setsid --wait)
+}
+
 # Never reads the script's own input: that holds the answers the owner types.
-compose() { bash "$ops/compose.sh" "$@" </dev/null; }
+compose() { "${apart[@]}" bash "$ops/compose.sh" "$@" </dev/null; }
 
 # sql <database> <statement>
 sql() {
@@ -58,7 +67,9 @@ checkout_commit() { git -C "$checkout" rev-parse HEAD; }
 
 write_running() {
   mkdir -p "$state_dir"
-  echo "TREASURY_COMMIT=$1" >"$state_dir/running.env"
+  # Beside it first: on a full disk the old one has to stay whole, or no container can be started.
+  echo "TREASURY_COMMIT=$1" >"$state_dir/running.env.new" &&
+    mv --force "$state_dir/running.env.new" "$state_dir/running.env"
 }
 
 # The mark: the comment on the database `treasury` names the commit it was installed or updated to. It moves with the
@@ -77,8 +88,8 @@ write_mark() { sql postgres "comment on database $1 is 'installed $2'"; }
 
 # remove_containers <service>: those that `run` made and that are still there, because a script was killed
 remove_containers() {
-  docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
-    --filter "label=com.docker.compose.service=$1" | xargs --no-run-if-empty docker rm --force >/dev/null
+  "${apart[@]}" docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=$1" | xargs --no-run-if-empty "${apart[@]}" docker rm --force >/dev/null
 }
 
 # Removes what a preparation left behind: the containers that work on treasury_new, then treasury_new.
@@ -104,10 +115,9 @@ prepare_new() {
   compose --progress quiet rm --stop --force app-check
 }
 
-# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step. From here on the script
-# cannot be interrupted: that would leave treasury stopped, with nothing said about it.
+# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step.
 swap() {
-  trap '' INT TERM HUP
+  go_on_to_the_end
   end_connections treasury
   end_connections treasury_new
   sql postgres 'drop database if exists treasury_before with (force)'

@@ -273,10 +273,10 @@ code=0
 {
   until grep --quiet 'Type replace' "$tmp/output" 2>/dev/null; do sleep 0.2; done
   # swap writes it after the database has changed the names.
-  chmod a-w "$state_dir/running.env"
+  chmod a-w "$state_dir"
   echo replace
 } | ops/restore.sh home >"$tmp/output" 2>&1 || code=$?
-chmod u+w "$state_dir/running.env"
+chmod u+w "$state_dir"
 grep --quiet 'treasury is as it was' "$tmp/output" && [ "$code" -eq 0 ] || {
   cat "$tmp/output" >&2
   fail "the restore ended with $code and did not say that the backup is in place"
@@ -300,6 +300,9 @@ until [ -n "$(containers restore)" ]; do
   sleep 0.2
 done
 kill -INT -- "-$restore"
+# Once more, while it cleans up.
+sleep 1
+kill -INT -- "-$restore" 2>/dev/null || true
 wait "$restore" && fail 'an interrupted restore ended with 0'
 grep --quiet 'the present treasury was not changed' "$tmp/output" || fail 'the interrupted restore did not say what it left'
 same "$(containers restore)" '' 'what goes on after the interruption'
@@ -382,5 +385,80 @@ now_doing 'restoring the backup of a newer version'
 expect 1 'run ops/update.sh, then ops/restore.sh again' '' ops/restore.sh home "$from_newer"
 same "$(the_row)" first 'the row'
 app_runs "$installed"
+
+### Updates
+
+migration=$tmp/newest/db/migrations/29990101000000_platform_invented.sql
+# new_version: what was changed in the newest checkout becomes a commit on main
+new_version() {
+  git -C "$tmp/newest" add --all
+  git -C "$tmp/newest" -c user.name=test -c user.email=test@example.com commit --quiet --message 'an invented version'
+}
+# the_old_version_runs: as if there had been no update
+the_old_version_runs() {
+  same "$(checkout_commit)" "$installed" 'the checkout'
+  same "$(the_row)" first 'the row'
+  app_runs "$installed"
+}
+
+now_doing 'updating to a version whose migration fails'
+echo 'select no_such_function();' >"$migration"
+new_version
+expect 1 'the old version runs as before' '' ops/update.sh
+the_old_version_runs
+
+now_doing 'updating to a version whose database server does not start'
+sed --in-place "s/^    image: postgres:.*/&\n    command: ['false']/" "$tmp/newest/ops/compose.yaml"
+new_version
+expect 1 'the old version runs as before' '' ops/update.sh
+the_old_version_runs
+
+# start_update <file>: starts one in the background, with its output there, and waits until it works on the new database
+start_update() {
+  setsid bash ops/update.sh >"$1" 2>&1 </dev/null &
+  update=$!
+  until [ "$(sql postgres "select count(*) from pg_database where datname = 'treasury_new'" 2>/dev/null)" = 1 ]; do
+    kill -0 "$update" 2>/dev/null || {
+      cat "$tmp/output" >&2
+      fail 'the update ended before it could be interrupted'
+    }
+    sleep 0.5
+  done
+}
+
+now_doing 'an update whose connection is lost'
+echo 'create table invented_too (what text);' >"$migration"
+git -C "$tmp/newest" checkout --quiet "$installed" -- ops/compose.yaml
+new_version
+mkfifo "$tmp/connection"
+cat "$tmp/connection" >"$tmp/output" &
+reader=$!
+start_update "$tmp/connection"
+kill "$reader"
+kill -HUP -- "-$update"
+wait "$update" && fail 'an interrupted update ended with 0'
+the_old_version_runs
+
+now_doing 'an update that is killed'
+start_update "$tmp/output"
+kill -KILL -- "-$update"
+wait "$update" 2>/dev/null || true
+same "$(the_row)" first 'the row'
+
+now_doing 'updating'
+expect 0 'updated from' '' ops/update.sh
+new=$(checkout_commit)
+[ "$new" != "$installed" ] || fail 'the checkout is still the old one'
+app_runs "$new"
+same "$(the_mark)" "installed $new" 'the mark'
+same "$(the_row)" first 'the row'
+sql treasury 'select count(*) from invented_too' >/dev/null
+same "$(docker image ls --quiet --filter "reference=$COMPOSE_PROJECT_NAME-app" --format '{{.Tag}}' | sort)" \
+  "$(printf '%s\n' "$installed" "$new" | sort)" 'the images that are kept'
+
+now_doing 'updating when there is nothing to update'
+compose --progress quiet stop app
+expect 0 'nothing to update' '' ops/update.sh
+app_runs "$new"
 
 echo 'test: everything works'
