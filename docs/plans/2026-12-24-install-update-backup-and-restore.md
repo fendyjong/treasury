@@ -3219,6 +3219,8 @@ git commit -m "docs: how to run treasury at home (#13)"
 
 ---
 
+---
+
 ## Sweep
 
 What review #1 found, as amendment 2 of the spec orders it. The must-fix is the health check. Each change is a patch against `b74bd11`: save it to a file outside the checkout and use `git apply`.
@@ -3603,7 +3605,7 @@ Expected: `0`
 
 `````diff
 diff --git a/docs/operations.md b/docs/operations.md
-index 6a2feb9..3480946 100644
+index 6a2feb9..5b12165 100644
 --- a/docs/operations.md
 +++ b/docs/operations.md
 @@ -64,6 +64,11 @@ ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scri
@@ -3625,8 +3627,8 @@ index 6a2feb9..3480946 100644
 -   - **The place is full:** make room there. The disk of the server is full: `docker image prune` and `df -h` help.
 +   - **The place is full:** make room there.
 +   - **The disk of the server is full:** `df -h` shows it. `docker image prune` helps, and `docker builder prune` helps more,
-+     because every update leaves something there. The second empties the build cache of everything on that server, not of
-+     treasury only. Neither removes anything that runs.
++     because every update leaves something in Docker's build cache. Both clean up after everything on that server, not after
++     treasury only, and neither removes anything that runs.
     - **`backup` does not run at all:** `ops/install.sh` starts what stands still.
  3. Make a backup by hand, as above. When it works, the text is gone at the next page that is loaded in full. When a trial was
     the reason, make a trial by hand too.
@@ -3635,7 +3637,7 @@ index 6a2feb9..3480946 100644
  page.** The present database is kept under the name `treasury_before` until the next update or restore.
  
 +**What was taken away since then counts again too:** a user who was switched off, access that was taken back, a sign-in that
-+was reset, a device that was signed out. Do each of these again right after the restore.
++was reset. Do each of these again right after the restore.
 +
  **On the same server:**
  
