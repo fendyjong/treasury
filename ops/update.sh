@@ -48,8 +48,6 @@ main() {
   old=$mark
 
   trap give_up EXIT
-  # So that a second signal cannot end the script before `give_up` begins.
-  trap 'exit 1' INT TERM HUP
   doing='getting the new version'
   git -C "$checkout" pull --quiet --ff-only
   new=$(checkout_commit)
