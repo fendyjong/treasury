@@ -9,7 +9,7 @@
 
 **Tech Stack:** bash, Docker Compose, Postgres 19, restic, rclone, Tailscale; Next.js and next-intl for the notice.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/13#issuecomment-8004112903 (version 9, with amendment 1)
+**Spec:** https://github.com/fendyjong/treasury/issues/13#issuecomment-8004112903 (version 10, with amendments 1 and 2)
 
 ## Global Constraints
 
@@ -37,6 +37,7 @@
 | 2 | 3 | installing needs the containers |
 | 3 | 4 | restoring needs an installed treasury; it extends the same test |
 | 4 | 5, 6 | updating extends the same test; the guide describes all scripts and shares no file with it |
+| 5 | 7, 8 | the sweep: the scripts and their test in one task, the guide and the notice's test in the other |
 
 ---
 
@@ -3210,4 +3211,442 @@ Expected: `guide: ok`. Every script, function, container, volume and file the gu
 ```bash
 git add docs/operations.md docs/development.md README.md
 git commit -m "docs: how to run treasury at home (#13)"
+```
+
+---
+
+---
+
+---
+
+## Sweep
+
+What review #1 found, as amendment 2 of the spec orders it. The must-fix is the health check. Each change is a patch against `b74bd11`: save it to a file outside the checkout and use `git apply`.
+
+### Task 7: The trial looks at the database, and the small faults of the scripts
+
+**Files:**
+- Modify: `ops/compose.yaml`
+- Modify: `ops/backup/run.sh`
+- Modify: `ops/install.sh`
+- Modify: `ops/lib.sh`
+- Modify: `ops/restore.sh`
+- Test: `ops/test.sh`
+
+**Interfaces:**
+- Depends: 5
+- Model: standard
+- Consumes: the helpers of `ops/test.sh` and `ops/lib.sh` from Task 5, by the names they have there.
+- Produces: nothing another task uses. The one temporary file of a restore is `/data/files/.restoring`.
+
+- [ ] **Step 1: Write the failing tests**
+
+`````diff
+diff --git a/ops/test.sh b/ops/test.sh
+index fe38061..2650fa6 100755
+--- a/ops/test.sh
++++ b/ops/test.sh
+@@ -78,6 +78,17 @@ now_doing 'when a backup is due'
+   echo 'no time' >"$tmp/time"
+   backup_due "$tmp/time" "$(date +%s)" || fail 'a file that holds no time does not count as missing'
+   backup_due "$tmp/missing" "$(date +%s)" || fail 'a missing file does not count as missing'
++
++  echo 2026-03-10T02:05:00Z >"$tmp/time"
++  ! trial_due "$tmp/time" "$(date --date=2026-04-09T02:05:00Z +%s)" || fail 'a trial is due after 30 days, not on the last of them'
++  trial_due "$tmp/time" "$(date --date=2026-04-09T02:05:01Z +%s)" || fail 'no trial is due after 30 days'
++  trial_due "$tmp/missing" "$(date +%s)" || fail 'no trial is due when there was none'
++)
++
++now_doing 'what is said when Docker cannot start something'
++(
++  compose() { return 1; }
++  expect 1 'Docker could not start everything' '' start_treasury
+ )
+ 
+ now_doing 'what Tailscale says about itself'
+@@ -206,6 +217,7 @@ same "$(find "$tmp/home" "$tmp/cloud" -type f)" '' 'what was made at the places'
+ 
+ now_doing 'installing'
+ expect 0 'copy the folder' 'new\nnew\n' ops/install.sh
++! grep /places/ "$tmp/output" || fail 'the address of a place was printed'
+ installed=$(checkout_commit)
+ app_runs "$installed"
+ same "$(the_mark)" "installed $installed" 'the mark'
+@@ -221,12 +233,23 @@ all_of_it() {
+   snapshots cloud
+ }
+ before=$(all_of_it)
++# As after a copy from a USB stick, which keeps no permissions.
++chmod 644 "$settings_dir/backup/id_ed25519"
+ expect 0 'copy the folder' '' ops/install.sh
+ same "$(all_of_it)" "$before" 'what is installed'
++same "$(stat --format %a "$settings_dir/backup/id_ed25519")" 600 'who may read the key of the second machine'
++
++now_doing 'installing with a password that is not that of the backups'
++cp "$settings" "$tmp/right.env"
++sed --in-place 's/^RESTIC_PASSWORD=.*/RESTIC_PASSWORD=wrong/' "$settings"
++expect 1 'is not the password of the backups at the second machine' 'new\nnew\n' ops/install.sh
++cp "$tmp/right.env" "$settings"
++same "$(all_of_it)" "$before" 'what is installed'
+ 
+ now_doing 'a backup to each place and a trial of it'
+ sql treasury "create table invented (what text); insert into invented values ('first')"
+-compose exec -T app sh -c 'echo invented >/data/files/invented'
++# The second is what a restore leaves that was killed while it copied.
++compose exec -T app sh -c 'echo invented >/data/files/invented; echo inv >/data/files/.restoring'
+ compose exec -T backup bash -c 'rm /data/backup-state/*.ok /data/backup-state/*.verified'
+ for place in home cloud; do
+   compose exec -T backup bash run.sh "$place"
+@@ -236,6 +259,14 @@ same "$(compose exec -T backup bash -c 'cd /data/backup-state && echo *')" \
+   'cloud.ok cloud.verified home.ok home.verified installed' 'the state files'
+ same "$(compose exec -T backup ls /work)" lock 'what backups leave behind'
+ 
++now_doing 'a backup of a database that was emptied'
++last_good() { compose exec -T backup cat /data/backup-state/home.ok && snapshots home; }
++before=$(last_good)
++sql treasury 'alter table schema_migrations rename to invented_away'
++expect 1 'the database does not answer, or holds no treasury' '' bash ops/compose.sh exec -T backup bash run.sh home
++sql treasury 'alter table invented_away rename to schema_migrations'
++same "$(last_good)" "$before" 'the last good backup'
++
+ now_doing 'a backup to a machine that never says a word'
+ compose --progress quiet up --detach silent
+ start=$SECONDS
+@@ -262,16 +293,19 @@ for place in home cloud; do
+   app_runs "$installed"
+ done
+ [ "$(compose exec -T app stat --format %i /data/files/invented)" != "$cut_short" ] || fail 'a file in use was written to'
+-same "$(compose exec -T app ls /data/files)" invented 'the files'
++same "$(compose exec -T app ls -A /data/files)" invented 'the files'
+ 
+ now_doing 'a restore whose last step before the start fails'
+ sql treasury "update invented set what = 'changed'"
+ # The command of the guide.
+ compose exec -T app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts init \
+   --household 'Rumah Contoh' --country ID --username budi --display-name 'Budi Contoh' >/dev/null
++# Or the answer of the step before would be read.
++rm --force "$tmp/output"
+ code=0
+ {
+-  until grep --quiet 'Type replace' "$tmp/output" 2>/dev/null; do sleep 0.2; done
++  end=$((SECONDS + 600))
++  until grep --quiet 'Type replace' "$tmp/output" 2>/dev/null || [ "$SECONDS" -ge "$end" ]; do sleep 0.2; done
+   # swap writes it after the database has changed the names.
+   chmod a-w "$state_dir"
+   echo replace
+@@ -407,6 +441,13 @@ new_version
+ expect 1 'the old version runs as before' '' ops/update.sh
+ the_old_version_runs
+ 
++now_doing 'updating to a version that does not work on the database'
++# What the sign-in reads.
++echo 'alter table sessions rename column user_id to invented;' >"$migration"
++new_version
++expect 1 'the version that was tried does not work' '' ops/update.sh
++the_old_version_runs
++
+ now_doing 'updating to a version whose database server does not start'
+ sed --in-place "s/^    image: postgres:.*/&\n    command: ['false']/" "$tmp/newest/ops/compose.yaml"
+ new_version
+@@ -456,9 +497,24 @@ sql treasury 'select count(*) from invented_too' >/dev/null
+ same "$(docker image ls --quiet --filter "reference=$COMPOSE_PROJECT_NAME-app" --format '{{.Tag}}' | sort)" \
+   "$(printf '%s\n' "$installed" "$new" | sort)" 'the images that are kept'
+ 
++now_doing 'an update that fails right after the swap'
++echo 'create table invented_three (what text);' >"${migration/29990101/29990102}"
++new_version
++start_update "$tmp/output"
++# swap writes it after the database has changed the names.
++chmod a-w "$state_dir"
++wait "$update" && fail 'an update without an end ended with 0'
++chmod u+w "$state_dir"
++grep --quiet 'run ops/update.sh again' "$tmp/output" || {
++  cat "$tmp/output" >&2
++  fail 'the update did not say what comes next'
++}
++new=$(git -C "$tmp/newest" rev-parse HEAD)
++same "$(checkout_commit)" "$new" 'the checkout'
++
+ now_doing 'updating when there is nothing to update'
+-compose --progress quiet stop app
+ expect 0 'nothing to update' '' ops/update.sh
+ app_runs "$new"
++same "$(the_row)" first 'the row'
+ 
+ echo 'test: everything works'
+`````
+
+Commit: `git commit -m "test: a trial that fails, and what review #1 found (#13)" -- ops/test.sh`
+
+- [ ] **Step 2: See them fail, all in one run**
+
+The test stops at its first failure, so that a run shows only one. For this run only, let `fail` go on and stop after the must-fix's step. After the empty backup it makes a good one, which the later steps need. Do not commit this:
+
+```bash
+cp ops/test.sh <a folder outside the checkout>/test.sh.kept
+sed -i -e '/^fail() {$/,/^}$/s/exit 1/return 0/' \
+  -e "/^now_doing 'a backup to a machine that never says a word'/i compose exec -T backup bash run.sh home" \
+  -e "/^now_doing 'updating to a version whose database server does not start'/i exit 1" ops/test.sh
+bash ops/test.sh >"<that folder>/red.log" 2>&1; echo "exit $?" >>"<that folder>/red.log"
+```
+
+Run it in the background, because it takes ten to twenty minutes. Only when it has ended: `cp <that folder>/test.sh.kept ops/test.sh`.
+
+Expected: exit code 1, and a line that starts with `test: ` in each of these steps:
+
+| Step | What is reported |
+|---|---|
+| what is said when Docker cannot start something | the text `Docker could not start everything` is missing |
+| installing | the address of a place was printed |
+| installing again | who may read the key of the second machine: expected "600", found "644" |
+| a backup of a database that was emptied | expected 1 and the text `the database does not answer, or holds no treasury`; the last good backup is another one |
+| (after both restores) | the files: `.restoring` is still there |
+| updating to a version that does not work on the database | expected 1; the update ended with 0 |
+
+No failure is expected in "when a backup is due", in "installing with a password that is not that of the backups" and in "an update that fails right after the swap" (which this run does not reach): they guard what works already. `git status` is clean afterwards.
+
+- [ ] **Step 3: Change the scripts**
+
+`````diff
+diff --git a/ops/backup/run.sh b/ops/backup/run.sh
+index 97b87a4..9d11d1e 100644
+--- a/ops/backup/run.sh
++++ b/ops/backup/run.sh
+@@ -21,6 +21,9 @@ if [ -n "${2:-}" ] && made=$(read_time "$state/$place.ok" "$(date +%s)") && [ "$
+   exit
+ fi
+ 
++# A server whose volume was lost makes an empty database, which must not become the newest good backup.
++psql --dbname=treasury --quiet --tuples-only --command='select from schema_migrations limit 1' >/dev/null ||
++  fail 'the database does not answer, or holds no treasury'
+ trap 'rm -f /work/treasury.dump' EXIT
+ # The database first: a file is stored before the database names it, so every file it names is still to be read.
+ pg_dump --format=custom --compress=0 --file=/work/treasury.dump treasury || fail 'the database could not be written out'
+diff --git a/ops/compose.yaml b/ops/compose.yaml
+index 7bdfbb5..ce30fe4 100644
+--- a/ops/compose.yaml
++++ b/ops/compose.yaml
+@@ -3,7 +3,8 @@ name: treasury-prod
+ 
+ x-app: &app
+   image: ${COMPOSE_PROJECT_NAME}-app:${TREASURY_COMMIT}
+-  # Only the scripts build. A start never does: it would give the checkout's code the name of another version.
++  # The scripts build a version before they start it. Compose would still build an image that is missing, from the code the
++  # checkout is at.
+   pull_policy: never
+   build:
+     context: ..
+@@ -13,7 +14,8 @@ x-app: &app
+       - CMD
+       - node
+       - -e
+-      - "fetch('http://127.0.0.1:3000/', { redirect: 'manual' }).then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"
++      # With an invented session the page has to look into the database; without one it does not.
++      - "fetch('http://127.0.0.1:3000/', { redirect: 'manual', headers: { cookie: 'session=health-check' } }).then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"
+     interval: 10s
+     timeout: 10s
+     retries: 6
+diff --git a/ops/install.sh b/ops/install.sh
+index cade277..9b8bae5 100755
+--- a/ops/install.sh
++++ b/ops/install.sh
+@@ -24,8 +24,9 @@ make_settings() {
+   mkdir -p "$settings_dir/backup"
+   chmod 700 "$settings_dir"
+   [ -f "$settings" ] || cp "$ops/settings.example" "$settings"
+-  chmod 600 "$settings"
+   [ -f "$key" ] || ssh-keygen -q -t ed25519 -N '' -C treasury-backup -f "$key"
++  # A copy that was put back may have lost this, and ssh takes no key that others can read.
++  chmod 600 "$settings" "$key"
+   fill POSTGRES_PASSWORD
+ 
+   [ -n "$(setting SECRET_KEY)" ] || lost+=(SECRET_KEY)
+@@ -79,9 +80,10 @@ main() {
+     die "treasury is installed at $mark and the checkout is at $head: that is an update, run ops/update.sh"
+   say 'building the images'
+   compose build app backup
+-  # No password is asked inside the container, so this also works when the one in the settings was made anew.
+-  compose exec -T db sh -c \
+-    'echo "alter user postgres password :'"'new'"'" | psql --username=postgres --quiet --set=ON_ERROR_STOP=1 --set=new="$POSTGRES_PASSWORD"'
++  # No password is asked inside the container, so this also works when the one in the settings was made anew. psql reads the
++  # new one from the environment: every user of the server could read an argument.
++  compose exec -T db bash -c "printf '%s\n' '\getenv new POSTGRES_PASSWORD' \"alter user postgres password :'new'\" |
++    psql --username=postgres --quiet --set=ON_ERROR_STOP=1"
+ 
+   for place in home cloud; do
+     # Nothing of treasury runs here yet, so a lock can only be that of a server that is gone.
+@@ -109,7 +111,8 @@ main() {
+     local typed=
+     read -r typed || true
+     [ "$typed" = new ] || die 'stopped; nothing was made there'
+-    in_backup bash lib.sh "$place" init || die "$(place_name "$place") could not be prepared"
++    # restic would print the address of the place.
++    in_backup bash lib.sh "$place" init >/dev/null || die "$(place_name "$place") could not be prepared"
+     answers[$place]=none
+   done
+ 
+diff --git a/ops/lib.sh b/ops/lib.sh
+index c00f3a8..9253bca 100644
+--- a/ops/lib.sh
++++ b/ops/lib.sh
+@@ -133,7 +133,10 @@ end_connections() {
+ start_treasury() {
+   local services=() failed=
+   [ -z "${OPS_NO_TAILSCALE:-}" ] || services=(db app backup)
+-  compose --progress quiet up --detach "${services[@]}" || failed=1
++  compose --progress quiet up --detach "${services[@]}" || {
++    say 'Docker could not start everything; its message is above. Look at: ops/compose.sh ps --all' >&2
++    failed=1
++  }
+   if ! compose --progress quiet up --detach --no-recreate --wait --wait-timeout 120 app; then
+     say 'the app does not answer. Look at: ops/compose.sh logs app' >&2
+     failed=1
+diff --git a/ops/restore.sh b/ops/restore.sh
+index 75a15e4..d5a6353 100755
+--- a/ops/restore.sh
++++ b/ops/restore.sh
+@@ -62,23 +62,26 @@ users_in() {
+ }
+ 
+ # Files of the present treasury are in use, so none is written to: each that is missing or differs is made beside its
+-# place, and takes it when it is whole and on the disk.
++# place, and takes it when it is whole and on the disk. A copy that was cut off is removed by the next restore, and is never
++# taken from a backup.
+ copy_files() {
+   in_restore bash -euo pipefail -c '
++    new=/data/files/.restoring
++    rm --force "$new"
+     cd /work/restore/data/files
+     find . -type d -print0 | while IFS= read -r -d "" folder; do
+       mkdir -p "/data/files/$folder"
+       chown --reference="$folder" "/data/files/$folder"
+       chmod --reference="$folder" "/data/files/$folder"
+     done
+-    find . -type f -print0 | while IFS= read -r -d "" file; do
++    find . -type f ! -path ./.restoring -print0 | while IFS= read -r -d "" file; do
+       ! cmp --silent "$file" "/data/files/$file" || continue
+-      cp --archive "$file" "/data/files/$file.new" || {
+-        rm --force "/data/files/$file.new"
++      cp --archive "$file" "$new" || {
++        rm --force "$new"
+         exit 1
+       }
+-      sync "/data/files/$file.new"
+-      mv "/data/files/$file.new" "/data/files/$file"
++      sync "$new"
++      mv "$new" "/data/files/$file"
+     done
+     sync --file-system /data/files'
+ }
+`````
+
+- [ ] **Step 4: Check that the password is on no command line**
+
+Run: `grep -n 'set=new' ops/install.sh`
+Expected: nothing. (Before Step 3 it finds the line that hands the password to `psql` as an argument.)
+
+- [ ] **Step 5: Commit**
+
+The test takes the committed state of the checkout, so commit before you run it.
+
+```bash
+git add ops
+git commit -m "fix: a new version is tried on the database before it takes over, and small faults of the scripts (#13)"
+```
+
+- [ ] **Step 6: Run the whole test**
+
+Run, in the background: `bash ops/test.sh >"<a folder outside the checkout>/green.log" 2>&1; echo "exit $?" >>"<that folder>/green.log"`
+Expected: `test: everything works`, then `exit 0`. Nothing named `treasury-ops-test-*` is left in Docker. `npx prettier --check ops` passes.
+
+### Task 8: The guide's missing sentences, and the notice's other way round
+
+**Files:**
+- Modify: `docs/operations.md`
+- Test: `src/components/ui/backup-notice.test.ts`
+
+**Interfaces:**
+- Depends: 6
+- Model: cheapest
+- Consumes: the headings of `docs/operations.md` from Task 6.
+- Produces: nothing another task uses.
+
+- [ ] **Step 1: Write the test that is missing**
+
+`````diff
+diff --git a/src/components/ui/backup-notice.test.ts b/src/components/ui/backup-notice.test.ts
+index 85a3b16..08083a2 100644
+--- a/src/components/ui/backup-notice.test.ts
++++ b/src/components/ui/backup-notice.test.ts
+@@ -105,6 +105,8 @@ test('names the older of the last good backups in the time zone of the settings,
+   await writeFile(path.join(folder, 'home.ok'), '2026-03-09T18:00:00Z\n')
+   await writeFile(path.join(folder, 'cloud.ok'), '2026-03-11T18:00:00Z\n')
+   expect(await shown()).toContain('Last good backup: March 10, 2026. Tell')
++  await writeFile(path.join(folder, 'home.ok'), '2026-03-12T18:00:00Z\n')
++  expect(await shown()).toContain('Last good backup: March 12, 2026. Tell')
+   await rm(path.join(folder, 'cloud.ok'))
+   expect(await shown()).toContain('Last good backup: –. Tell')
+ })
+`````
+
+- [ ] **Step 2: See that it catches the fault it is for**
+
+In `src/components/ui/backup-notice.tsx`, for a moment, let the text use the time of `home.ok` alone. Run `npm test -- src/components/ui/backup-notice.test.ts`; the test "names the older of the last good backups" fails with "March 12, 2026" expected and "March 13, 2026" found. Put the file back with `git checkout -- src/components/ui/backup-notice.tsx` and run it again.
+Expected: every test of the file passes, and `git status` shows the test file only.
+
+- [ ] **Step 3: Check that the guide lacks the three things**
+
+Run: `grep -c 'tells devices apart\|docker builder prune\|counts again too' docs/operations.md`
+Expected: `0`
+
+- [ ] **Step 4: Change `docs/operations.md`**
+
+`````diff
+diff --git a/docs/operations.md b/docs/operations.md
+index 6a2feb9..3480946 100644
+--- a/docs/operations.md
++++ b/docs/operations.md
+@@ -64,6 +64,11 @@ ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scri
+   --household "<name>" --country <two letters, such as ID> --username <user name> --display-name "<name>"
+ ```
+ 
++Then see that treasury tells devices apart. On one device, signed out, sign in with a wrong password until it says that there
++were too many attempts; this ends by itself after 15 minutes. On another device the same user must still be able to sign in.
++When that one is locked too, Tailscale does not pass on who is asking, and anybody on the network could lock everybody out:
++report it before you enter anything real.
++
+ ## The private network
+ 
+ Done once, in the [admin console of Tailscale](https://login.tailscale.com/admin). If you use Tailscale for something else
+@@ -203,7 +208,10 @@ but the next fault of the server could lose what is new since the date in the te
+    - **The second machine does not answer:** is it on? When its address changed, change `BACKUP_HOME`, make `known_hosts`
+      anew as [above](#the-second-machine), and run `ops/install.sh`.
+    - **Google refuses:** see "The permission has ended" [above](#google-drive).
+-   - **The place is full:** make room there. The disk of the server is full: `docker image prune` and `df -h` help.
++   - **The place is full:** make room there.
++   - **The disk of the server is full:** `df -h` shows it. `docker image prune` helps, and `docker builder prune` helps more,
++     because every update leaves something there. The second empties the build cache of everything on that server, not of
++     treasury only. Neither removes anything that runs.
+    - **`backup` does not run at all:** `ops/install.sh` starts what stands still.
+ 3. Make a backup by hand, as above. When it works, the text is gone at the next page that is loaded in full. When a trial was
+    the reason, make a trial by hand too.
+@@ -213,6 +221,9 @@ but the next fault of the server could lose what is new since the date in the te
+ A restore puts the whole of treasury back to the time of the backup: **whatever was entered since then is gone from the
+ page.** The present database is kept under the name `treasury_before` until the next update or restore.
+ 
++**What was taken away since then counts again too:** a user who was switched off, access that was taken back, a sign-in that
++was reset, a device that was signed out. Do each of these again right after the restore.
++
+ **On the same server:**
+ 
+ 1. `ops/restore.sh home`, or `cloud`. For another backup than the newest, list them as above and add the `ID`:
+`````
+
+Run the command of Step 3 again. Expected: `3`. `npx prettier --check docs src/components/ui` passes.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add docs/operations.md src/components/ui/backup-notice.test.ts
+git commit -m "docs: what a restore brings back, a full disk, and a first look at the lock (#13)"
 ```
