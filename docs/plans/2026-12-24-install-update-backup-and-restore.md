@@ -3221,6 +3221,8 @@ git commit -m "docs: how to run treasury at home (#13)"
 
 ---
 
+---
+
 ## Sweep
 
 What review #1 found, as amendment 2 of the spec orders it. The must-fix is the health check. Each change is a patch against `b74bd11`: save it to a file outside the checkout and use `git apply`.
@@ -3245,10 +3247,10 @@ What review #1 found, as amendment 2 of the spec orders it. The must-fix is the 
 
 `````diff
 diff --git a/ops/test.sh b/ops/test.sh
-index fe38061..2650fa6 100755
+index fe38061..45da0e3 100755
 --- a/ops/test.sh
 +++ b/ops/test.sh
-@@ -78,6 +78,17 @@ now_doing 'when a backup is due'
+@@ -78,6 +78,25 @@ now_doing 'when a backup is due'
    echo 'no time' >"$tmp/time"
    backup_due "$tmp/time" "$(date +%s)" || fail 'a file that holds no time does not count as missing'
    backup_due "$tmp/missing" "$(date +%s)" || fail 'a missing file does not count as missing'
@@ -3263,10 +3265,18 @@ index fe38061..2650fa6 100755
 +(
 +  compose() { return 1; }
 +  expect 1 'Docker could not start everything' '' start_treasury
++)
++
++now_doing 'an app that never works, with a Compose that says it does'
++(
++  compose() { :; }
++  docker() { :; }
++  sleep() { SECONDS=$((SECONDS + 60)); }
++  expect 1 'the app does not answer' '' start_treasury
  )
  
  now_doing 'what Tailscale says about itself'
-@@ -206,6 +217,7 @@ same "$(find "$tmp/home" "$tmp/cloud" -type f)" '' 'what was made at the places'
+@@ -206,6 +225,7 @@ same "$(find "$tmp/home" "$tmp/cloud" -type f)" '' 'what was made at the places'
  
  now_doing 'installing'
  expect 0 'copy the folder' 'new\nnew\n' ops/install.sh
@@ -3274,7 +3284,7 @@ index fe38061..2650fa6 100755
  installed=$(checkout_commit)
  app_runs "$installed"
  same "$(the_mark)" "installed $installed" 'the mark'
-@@ -221,12 +233,23 @@ all_of_it() {
+@@ -221,12 +241,23 @@ all_of_it() {
    snapshots cloud
  }
  before=$(all_of_it)
@@ -3299,7 +3309,7 @@ index fe38061..2650fa6 100755
  compose exec -T backup bash -c 'rm /data/backup-state/*.ok /data/backup-state/*.verified'
  for place in home cloud; do
    compose exec -T backup bash run.sh "$place"
-@@ -236,6 +259,14 @@ same "$(compose exec -T backup bash -c 'cd /data/backup-state && echo *')" \
+@@ -236,6 +267,14 @@ same "$(compose exec -T backup bash -c 'cd /data/backup-state && echo *')" \
    'cloud.ok cloud.verified home.ok home.verified installed' 'the state files'
  same "$(compose exec -T backup ls /work)" lock 'what backups leave behind'
  
@@ -3314,7 +3324,7 @@ index fe38061..2650fa6 100755
  now_doing 'a backup to a machine that never says a word'
  compose --progress quiet up --detach silent
  start=$SECONDS
-@@ -262,16 +293,19 @@ for place in home cloud; do
+@@ -262,16 +301,19 @@ for place in home cloud; do
    app_runs "$installed"
  done
  [ "$(compose exec -T app stat --format %i /data/files/invented)" != "$cut_short" ] || fail 'a file in use was written to'
@@ -3336,7 +3346,7 @@ index fe38061..2650fa6 100755
    # swap writes it after the database has changed the names.
    chmod a-w "$state_dir"
    echo replace
-@@ -407,6 +441,13 @@ new_version
+@@ -407,6 +449,13 @@ new_version
  expect 1 'the old version runs as before' '' ops/update.sh
  the_old_version_runs
  
@@ -3350,7 +3360,7 @@ index fe38061..2650fa6 100755
  now_doing 'updating to a version whose database server does not start'
  sed --in-place "s/^    image: postgres:.*/&\n    command: ['false']/" "$tmp/newest/ops/compose.yaml"
  new_version
-@@ -456,9 +497,24 @@ sql treasury 'select count(*) from invented_too' >/dev/null
+@@ -456,9 +505,24 @@ sql treasury 'select count(*) from invented_too' >/dev/null
  same "$(docker image ls --quiet --filter "reference=$COMPOSE_PROJECT_NAME-app" --format '{{.Tag}}' | sort)" \
    "$(printf '%s\n' "$installed" "$new" | sort)" 'the images that are kept'
  
@@ -3399,6 +3409,7 @@ Expected: exit code 1, and a line that starts with `test: ` in each of these ste
 | Step | What is reported |
 |---|---|
 | what is said when Docker cannot start something | the text `Docker could not start everything` is missing |
+| an app that never works, with a Compose that says it does | `start_treasury` ended with 0; expected 1 |
 | installing | the address of a place was printed |
 | installing again | who may read the key of the second machine: expected "600", found "644" |
 | a backup of a database that was emptied | expected 1 and the text `the database does not answer, or holds no treasury`; the last good backup is another one |
@@ -3488,21 +3499,50 @@ index cade277..9b8bae5 100755
    done
  
 diff --git a/ops/lib.sh b/ops/lib.sh
-index c00f3a8..9253bca 100644
+index c00f3a8..993e837 100644
 --- a/ops/lib.sh
 +++ b/ops/lib.sh
-@@ -133,7 +133,10 @@ end_connections() {
+@@ -98,6 +98,17 @@ drop_new() {
+   sql postgres 'drop database if exists treasury_new with (force)'
+ }
+ 
++# wait_until_healthy <service>: gives it two minutes. Compose can wait too, but some versions report success when the time runs
++# out, and others give up at once on a service that was unhealthy a moment ago.
++wait_until_healthy() {
++  local end=$((SECONDS + 120))
++  until [ -n "$("${apart[@]}" docker ps --quiet --filter "label=com.docker.compose.project=$project" \
++    --filter "label=com.docker.compose.service=$1" --filter health=healthy)" ]; do
++    [ "$SECONDS" -lt "$end" ] || return 1
++    sleep 2
++  done
++}
++
+ # prepare_new <commit> <command...>: makes treasury_new, fills it with the command, brings it to the version of the commit
+ # and tries that version on it. The running database is not touched.
+ prepare_new() {
+@@ -107,7 +118,7 @@ prepare_new() {
+   "$@"
+   compose --progress quiet run --rm --no-deps -T app-check node scripts/migrate.mjs
+   write_mark treasury_new "$TREASURY_COMMIT"
+-  if ! compose --progress quiet up --detach --wait --wait-timeout 120 app-check; then
++  if ! { compose --progress quiet up --detach app-check && wait_until_healthy app-check; }; then
+     compose logs --no-log-prefix --tail 50 app-check >&2
+     say 'the version that was tried does not work; its last messages are above' >&2
+     return 1
+@@ -133,8 +144,11 @@ end_connections() {
  start_treasury() {
    local services=() failed=
    [ -z "${OPS_NO_TAILSCALE:-}" ] || services=(db app backup)
 -  compose --progress quiet up --detach "${services[@]}" || failed=1
+-  if ! compose --progress quiet up --detach --no-recreate --wait --wait-timeout 120 app; then
 +  compose --progress quiet up --detach "${services[@]}" || {
 +    say 'Docker could not start everything; its message is above. Look at: ops/compose.sh ps --all' >&2
 +    failed=1
 +  }
-   if ! compose --progress quiet up --detach --no-recreate --wait --wait-timeout 120 app; then
++  if ! { compose --progress quiet up --detach --no-recreate app && wait_until_healthy app; }; then
      say 'the app does not answer. Look at: ops/compose.sh logs app' >&2
      failed=1
+   fi
 diff --git a/ops/restore.sh b/ops/restore.sh
 index 75a15e4..d5a6353 100755
 --- a/ops/restore.sh
