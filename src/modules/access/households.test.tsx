@@ -61,7 +61,7 @@ const taxpayers = () =>
 const events = () => db.selectFrom('access_events').select(['kind', 'actor_user_id', 'detail']).orderBy('id').execute()
 const denied = { ok: false, error: 'denied' }
 
-test('shows the household, its users and only the taxpayers the user keeps', async () => {
+test('without a grant, shows the household, its users and only the taxpayers the user keeps', async () => {
   await addTaxpayerOf(budi, household, 'Toko Contoh')
   await addTaxpayerOf(siti, household, 'Rahasia Contoh')
   await addUser(household, { display_name: 'Tidak Aktif', switched_off_at: new Date() })
@@ -191,7 +191,7 @@ test('a second record of oneself and an unknown kind are denied, and nothing is 
   expect(await events()).toHaveLength(1)
 })
 
-test('renames a taxpayer the user keeps and no other', async () => {
+test('without a grant, renames a taxpayer the user keeps and no other', async () => {
   const own = await addTaxpayerOf(budi, household, 'Lama')
   const other = await addTaxpayerOf(siti, household, 'Rahasia Contoh')
   // The event holds the id as it is stored, also when the form spells it in capital letters.

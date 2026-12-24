@@ -4,6 +4,7 @@ import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { can, requireUser } from './check'
+import { writeEvent } from './events'
 import {
   giveAccess,
   grantsOf,
@@ -18,6 +19,7 @@ import { addGrant, addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } 
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
+vi.mock('./events', { spy: true })
 
 const VIEW = 'access.taxpayer.view'
 const EDIT = 'access.taxpayer.edit'
@@ -219,6 +221,20 @@ test('two that take a grant back at once write one event', async () => {
   await as('keeper')
   expect(await Promise.all([takeBack(id), takeBack(id), takeBack(id)])).toEqual([done, done, done])
   expect(await events()).toHaveLength(1)
+})
+
+test('giving and taking back are undone when their event cannot be written', async () => {
+  const id = await addGrant({ to_user_id: users.member, given_by: users.keeper, taxpayer_id: taxpayer }, [VIEW])
+  await as('keeper')
+  const before = await stored()
+  for (const change of [() => giveAccess({ toUsername: 'joko', taxpayer, actions: [VIEW] }), () => takeBack(id)]) {
+    vi.mocked(writeEvent).mockImplementationOnce(async (on) => {
+      expect(on.isTransaction).toBe(true)
+      throw new Error('no event')
+    })
+    await expect(change()).rejects.toThrow('no event')
+    expect(await stored()).toEqual(before)
+  }
 })
 
 test('the owner takes back a grant on a private record, and the keeper does not', async () => {

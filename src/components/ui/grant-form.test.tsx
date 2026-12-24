@@ -8,7 +8,7 @@ import { TakeBackButton } from './take-back-button'
 
 const render = async (node: ReactNode) =>
   renderToStaticMarkup(
-    <NextIntlClientProvider locale="en" messages={await loadMessages('en')}>
+    <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
       {node}
     </NextIntlClientProvider>
   )
@@ -42,7 +42,13 @@ test('the grant form suggests the users, names every box and ticks none', async 
 
 test('the button to take a grant back sends its id and the fields of the page', async () => {
   const html = await render(<TakeBackButton grantId="the-grant" action={action} hidden={{ account: 'the-account' }} />)
+  expect(html).not.toContain('aria-label')
   expect(html).toContain('<input type="hidden" name="grantId" value="the-grant"/>')
   expect(html).toContain('<input type="hidden" name="account" value="the-account"/>')
   expect(html).toContain('Take back')
+})
+
+test('the button to take a grant back can be told from the others by its name', async () => {
+  const html = await render(<TakeBackButton grantId="the-grant" action={action} hidden={{}} label="Take back: Siti" />)
+  expect(html).toMatch(/<button[^>]* aria-label="Take back: Siti"/)
 })

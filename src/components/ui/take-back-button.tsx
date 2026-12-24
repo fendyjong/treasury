@@ -11,10 +11,12 @@ type Props = {
   action: (previous: Result | null, form: FormData) => Promise<Result>
   /** Fields the page adds, such as the record's id. */
   hidden: Record<string, string>
+  /** The button's accessible name, which says whose access it ends. */
+  label?: string
 }
 
 /** Takes one grant back. */
-export function TakeBackButton({ grantId, action, hidden }: Props) {
+export function TakeBackButton({ grantId, action, hidden, label }: Props) {
   const t = useTranslations('access')
   const [answer, submit, pending] = useActionState(action, null)
 
@@ -23,7 +25,7 @@ export function TakeBackButton({ grantId, action, hidden }: Props) {
       {Object.entries({ ...hidden, grantId }).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
-      <Button type="submit" outline disabled={pending}>
+      <Button type="submit" outline disabled={pending} aria-label={label}>
         {t('grants.takeBack')}
       </Button>
       <FormError text={answer && !answer.ok ? t(answer.error) : undefined} />

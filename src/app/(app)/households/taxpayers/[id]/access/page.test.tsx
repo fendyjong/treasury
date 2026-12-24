@@ -42,7 +42,7 @@ beforeEach(async () => {
 async function page(id = taxpayer) {
   const content = await TaxpayerAccessPage({ params: Promise.resolve({ id }) })
   return renderToStaticMarkup(
-    <NextIntlClientProvider locale="en" messages={await loadMessages('en')}>
+    <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
       {content}
     </NextIntlClientProvider>
   )
@@ -73,6 +73,7 @@ test('shows the keeper who has access to everything under the taxpayer, and the 
   for (const text of ['Joko Contoh', '(joko)', 'Everything under this taxpayer', 'until 2999-12-31'])
     expect(html).toContain(text)
   expect(html).toContain('Rename the taxpayer, View the taxpayer')
+  expect(html).toMatch(/<button[^>]* aria-label="Take back: Joko Contoh"/)
   expect(html.match(/name="grantId" value="[^"]*"/g)).toEqual([`name="grantId" value="${id}"`])
   expect(html).not.toContain('Kas Contoh')
 })

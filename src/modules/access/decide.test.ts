@@ -56,6 +56,8 @@ test.each(['member', 'stranger'] as const)(
     expect(await asks(who, VIEW, open())).toBe(true)
     expect(await asks(who, VIEW, ownerless())).toBe(true)
     expect(await asks(who, VIEW, secret())).toBe(false)
+    // Not even when the record's owner is the keeper, who gave the grant.
+    expect(await asks(who, VIEW, { ...secret(), owner: users.keeper })).toBe(false)
     expect(await asks(who, EDIT, { taxpayer })).toBe(false)
 
     const other = await addTaxpayerOf(users.keeper, household)

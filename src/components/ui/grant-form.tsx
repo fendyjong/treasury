@@ -15,7 +15,7 @@ type Props = {
   users: { username: string; displayName: string }[]
   groups: { heading: string; boxes: { name: string; label: string }[] }[]
   action: (previous: Result | null, form: FormData) => Promise<Result>
-  /** Fields the page adds, such as the taxpayer's id. */
+  /** The id of what the grant is for. For a record that is the record's own id alone: the page's action loads the rest. */
   hidden: Record<string, string>
 }
 
@@ -77,7 +77,7 @@ export function GrantForm({ users, groups, action, hidden }: Props) {
       </div>
 
       {groups.map(({ heading, boxes }) => (
-        <Fieldset key={heading}>
+        <Fieldset key={boxes[0].name}>
           <Legend>{heading}</Legend>
           <CheckboxGroup className="mt-4">
             {boxes.map(({ name, label }) => (

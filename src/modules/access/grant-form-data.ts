@@ -1,5 +1,6 @@
 import { getTranslations } from 'next-intl/server'
 import 'server-only'
+import { actionTextKey } from './action-text'
 import { requireUser } from './check'
 import { offeredActions, type RecordRef } from './grants'
 import { ownHouseholdUsers } from './households'
@@ -15,8 +16,8 @@ export async function grantFormData(record?: RecordRef) {
   const t = await getTranslations()
   const kinds = Map.groupBy(await offeredActions(record), (name) => name.slice(0, name.lastIndexOf('.')))
   const groups = [...kinds].map(([kind, names]) => ({
-    heading: t(`${kind.replace('.', '.actions.')}.title`),
-    boxes: names.map((name) => ({ name, label: t(name.replace('.', '.actions.')) })),
+    heading: t(actionTextKey(`${kind}.title`)),
+    boxes: names.map((name) => ({ name, label: t(actionTextKey(name)) })),
   }))
   return { users, groups }
 }

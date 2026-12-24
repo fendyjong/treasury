@@ -34,7 +34,12 @@ export default async function TaxpayerAccessPage({ params }: { params: Promise<{
                   <Strong>{grant.holder.displayName}</Strong> ({grant.holder.username})
                 </Text>
                 <GrantLines grant={grant} />
-                <TakeBackButton grantId={grant.id} action={takeBackTaxpayerGrant} hidden={{}} />
+                <TakeBackButton
+                  grantId={grant.id}
+                  action={takeBackTaxpayerGrant}
+                  hidden={{}}
+                  label={`${t('grants.takeBack')}: ${grant.holder.displayName}`}
+                />
               </li>
             ))}
           </ul>

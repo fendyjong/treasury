@@ -11,6 +11,9 @@ import { cleanUsername } from './username'
 /**
  * One record that access is given to. The part that owns the record builds it from its own table; nothing in it comes
  * from a browser. `kind` is the first two words of the record's actions, for example `books.account`.
+ *
+ * It has no taxpayer, so nothing here can check that the two belong together: whoever calls `mayGive`, `giveAccess` or
+ * `grantsOf` with a record passes the taxpayer stored on that record's row, never one from a form or an address.
  */
 export type RecordRef = { kind: string; id: string; label: string; owner?: string; private?: boolean }
 
