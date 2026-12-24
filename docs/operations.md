@@ -210,8 +210,8 @@ but the next fault of the server could lose what is new since the date in the te
    - **Google refuses:** see "The permission has ended" [above](#google-drive).
    - **The place is full:** make room there.
    - **The disk of the server is full:** `df -h` shows it. `docker image prune` helps, and `docker builder prune` helps more,
-     because every update leaves something there. The second empties the build cache of everything on that server, not of
-     treasury only. Neither removes anything that runs.
+     because every update leaves something in Docker's build cache. Both clean up after everything on that server, not after
+     treasury only, and neither removes anything that runs.
    - **`backup` does not run at all:** `ops/install.sh` starts what stands still.
 3. Make a backup by hand, as above. When it works, the text is gone at the next page that is loaded in full. When a trial was
    the reason, make a trial by hand too.
@@ -222,7 +222,7 @@ A restore puts the whole of treasury back to the time of the backup: **whatever 
 page.** The present database is kept under the name `treasury_before` until the next update or restore.
 
 **What was taken away since then counts again too:** a user who was switched off, access that was taken back, a sign-in that
-was reset, a device that was signed out. Do each of these again right after the restore.
+was reset. Do each of these again right after the restore.
 
 **On the same server:**
 
