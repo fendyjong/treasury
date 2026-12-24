@@ -78,6 +78,25 @@ now_doing 'when a backup is due'
   echo 'no time' >"$tmp/time"
   backup_due "$tmp/time" "$(date +%s)" || fail 'a file that holds no time does not count as missing'
   backup_due "$tmp/missing" "$(date +%s)" || fail 'a missing file does not count as missing'
+
+  echo 2026-03-10T02:05:00Z >"$tmp/time"
+  ! trial_due "$tmp/time" "$(date --date=2026-04-09T02:05:00Z +%s)" || fail 'a trial is due after 30 days, not on the last of them'
+  trial_due "$tmp/time" "$(date --date=2026-04-09T02:05:01Z +%s)" || fail 'no trial is due after 30 days'
+  trial_due "$tmp/missing" "$(date +%s)" || fail 'no trial is due when there was none'
+)
+
+now_doing 'what is said when Docker cannot start something'
+(
+  compose() { return 1; }
+  expect 1 'Docker could not start everything' '' start_treasury
+)
+
+now_doing 'an app that never works, with a Compose that says it does'
+(
+  compose() { :; }
+  docker() { :; }
+  sleep() { SECONDS=$((SECONDS + 60)); }
+  expect 1 'the app does not answer' '' start_treasury
 )
 
 now_doing 'what Tailscale says about itself'
@@ -206,6 +225,7 @@ same "$(find "$tmp/home" "$tmp/cloud" -type f)" '' 'what was made at the places'
 
 now_doing 'installing'
 expect 0 'copy the folder' 'new\nnew\n' ops/install.sh
+! grep /places/ "$tmp/output" || fail 'the address of a place was printed'
 installed=$(checkout_commit)
 app_runs "$installed"
 same "$(the_mark)" "installed $installed" 'the mark'
@@ -221,12 +241,23 @@ all_of_it() {
   snapshots cloud
 }
 before=$(all_of_it)
+# As after a copy from a USB stick, which keeps no permissions.
+chmod 644 "$settings_dir/backup/id_ed25519"
 expect 0 'copy the folder' '' ops/install.sh
+same "$(all_of_it)" "$before" 'what is installed'
+same "$(stat --format %a "$settings_dir/backup/id_ed25519")" 600 'who may read the key of the second machine'
+
+now_doing 'installing with a password that is not that of the backups'
+cp "$settings" "$tmp/right.env"
+sed --in-place 's/^RESTIC_PASSWORD=.*/RESTIC_PASSWORD=wrong/' "$settings"
+expect 1 'is not the password of the backups at the second machine' 'new\nnew\n' ops/install.sh
+cp "$tmp/right.env" "$settings"
 same "$(all_of_it)" "$before" 'what is installed'
 
 now_doing 'a backup to each place and a trial of it'
 sql treasury "create table invented (what text); insert into invented values ('first')"
-compose exec -T app sh -c 'echo invented >/data/files/invented'
+# The second is what a restore leaves that was killed while it copied.
+compose exec -T app sh -c 'echo invented >/data/files/invented; echo inv >/data/files/.restoring'
 compose exec -T backup bash -c 'rm /data/backup-state/*.ok /data/backup-state/*.verified'
 for place in home cloud; do
   compose exec -T backup bash run.sh "$place"
@@ -235,6 +266,14 @@ done
 same "$(compose exec -T backup bash -c 'cd /data/backup-state && echo *')" \
   'cloud.ok cloud.verified home.ok home.verified installed' 'the state files'
 same "$(compose exec -T backup ls /work)" lock 'what backups leave behind'
+
+now_doing 'a backup of a database that was emptied'
+last_good() { compose exec -T backup cat /data/backup-state/home.ok && snapshots home; }
+before=$(last_good)
+sql treasury 'alter table schema_migrations rename to invented_away'
+expect 1 'the database does not answer, or holds no treasury' '' bash ops/compose.sh exec -T backup bash run.sh home
+sql treasury 'alter table invented_away rename to schema_migrations'
+same "$(last_good)" "$before" 'the last good backup'
 
 now_doing 'a backup to a machine that never says a word'
 compose --progress quiet up --detach silent
@@ -262,16 +301,19 @@ for place in home cloud; do
   app_runs "$installed"
 done
 [ "$(compose exec -T app stat --format %i /data/files/invented)" != "$cut_short" ] || fail 'a file in use was written to'
-same "$(compose exec -T app ls /data/files)" invented 'the files'
+same "$(compose exec -T app ls -A /data/files)" invented 'the files'
 
 now_doing 'a restore whose last step before the start fails'
 sql treasury "update invented set what = 'changed'"
 # The command of the guide.
 compose exec -T app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts init \
   --household 'Rumah Contoh' --country ID --username budi --display-name 'Budi Contoh' >/dev/null
+# Or the answer of the step before would be read.
+rm --force "$tmp/output"
 code=0
 {
-  until grep --quiet 'Type replace' "$tmp/output" 2>/dev/null; do sleep 0.2; done
+  end=$((SECONDS + 600))
+  until grep --quiet 'Type replace' "$tmp/output" 2>/dev/null || [ "$SECONDS" -ge "$end" ]; do sleep 0.2; done
   # swap writes it after the database has changed the names.
   chmod a-w "$state_dir"
   echo replace
@@ -407,6 +449,13 @@ new_version
 expect 1 'the old version runs as before' '' ops/update.sh
 the_old_version_runs
 
+now_doing 'updating to a version that does not work on the database'
+# What the sign-in reads.
+echo 'alter table sessions rename column user_id to invented;' >"$migration"
+new_version
+expect 1 'the version that was tried does not work' '' ops/update.sh
+the_old_version_runs
+
 now_doing 'updating to a version whose database server does not start'
 sed --in-place "s/^    image: postgres:.*/&\n    command: ['false']/" "$tmp/newest/ops/compose.yaml"
 new_version
@@ -456,9 +505,24 @@ sql treasury 'select count(*) from invented_too' >/dev/null
 same "$(docker image ls --quiet --filter "reference=$COMPOSE_PROJECT_NAME-app" --format '{{.Tag}}' | sort)" \
   "$(printf '%s\n' "$installed" "$new" | sort)" 'the images that are kept'
 
+now_doing 'an update that fails right after the swap'
+echo 'create table invented_three (what text);' >"${migration/29990101/29990102}"
+new_version
+start_update "$tmp/output"
+# swap writes it after the database has changed the names.
+chmod a-w "$state_dir"
+wait "$update" && fail 'an update without an end ended with 0'
+chmod u+w "$state_dir"
+grep --quiet 'run ops/update.sh again' "$tmp/output" || {
+  cat "$tmp/output" >&2
+  fail 'the update did not say what comes next'
+}
+new=$(git -C "$tmp/newest" rev-parse HEAD)
+same "$(checkout_commit)" "$new" 'the checkout'
+
 now_doing 'updating when there is nothing to update'
-compose --progress quiet stop app
 expect 0 'nothing to update' '' ops/update.sh
 app_runs "$new"
+same "$(the_row)" first 'the row'
 
 echo 'test: everything works'

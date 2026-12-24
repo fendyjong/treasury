@@ -24,8 +24,9 @@ make_settings() {
   mkdir -p "$settings_dir/backup"
   chmod 700 "$settings_dir"
   [ -f "$settings" ] || cp "$ops/settings.example" "$settings"
-  chmod 600 "$settings"
   [ -f "$key" ] || ssh-keygen -q -t ed25519 -N '' -C treasury-backup -f "$key"
+  # A copy that was put back may have lost this, and ssh takes no key that others can read.
+  chmod 600 "$settings" "$key"
   fill POSTGRES_PASSWORD
 
   [ -n "$(setting SECRET_KEY)" ] || lost+=(SECRET_KEY)
@@ -79,9 +80,10 @@ main() {
     die "treasury is installed at $mark and the checkout is at $head: that is an update, run ops/update.sh"
   say 'building the images'
   compose build app backup
-  # No password is asked inside the container, so this also works when the one in the settings was made anew.
-  compose exec -T db sh -c \
-    'echo "alter user postgres password :'"'new'"'" | psql --username=postgres --quiet --set=ON_ERROR_STOP=1 --set=new="$POSTGRES_PASSWORD"'
+  # No password is asked inside the container, so this also works when the one in the settings was made anew. psql reads the
+  # new one from the environment: every user of the server could read an argument.
+  compose exec -T db bash -c "printf '%s\n' '\getenv new POSTGRES_PASSWORD' \"alter user postgres password :'new'\" |
+    psql --username=postgres --quiet --set=ON_ERROR_STOP=1"
 
   for place in home cloud; do
     # Nothing of treasury runs here yet, so a lock can only be that of a server that is gone.
@@ -109,7 +111,8 @@ main() {
     local typed=
     read -r typed || true
     [ "$typed" = new ] || die 'stopped; nothing was made there'
-    in_backup bash lib.sh "$place" init || die "$(place_name "$place") could not be prepared"
+    # restic would print the address of the place.
+    in_backup bash lib.sh "$place" init >/dev/null || die "$(place_name "$place") could not be prepared"
     answers[$place]=none
   done
 

@@ -62,23 +62,26 @@ users_in() {
 }
 
 # Files of the present treasury are in use, so none is written to: each that is missing or differs is made beside its
-# place, and takes it when it is whole and on the disk.
+# place, and takes it when it is whole and on the disk. A copy that was cut off is removed by the next restore, and is never
+# taken from a backup.
 copy_files() {
   in_restore bash -euo pipefail -c '
+    new=/data/files/.restoring
+    rm --force "$new"
     cd /work/restore/data/files
     find . -type d -print0 | while IFS= read -r -d "" folder; do
       mkdir -p "/data/files/$folder"
       chown --reference="$folder" "/data/files/$folder"
       chmod --reference="$folder" "/data/files/$folder"
     done
-    find . -type f -print0 | while IFS= read -r -d "" file; do
+    find . -type f ! -path ./.restoring -print0 | while IFS= read -r -d "" file; do
       ! cmp --silent "$file" "/data/files/$file" || continue
-      cp --archive "$file" "/data/files/$file.new" || {
-        rm --force "/data/files/$file.new"
+      cp --archive "$file" "$new" || {
+        rm --force "$new"
         exit 1
       }
-      sync "/data/files/$file.new"
-      mv "/data/files/$file.new" "/data/files/$file"
+      sync "$new"
+      mv "$new" "/data/files/$file"
     done
     sync --file-system /data/files'
 }

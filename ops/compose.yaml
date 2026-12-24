@@ -3,7 +3,8 @@ name: treasury-prod
 
 x-app: &app
   image: ${COMPOSE_PROJECT_NAME}-app:${TREASURY_COMMIT}
-  # Only the scripts build. A start never does: it would give the checkout's code the name of another version.
+  # The scripts build a version before they start it. Compose would still build an image that is missing, from the code the
+  # checkout is at.
   pull_policy: never
   build:
     context: ..
@@ -13,7 +14,8 @@ x-app: &app
       - CMD
       - node
       - -e
-      - "fetch('http://127.0.0.1:3000/', { redirect: 'manual' }).then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"
+      # With an invented session the page has to look into the database; without one it does not.
+      - "fetch('http://127.0.0.1:3000/', { redirect: 'manual', headers: { cookie: 'session=health-check' } }).then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"
     interval: 10s
     timeout: 10s
     retries: 6

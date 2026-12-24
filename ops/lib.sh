@@ -98,6 +98,17 @@ drop_new() {
   sql postgres 'drop database if exists treasury_new with (force)'
 }
 
+# wait_until_healthy <service>: gives it two minutes. Compose can wait too, but some versions report success when the time runs
+# out, and others give up at once on a service that was unhealthy a moment ago.
+wait_until_healthy() {
+  local end=$((SECONDS + 120))
+  until [ -n "$("${apart[@]}" docker ps --quiet --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=$1" --filter health=healthy)" ]; do
+    [ "$SECONDS" -lt "$end" ] || return 1
+    sleep 2
+  done
+}
+
 # prepare_new <commit> <command...>: makes treasury_new, fills it with the command, brings it to the version of the commit
 # and tries that version on it. The running database is not touched.
 prepare_new() {
@@ -107,7 +118,7 @@ prepare_new() {
   "$@"
   compose --progress quiet run --rm --no-deps -T app-check node scripts/migrate.mjs
   write_mark treasury_new "$TREASURY_COMMIT"
-  if ! compose --progress quiet up --detach --wait --wait-timeout 120 app-check; then
+  if ! { compose --progress quiet up --detach app-check && wait_until_healthy app-check; }; then
     compose logs --no-log-prefix --tail 50 app-check >&2
     say 'the version that was tried does not work; its last messages are above' >&2
     return 1
@@ -133,8 +144,11 @@ end_connections() {
 start_treasury() {
   local services=() failed=
   [ -z "${OPS_NO_TAILSCALE:-}" ] || services=(db app backup)
-  compose --progress quiet up --detach "${services[@]}" || failed=1
-  if ! compose --progress quiet up --detach --no-recreate --wait --wait-timeout 120 app; then
+  compose --progress quiet up --detach "${services[@]}" || {
+    say 'Docker could not start everything; its message is above. Look at: ops/compose.sh ps --all' >&2
+    failed=1
+  }
+  if ! { compose --progress quiet up --detach --no-recreate app && wait_until_healthy app; }; then
     say 'the app does not answer. Look at: ops/compose.sh logs app' >&2
     failed=1
   fi
