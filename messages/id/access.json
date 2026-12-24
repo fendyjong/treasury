@@ -44,5 +44,34 @@
     "isSelf": "Ini saya sendiri",
     "save": "Simpan",
     "nameLength": "Nama harus 1 sampai 100 karakter."
+  },
+  "grants": {
+    "title": "Akses",
+    "give": "Beri akses",
+    "to": "Kepada",
+    "username": "Nama pengguna",
+    "scopeAll": "Semua catatan wajib pajak ini",
+    "preset": {
+      "view": "Hanya lihat",
+      "bookkeeping": "Pembukuan",
+      "everything": "Semua"
+    },
+    "endsOn": "Berakhir pada (opsional)",
+    "until": "sampai {date}",
+    "save": "Simpan",
+    "takeBack": "Cabut",
+    "none": "Belum ada akses yang diberikan.",
+    "givenToYou": "Diberikan kepada Anda",
+    "userNotFound": "Pengguna tidak ditemukan.",
+    "self": "Anda tidak dapat memberi akses kepada diri sendiri.",
+    "noActions": "Pilih setidaknya satu tindakan.",
+    "endInPast": "Tanggal berakhir tidak sah atau sudah lewat."
+  },
+  "actions": {
+    "taxpayer": {
+      "title": "Wajib pajak",
+      "view": "Lihat wajib pajak",
+      "edit": "Ubah nama wajib pajak"
+    }
   }
 }

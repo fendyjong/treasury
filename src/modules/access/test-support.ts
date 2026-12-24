@@ -3,7 +3,7 @@
 //   vi.mock('next/navigation', () => import('@/modules/access/test-support'))
 // and empties the browser with `newBrowser()` before each test. It must import nothing that imports next/headers.
 import { db } from '@/db/client'
-import type { Users } from '@/db/types'
+import type { AccessGrants, Users } from '@/db/types'
 import type { Insertable } from 'kysely'
 import { createHash, randomBytes } from 'node:crypto'
 
@@ -48,6 +48,23 @@ export async function addUser(household_id: string, more: Partial<Insertable<Use
 export async function addTaxpayerOf(keeper_user_id: string, household_id: string, name = 'Contoh') {
   const taxpayer = { keeper_user_id, household_id, name, kind: 'person' }
   return (await db.insertInto('taxpayers').values(taxpayer).returning('id').executeTakeFirstOrThrow()).id
+}
+
+type NewGrant = Omit<Insertable<AccessGrants>, 'record_label'>
+
+/** Stores a grant as it is, without asking who may give it. */
+export async function addGrant(grant: NewGrant, actions: string[]) {
+  const record_label = grant.record_id && 'Kas Contoh'
+  const { id: grant_id } = await db
+    .insertInto('access_grants')
+    .values({ ...grant, record_label })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  await db
+    .insertInto('access_grant_actions')
+    .values(actions.map((action) => ({ grant_id, action })))
+    .execute()
+  return grant_id
 }
 
 /** Puts a session of the user into the browser. */

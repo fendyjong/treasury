@@ -1,4 +1,4 @@
-import type { DB } from '@/db/types'
+import type { DB, JsonObject } from '@/db/types'
 import type { Kysely } from 'kysely'
 import 'server-only'
 
@@ -11,9 +11,12 @@ type Event = {
     | 'sign_out'
     | 'taxpayer_created'
     | 'taxpayer_renamed'
+    | 'grant_given'
+    | 'grant_taken_back'
+    | 'grants_removed'
   actor?: string
   subject?: string
-  detail?: Record<string, string>
+  detail?: JsonObject
 }
 
 /** Writes the audit log. `detail` never holds a password, a code, a key, a token or anything typed to sign in. */
