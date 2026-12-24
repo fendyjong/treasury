@@ -273,10 +273,10 @@ code=0
 {
   until grep --quiet 'Type replace' "$tmp/output" 2>/dev/null; do sleep 0.2; done
   # swap writes it after the database has changed the names.
-  chmod a-w "$state_dir/running.env"
+  chmod a-w "$state_dir"
   echo replace
 } | ops/restore.sh home >"$tmp/output" 2>&1 || code=$?
-chmod u+w "$state_dir/running.env"
+chmod u+w "$state_dir"
 grep --quiet 'treasury is as it was' "$tmp/output" && [ "$code" -eq 0 ] || {
   cat "$tmp/output" >&2
   fail "the restore ended with $code and did not say that the backup is in place"
@@ -300,6 +300,9 @@ until [ -n "$(containers restore)" ]; do
   sleep 0.2
 done
 kill -INT -- "-$restore"
+# Once more, while it cleans up.
+sleep 1
+kill -INT -- "-$restore" 2>/dev/null || true
 wait "$restore" && fail 'an interrupted restore ended with 0'
 grep --quiet 'the present treasury was not changed' "$tmp/output" || fail 'the interrupted restore did not say what it left'
 same "$(containers restore)" '' 'what goes on after the interruption'
@@ -410,19 +413,34 @@ new_version
 expect 1 'the old version runs as before' '' ops/update.sh
 the_old_version_runs
 
-now_doing 'an update that is killed'
+# start_update <file>: starts one in the background, with its output there, and waits until it works on the new database
+start_update() {
+  setsid bash ops/update.sh >"$1" 2>&1 </dev/null &
+  update=$!
+  until [ "$(sql postgres "select count(*) from pg_database where datname = 'treasury_new'" 2>/dev/null)" = 1 ]; do
+    kill -0 "$update" 2>/dev/null || {
+      cat "$tmp/output" >&2
+      fail 'the update ended before it could be interrupted'
+    }
+    sleep 0.5
+  done
+}
+
+now_doing 'an update whose connection is lost'
 echo 'create table invented_too (what text);' >"$migration"
 git -C "$tmp/newest" checkout --quiet "$installed" -- ops/compose.yaml
 new_version
-setsid bash ops/update.sh >"$tmp/output" 2>&1 </dev/null &
-update=$!
-until [ "$(sql postgres "select count(*) from pg_database where datname = 'treasury_new'" 2>/dev/null)" = 1 ]; do
-  kill -0 "$update" 2>/dev/null || {
-    cat "$tmp/output" >&2
-    fail 'the update ended before it could be killed'
-  }
-  sleep 0.5
-done
+mkfifo "$tmp/connection"
+cat "$tmp/connection" >"$tmp/output" &
+reader=$!
+start_update "$tmp/connection"
+kill "$reader"
+kill -HUP -- "-$update"
+wait "$update" && fail 'an interrupted update ended with 0'
+the_old_version_runs
+
+now_doing 'an update that is killed'
+start_update "$tmp/output"
 kill -KILL -- "-$update"
 wait "$update" 2>/dev/null || true
 same "$(the_row)" first 'the row'
