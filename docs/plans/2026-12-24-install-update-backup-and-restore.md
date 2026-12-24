@@ -709,7 +709,8 @@ settings=$settings_dir/settings.env
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/treasury
 project=${COMPOSE_PROJECT_NAME:-treasury-prod}
 
-say() { echo "$(basename "$0" .sh): $*"; }
+# Nobody may be there to read it any more, and that must not end the script.
+say() { echo "$(basename "$0" .sh): $*" || true; }
 die() {
   say "$@" >&2
   exit 1
@@ -732,8 +733,16 @@ take_lock() {
   exit "$code"
 }
 
+# From here on the script goes on to its end, also after Ctrl-C or when the connection is lost: stopping halfway would leave
+# treasury stopped. Docker listens to Ctrl-C even when it is told not to, so it also runs apart from the terminal.
+apart=()
+go_on_to_the_end() {
+  trap '' INT TERM HUP PIPE
+  apart=(setsid --wait)
+}
+
 # Never reads the script's own input: that holds the answers the owner types.
-compose() { bash "$ops/compose.sh" "$@" </dev/null; }
+compose() { "${apart[@]}" bash "$ops/compose.sh" "$@" </dev/null; }
 
 # sql <database> <statement>
 sql() {
@@ -759,7 +768,9 @@ checkout_commit() { git -C "$checkout" rev-parse HEAD; }
 
 write_running() {
   mkdir -p "$state_dir"
-  echo "TREASURY_COMMIT=$1" >"$state_dir/running.env"
+  # Beside it first: on a full disk the old one has to stay whole, or no container can be started.
+  echo "TREASURY_COMMIT=$1" >"$state_dir/running.env.new"
+  mv --force "$state_dir/running.env.new" "$state_dir/running.env"
 }
 
 # The mark: the comment on the database `treasury` names the commit it was installed or updated to. It moves with the
@@ -778,8 +789,8 @@ write_mark() { sql postgres "comment on database $1 is 'installed $2'"; }
 
 # remove_containers <service>: those that `run` made and that are still there, because a script was killed
 remove_containers() {
-  docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
-    --filter "label=com.docker.compose.service=$1" | xargs --no-run-if-empty docker rm --force >/dev/null
+  "${apart[@]}" docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=$1" | xargs --no-run-if-empty "${apart[@]}" docker rm --force >/dev/null
 }
 
 # Removes what a preparation left behind: the containers that work on treasury_new, then treasury_new.
@@ -805,10 +816,9 @@ prepare_new() {
   compose --progress quiet rm --stop --force app-check
 }
 
-# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step. From here on the script
-# cannot be interrupted: that would leave treasury stopped, with nothing said about it.
+# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step.
 swap() {
-  trap '' INT TERM HUP
+  go_on_to_the_end
   end_connections treasury
   end_connections treasury_new
   sql postgres 'drop database if exists treasury_before with (force)'
@@ -1508,10 +1518,10 @@ code=0
 {
   until grep --quiet 'Type replace' "$tmp/output" 2>/dev/null; do sleep 0.2; done
   # swap writes it after the database has changed the names.
-  chmod a-w "$state_dir/running.env"
+  chmod a-w "$state_dir"
   echo replace
 } | ops/restore.sh home >"$tmp/output" 2>&1 || code=$?
-chmod u+w "$state_dir/running.env"
+chmod u+w "$state_dir"
 grep --quiet 'treasury is as it was' "$tmp/output" && [ "$code" -eq 0 ] || {
   cat "$tmp/output" >&2
   fail "the restore ended with $code and did not say that the backup is in place"
@@ -1535,6 +1545,9 @@ until [ -n "$(containers restore)" ]; do
   sleep 0.2
 done
 kill -INT -- "-$restore"
+# Once more, while it cleans up.
+sleep 1
+kill -INT -- "-$restore" 2>/dev/null || true
 wait "$restore" && fail 'an interrupted restore ended with 0'
 grep --quiet 'the present treasury was not changed' "$tmp/output" || fail 'the interrupted restore did not say what it left'
 same "$(containers restore)" '' 'what goes on after the interruption'
@@ -1636,6 +1649,7 @@ set -euo pipefail
 
 # Runs when a step up to the swap fails: what was there goes on.
 give_up() {
+  go_on_to_the_end
   trap - EXIT
   set +e
   # After Ctrl-C the container of the step goes on by itself.
@@ -1782,7 +1796,7 @@ take_lock "$@"
 main
 ````
 
-In `ops/lib.sh`, when `swap` and `drop_new` are not like this yet:
+In `ops/lib.sh`, when `swap` and `drop_new` are not like this yet (`go_on_to_the_end` is in Task 2's text):
 
 ```bash
 # Removes what a preparation left behind: the containers that work on treasury_new, then treasury_new.
@@ -1793,10 +1807,9 @@ drop_new() {
 ```
 
 ```bash
-# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step. From here on the script
-# cannot be interrupted: that would leave treasury stopped, with nothing said about it.
+# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step.
 swap() {
-  trap '' INT TERM HUP
+  go_on_to_the_end
   end_connections treasury
   end_connections treasury_new
   sql postgres 'drop database if exists treasury_before with (force)'
@@ -1830,6 +1843,8 @@ git commit -m "feat: restore a backup beside the running treasury, then swap (#1
 
 **Files:**
 - Create: `ops/update.sh`
+- Modify: `ops/lib.sh`
+- Modify: `ops/restore.sh`
 - Test: `ops/test.sh`
 
 **Interfaces:**
@@ -1870,19 +1885,34 @@ new_version
 expect 1 'the old version runs as before' '' ops/update.sh
 the_old_version_runs
 
-now_doing 'an update that is killed'
+# start_update <file>: starts one in the background, with its output there, and waits until it works on the new database
+start_update() {
+  setsid bash ops/update.sh >"$1" 2>&1 </dev/null &
+  update=$!
+  until [ "$(sql postgres "select count(*) from pg_database where datname = 'treasury_new'" 2>/dev/null)" = 1 ]; do
+    kill -0 "$update" 2>/dev/null || {
+      cat "$tmp/output" >&2
+      fail 'the update ended before it could be interrupted'
+    }
+    sleep 0.5
+  done
+}
+
+now_doing 'an update whose connection is lost'
 echo 'create table invented_too (what text);' >"$migration"
 git -C "$tmp/newest" checkout --quiet "$installed" -- ops/compose.yaml
 new_version
-setsid bash ops/update.sh >"$tmp/output" 2>&1 </dev/null &
-update=$!
-until [ "$(sql postgres "select count(*) from pg_database where datname = 'treasury_new'" 2>/dev/null)" = 1 ]; do
-  kill -0 "$update" 2>/dev/null || {
-    cat "$tmp/output" >&2
-    fail 'the update ended before it could be killed'
-  }
-  sleep 0.5
-done
+mkfifo "$tmp/connection"
+cat "$tmp/connection" >"$tmp/output" &
+reader=$!
+start_update "$tmp/connection"
+kill "$reader"
+kill -HUP -- "-$update"
+wait "$update" && fail 'an interrupted update ended with 0'
+the_old_version_runs
+
+now_doing 'an update that is killed'
+start_update "$tmp/output"
 kill -KILL -- "-$update"
 wait "$update" 2>/dev/null || true
 same "$(the_row)" first 'the row'
@@ -1927,10 +1957,11 @@ copy_running() {
 # Runs when a step before the swap fails: the old version goes on. The checkout goes back first, because the new version may
 # have a database server that does not start.
 give_up() {
+  go_on_to_the_end
   trap - EXIT
-  # A second Ctrl-C would leave treasury stopped.
-  trap '' INT TERM HUP
   set +e
+  # A signal may have ended a function that had set it to the new version, which must not run on the old database.
+  export TREASURY_COMMIT=$old
   say "failed while $doing" >&2
   git -C "$checkout" reset --quiet --keep "$old" || say "the checkout could not be set back to $old" >&2
   read_mark
@@ -1956,7 +1987,9 @@ remove_old_images() {
 main() {
   on_main || die 'the checkout is not on the branch main'
   [ -z "$(git -C "$checkout" status --porcelain)" ] || die 'the checkout has changes of its own'
+  trap 'say "the database cannot be read. If an update was cut off: git pull --ff-only, then ops/update.sh again" >&2' EXIT
   read_mark
+  trap - EXIT
   [ -n "$mark" ] || die 'treasury is not installed here: run ops/install.sh, or ops/restore.sh when there are backups'
   old=$mark
 
@@ -1989,6 +2022,830 @@ main() {
 take_lock "$@"
 # On one line: the pull may change this file, and bash reads no further than here before it runs.
 main "$@"; exit
+````
+
+When `ops/lib.sh` and `ops/restore.sh` are not like this yet, bring them to it. An interrupted script has to clean up to its end, with the version that was running:
+
+`ops/lib.sh`:
+
+````bash
+# What the scripts in this folder share. It is sourced, not run.
+shopt -s inherit_errexit
+
+ops=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+checkout=$(dirname "$ops")
+settings_dir=${XDG_CONFIG_HOME:-$HOME/.config}/treasury/prod
+settings=$settings_dir/settings.env
+state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/treasury
+project=${COMPOSE_PROJECT_NAME:-treasury-prod}
+
+# Nobody may be there to read it any more, and that must not end the script.
+say() { echo "$(basename "$0" .sh): $*" || true; }
+die() {
+  say "$@" >&2
+  exit 1
+}
+
+# take_lock "$@": starts the script again under a lock, so only one of them runs at a time. `flock` holds the lock until
+# the script has ended, in whatever way; with --close nothing that the script started keeps holding it. Ctrl-C and a closed
+# connection reach flock as well, so it ignores them: the script then cleans up, and the lock has to last until that is done.
+take_lock() {
+  if [ -n "${OPS_LOCKED:-}" ]; then
+    unset OPS_LOCKED
+    return
+  fi
+  mkdir -p "$state_dir"
+  local code=0
+  trap '' INT TERM HUP
+  OPS_LOCKED=1 flock --nonblock --close --conflict-exit-code 75 "$state_dir/lock" \
+    env --default-signal=INT,TERM,HUP bash "$0" "$@" || code=$?
+  [ "$code" -ne 75 ] || die 'install.sh, update.sh or restore.sh is running already'
+  exit "$code"
+}
+
+# From here on the script goes on to its end, also after Ctrl-C or when the connection is lost: stopping halfway would leave
+# treasury stopped. Docker listens to Ctrl-C even when it is told not to, so it also runs apart from the terminal.
+apart=()
+go_on_to_the_end() {
+  trap '' INT TERM HUP PIPE
+  apart=(setsid --wait)
+}
+
+# Never reads the script's own input: that holds the answers the owner types.
+compose() { "${apart[@]}" bash "$ops/compose.sh" "$@" </dev/null; }
+
+# sql <database> <statement>
+sql() {
+  compose exec -T --env PGOPTIONS=--client-min-messages=warning db \
+    psql --username=postgres --dbname="$1" --no-psqlrc --quiet --tuples-only --no-align --set=ON_ERROR_STOP=1 --command="$2"
+}
+
+# in_backup <command...>: runs it in a container of its own from the backup image, in the folder of the backup scripts.
+in_backup() { compose --progress quiet run --rm --no-deps -T backup "$@"; }
+in_restore() { compose --progress quiet run --rm --no-deps -T restore "$@"; }
+
+# setting <name>: its value in settings.env, or nothing
+setting() {
+  local value
+  value=$(sed -n "s/^$1=//p" "$settings" | tail -n 1)
+  value=${value%$'\r'}
+  if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
+  echo "$value"
+}
+
+on_main() { [ "$(git -C "$checkout" symbolic-ref --quiet --short HEAD)" = main ]; }
+checkout_commit() { git -C "$checkout" rev-parse HEAD; }
+
+write_running() {
+  mkdir -p "$state_dir"
+  # Beside it first: on a full disk the old one has to stay whole, or no container can be started.
+  echo "TREASURY_COMMIT=$1" >"$state_dir/running.env.new"
+  mv --force "$state_dir/running.env.new" "$state_dir/running.env"
+}
+
+# The mark: the comment on the database `treasury` names the commit it was installed or updated to. It moves with the
+# database and is lost with it. Sets `mark`, which is empty when there is none.
+read_mark() {
+  local comment
+  TREASURY_COMMIT=$(checkout_commit) compose --progress quiet up --detach --wait --wait-timeout 120 db
+  comment=$(TREASURY_COMMIT=$(checkout_commit) sql postgres \
+    "select shobj_description(oid, 'pg_database') from pg_database where datname = 'treasury'")
+  mark=
+  if [[ $comment =~ ^installed\ ([0-9a-f]{40})$ ]]; then mark=${BASH_REMATCH[1]}; fi
+  write_running "${mark:-$(checkout_commit)}"
+}
+
+write_mark() { sql postgres "comment on database $1 is 'installed $2'"; }
+
+# remove_containers <service>: those that `run` made and that are still there, because a script was killed
+remove_containers() {
+  "${apart[@]}" docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=$1" | xargs --no-run-if-empty "${apart[@]}" docker rm --force >/dev/null
+}
+
+# Removes what a preparation left behind: the containers that work on treasury_new, then treasury_new.
+drop_new() {
+  remove_containers app-check
+  sql postgres 'drop database if exists treasury_new with (force)'
+}
+
+# prepare_new <commit> <command...>: makes treasury_new, fills it with the command, brings it to the version of the commit
+# and tries that version on it. The running database is not touched.
+prepare_new() {
+  local -x TREASURY_COMMIT=$1
+  shift
+  drop_new
+  "$@"
+  compose --progress quiet run --rm --no-deps -T app-check node scripts/migrate.mjs
+  write_mark treasury_new "$TREASURY_COMMIT"
+  if ! compose --progress quiet up --detach --wait --wait-timeout 120 app-check; then
+    compose logs --no-log-prefix --tail 50 app-check >&2
+    say 'the version that was tried does not work; its last messages are above' >&2
+    return 1
+  fi
+  compose --progress quiet rm --stop --force app-check
+}
+
+# swap <commit>: treasury_new becomes treasury, and treasury becomes treasury_before, in one step.
+swap() {
+  go_on_to_the_end
+  end_connections treasury
+  end_connections treasury_new
+  sql postgres 'drop database if exists treasury_before with (force)'
+  sql postgres 'begin; alter database treasury rename to treasury_before; alter database treasury_new rename to treasury; commit'
+  write_running "$1"
+}
+
+end_connections() {
+  sql postgres "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1'" >/dev/null
+}
+
+# Starts everything, or makes it anew where the version or a setting changed, and waits until it works.
+start_treasury() {
+  local services=() failed=
+  [ -z "${OPS_NO_TAILSCALE:-}" ] || services=(db app backup)
+  compose --progress quiet up --detach "${services[@]}" || failed=1
+  if ! compose --progress quiet up --detach --no-recreate --wait --wait-timeout 120 app; then
+    say 'the app does not answer. Look at: ops/compose.sh logs app' >&2
+    failed=1
+  fi
+  if [ -z "${OPS_NO_TAILSCALE:-}" ] && ! wait_for_tailscale; then
+    say 'Tailscale is not signed in, or HTTPS certificates are not switched on in its console.' \
+      'Look at: ops/compose.sh logs tailscale' >&2
+    failed=1
+  fi
+  [ -z "$failed" ]
+}
+
+# certificate_name: reads `tailscale status --json` and prints the name of the page, or nothing before there is one
+certificate_name() {
+  sed -n '/"BackendState": "Running"/,$ { /"CertDomains": \[$/ { n; s/[ ",]//gp } }'
+}
+
+page_name() { compose exec -T tailscale tailscale status --json 2>/dev/null | certificate_name; }
+
+wait_for_tailscale() {
+  local end=$((SECONDS + 120))
+  until [ -n "$(page_name || true)" ]; do
+    [ "$SECONDS" -lt "$end" ] || return 1
+    sleep 2
+  done
+}
+
+# ask_place <home|cloud>: sets `answer` to some, none, no-repository, wrong-password or no-answer, and `newest` to the
+# time of the newest backup there. It changes nothing at the place, and a lock there does not stop it.
+ask_place() {
+  local code=0 found messages
+  newest=
+  messages=$(mktemp)
+  found=$(in_backup bash lib.sh "$1" snapshots --no-lock --json --host treasury 2>"$messages") || code=$?
+  case $code in
+    0)
+      newest=$(grep -oE '"time":"[^"]+"' <<<"$found" | cut -d '"' -f 4 | sort | tail -n 1) || true
+      if [ -n "$newest" ]; then answer=some; else answer=none; fi
+      ;;
+    10) answer=no-repository ;;
+    12) answer=wrong-password ;;
+    *)
+      answer=no-answer
+      cat "$messages" >&2
+      ;;
+  esac
+  rm "$messages"
+}
+
+place_name() { if [ "$1" = home ]; then echo 'the second machine (BACKUP_HOME)'; else echo 'the cloud (BACKUP_CLOUD)'; fi; }
+
+# Tells the notice on the page since when backups can be expected.
+write_installed() { in_backup bash -c '. ./lib.sh; [ -e "$state/installed" ] || write_time "$state/installed"'; }
+````
+
+`ops/restore.sh`:
+
+````bash
+#!/usr/bin/env bash
+# Puts a backup in the place of the present treasury: ops/restore.sh <home|cloud> [<snapshot>], the newest when none is named.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+# Runs when a step up to the swap fails: what was there goes on.
+give_up() {
+  go_on_to_the_end
+  trap - EXIT
+  set +e
+  # After Ctrl-C the container of the step goes on by itself.
+  remove_containers restore
+  if [ -n "$swapping" ]; then
+    # The database may have done it all the same. Then treasury_before is the treasury the owner had, and saying that
+    # nothing changed would invite them to restore again, which drops it.
+    case $(sql postgres "select count(*) from pg_database where datname = 'treasury_new'") in
+      0)
+        finish
+        exit 0
+        ;;
+      1) ;;
+      *)
+        say 'the database does not answer, so nobody knows whether the backup is in place.' \
+          'Run ops/install.sh, which starts treasury, and look at its entries before you restore again' >&2
+        exit 1
+        ;;
+    esac
+  fi
+  say "stopped while $doing; the present treasury was not changed" >&2
+  drop_new
+  in_restore rm -rf /work/restore
+  [ -z "$mark" ] || start_treasury
+  exit 1
+}
+
+load_backup() {
+  local name
+  sql postgres 'create database treasury_new'
+  in_restore pg_restore --exit-on-error --dbname=treasury_new /work/restore/work/treasury.dump
+  sql treasury_new 'select name from schema_migrations' | while IFS= read -r name; do
+    [ -e "$checkout/db/migrations/$name" ] || {
+      say "the backup was made by a newer version of treasury: it has the migration $name, which this one does not know." >&2
+      if [ -n "$mark" ]; then
+        echo 'Update treasury first: run ops/update.sh, then ops/restore.sh again.' >&2
+      else
+        echo 'Get the newest version first: run git pull, then ops/install.sh, then ops/restore.sh again.' >&2
+      fi
+      return 1
+    }
+  done
+}
+
+# users_in <database>
+users_in() {
+  local table
+  table=$(sql "$1" "select to_regclass('public.users')")
+  if [ -z "$table" ]; then
+    echo 'no such table'
+  else
+    sql "$1" 'select count(*) from users'
+  fi
+}
+
+# Files of the present treasury are in use, so none is written to: each that is missing or differs is made beside its
+# place, and takes it when it is whole and on the disk.
+copy_files() {
+  in_restore bash -euo pipefail -c '
+    cd /work/restore/data/files
+    find . -type d -print0 | while IFS= read -r -d "" folder; do
+      mkdir -p "/data/files/$folder"
+      chown --reference="$folder" "/data/files/$folder"
+      chmod --reference="$folder" "/data/files/$folder"
+    done
+    find . -type f -print0 | while IFS= read -r -d "" file; do
+      ! cmp --silent "$file" "/data/files/$file" || continue
+      cp --archive "$file" "/data/files/$file.new" || {
+        rm --force "/data/files/$file.new"
+        exit 1
+      }
+      sync "/data/files/$file.new"
+      mv "/data/files/$file.new" "/data/files/$file"
+    done
+    sync --file-system /data/files'
+}
+
+# The backup is in place. Nothing may keep treasury from starting now.
+finish() {
+  write_installed || say 'the time of the restore could not be written down' >&2
+  in_restore rm -rf /work/restore || say 'the loaded backup could not be removed' >&2
+  start_treasury || die 'the backup is in place, but treasury does not work as it should'
+  say "treasury is as it was at $found"
+}
+
+main() {
+  local head other there users_then users_now typed='' filter=()
+  head=$(checkout_commit)
+  read_mark
+  [ -z "$mark" ] || [ "$mark" = "$head" ] ||
+    die "treasury is installed at $mark and the checkout is at $head: run ops/update.sh first"
+
+  if [ "$place" = home ]; then other=cloud; else other=home; fi
+  ask_place "$other"
+  case $answer in
+    some) there="from $newest" ;;
+    none | no-repository) there='none' ;;
+    wrong-password) there='unknown, because RESTIC_PASSWORD is not its password' ;;
+    no-answer) there='unknown, because it does not answer' ;;
+  esac
+
+  trap give_up EXIT
+  doing='reading the backup'
+  compose --progress quiet stop backup
+  # One that a killed run left behind may still be writing to /work/restore.
+  remove_containers restore
+  # Nothing else uses the place now, so a lock there can only be one that was left behind.
+  in_restore bash lib.sh "$place" unlock --remove-all
+  # restic takes either a filter or the name of a snapshot.
+  [ "$snapshot" != latest ] || filter=(--host treasury)
+  found=$(in_restore bash lib.sh "$place" snapshots --json "${filter[@]}" "$snapshot")
+  found=$(grep -oE '"time":"[^"]+"' <<<"$found" | cut -d '"' -f 4 | tail -n 1)
+  in_restore rm -rf /work/restore
+  in_restore bash lib.sh "$place" restore "${filter[@]}" --target /work/restore "$snapshot"
+
+  doing='preparing the database'
+  prepare_new "$head" load_backup
+
+  doing='asking'
+  users_then=$(users_in treasury_new)
+  users_now=$(users_in treasury)
+  say "the backup is from $found"
+  echo "The newest backup at $(place_name "$other"): $there"
+  echo "Users in the backup: $users_then"
+  echo "Users in the present treasury: $users_now"
+  echo 'Type replace to put the backup in the place of the present treasury, anything else to stop:'
+  read -r typed || true
+  [ "$typed" = replace ]
+
+  doing='putting the backup in place'
+  compose --progress quiet stop app
+  copy_files
+  swapping=1
+  swap "$head"
+  trap - EXIT
+  finish
+}
+
+place=${1:-}
+snapshot=${2:-latest}
+found='' swapping=''
+[[ $place =~ ^(home|cloud)$ ]] || die 'name the place: ops/restore.sh <home|cloud> [<snapshot>]'
+take_lock "$@"
+main
+````
+
+Three steps of the older test change with them; the whole `ops/test.sh` is then:
+
+`ops/test.sh`:
+
+````bash
+#!/usr/bin/env bash
+# Tries out installing, backing up, restoring and updating, in containers of its own and with invented data. It works on
+# the commit the checkout is at, on any branch, and removes at its end what it made.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+tested=$checkout
+tmp=$(mktemp -d)
+export COMPOSE_PROJECT_NAME=treasury-ops-test-$$ XDG_CONFIG_HOME=$tmp/config XDG_STATE_HOME=$tmp/state
+export OPS_NO_TAILSCALE=1 OPS_EXTRA_COMPOSE=$tmp/extra.yaml
+unset TREASURY_COMMIT
+postgres=$(sed -n 's/^ *image: \(postgres:.*\)/\1/p' "$ops/compose.yaml")
+
+clean_up() {
+  local code=$? filter=label=com.docker.compose.project=$COMPOSE_PROJECT_NAME
+  trap - EXIT
+  set +e
+  [ "$code" -eq 0 ] || echo "test: FAILED while: $doing" >&2
+  docker ps --all --quiet --filter "$filter" | xargs --no-run-if-empty docker rm --force --volumes >/dev/null
+  docker volume ls --quiet --filter "$filter" | xargs --no-run-if-empty docker volume rm >/dev/null
+  docker network ls --quiet --filter "$filter" | xargs --no-run-if-empty docker network rm >/dev/null
+  docker image ls --format '{{.Repository}}:{{.Tag}}' --filter "reference=$COMPOSE_PROJECT_NAME-*" |
+    xargs --no-run-if-empty docker image rm >/dev/null
+  # restic ran as root in there.
+  docker run --rm --volume "$tmp:/of-the-test" "$postgres" bash -c 'rm -rf /of-the-test/*' && rmdir "$tmp"
+  exit "$code"
+}
+trap clean_up EXIT
+# A signal ends the script through the same trap.
+trap 'exit 1' INT TERM
+
+now_doing() {
+  doing=$*
+  echo "== $doing"
+}
+fail() {
+  echo "test: $*" >&2
+  exit 1
+}
+same() { [ "$1" = "$2" ] || fail "$3: expected \"$2\", found \"$1\""; }
+
+# expect <exit code> <text of its output> <input> <command...>
+expect() {
+  local code=0 wanted=$1 text=$2 input=$3
+  shift 3
+  printf '%b' "$input" | "$@" >"$tmp/output" 2>&1 || code=$?
+  if [ "$code" -ne "$wanted" ] || ! grep --quiet --fixed-strings -- "$text" "$tmp/output"; then
+    cat "$tmp/output" >&2
+    fail "$* ended with $code; expected $wanted and the text: $text"
+  fi
+}
+
+### The rules that need no container
+
+now_doing 'the settings and the versions'
+names='POSTGRES_PASSWORD SECRET_KEY RESTIC_PASSWORD TZ TS_AUTHKEY BACKUP_HOME BACKUP_CLOUD'
+same "$(grep -v '^#' "$ops/settings.example" | tr '\n' ' ')" "$(printf '%s= ' $names)" 'the names in ops/settings.example'
+same "$(sed -n 's/^FROM node:\([0-9]*\).*/\1/p' "$ops/app.Dockerfile")" "$(cut -d . -f 1 "$tested/.nvmrc")" 'the version of Node'
+same "$(sed -n 's/^FROM \(postgres:.*\)/\1/p' "$ops/backup.Dockerfile")" "$postgres" 'the version of Postgres for backups'
+same "$(sed -n 's/^ *image: \(postgres:.*\)/\1/p' "$tested/compose.yaml")" "${postgres%%.*}" 'the version of Postgres in development'
+
+now_doing 'when a backup is due'
+(
+  . "$ops/backup/lib.sh"
+  # due <time zone> <last backup> <now>, both in that time zone; prints yes or no
+  due() {
+    export TZ=$1
+    date --utc --date="@$(date --date="$2" +%s)" +%Y-%m-%dT%H:%M:%SZ >"$tmp/time"
+    if backup_due "$tmp/time" "$(date --date="$3" +%s)"; then echo yes; else echo no; fi
+  }
+  same "$(due Asia/Jakarta '2026-03-10 02:05' '2026-03-11 01:59')" no 'one at night'
+  same "$(due Asia/Jakarta '2026-03-10 02:05' '2026-03-11 02:00')" yes 'two at night'
+  same "$(due Asia/Jakarta '2026-03-11 02:05' '2026-03-11 23:00')" no 'the evening after a backup'
+  same "$(due Asia/Jakarta '2026-03-10 02:05' '2026-03-12 01:00')" yes 'after a day off'
+  same "$(due Australia/Sydney '2026-10-03 02:30' '2026-10-04 01:59')" no 'before the hour that does not exist'
+  same "$(due Australia/Sydney '2026-10-03 02:30' '2026-10-04 03:00')" yes 'after the hour that does not exist'
+  same "$(due Asia/Jakarta '2027-03-11 02:05' '2026-03-11 01:00')" yes 'a time a year ahead'
+  echo 'no time' >"$tmp/time"
+  backup_due "$tmp/time" "$(date +%s)" || fail 'a file that holds no time does not count as missing'
+  backup_due "$tmp/missing" "$(date +%s)" || fail 'a missing file does not count as missing'
+)
+
+now_doing 'what Tailscale says about itself'
+signed_in=$'{\n  "BackendState": "Running",\n  "CertDomains": [\n    "treasury.example.ts.net"\n  ]\n}'
+same "$(certificate_name <<<"$signed_in")" treasury.example.ts.net 'the name of the page'
+same "$(certificate_name <<<"${signed_in/Running/NeedsLogin}")" '' 'the name of the page before the sign-in'
+same "$(certificate_name <<<$'{\n  "BackendState": "Running",\n  "CertDomains": null\n}')" '' 'without certificates'
+
+now_doing 'the lock while an interrupted script cleans up'
+cat >"$tmp/slow.sh" <<'EOT'
+. "$1"
+take_lock "$@"
+trap 'touch "$2/cleaning"; sleep 5' EXIT
+touch "$2/started"
+sleep 60
+EOT
+setsid bash "$tmp/slow.sh" "$ops/lib.sh" "$tmp" &
+slow=$!
+until [ -e "$tmp/started" ]; do sleep 0.1; done
+# As when the connection of the terminal is closed: every process of the script gets the signal.
+kill -HUP -- "-$slow"
+until [ -e "$tmp/cleaning" ]; do sleep 0.1; done
+! flock --nonblock "$XDG_STATE_HOME/treasury/lock" true || fail 'the lock is free before the script has ended'
+wait "$slow" || true
+flock --nonblock "$XDG_STATE_HOME/treasury/lock" true || fail 'the lock is still held'
+
+### A server of its own
+
+now_doing 'making the checkout'
+git clone --quiet "$tested" "$tmp/newest"
+git -C "$tmp/newest" checkout --quiet -B main "$(git -C "$tested" rev-parse HEAD)"
+git clone --quiet --branch main "$tmp/newest" "$tmp/checkout"
+cd "$tmp/checkout"
+. ops/lib.sh
+mkdir "$tmp/home" "$tmp/cloud"
+cat >"$OPS_EXTRA_COMPOSE" <<EOT
+services:
+  backup:
+    volumes: &places
+      - $tmp/home:/places/home
+      - $tmp/cloud:/places/cloud
+  restore:
+    volumes: *places
+  # Takes every connection and never says a word.
+  silent:
+    image: \${COMPOSE_PROJECT_NAME}-app:\${TREASURY_COMMIT}
+    pull_policy: never
+    profiles: [silent]
+    user: root
+    command: [node, -e, "require('node:net').createServer(() => {}).listen(22)"]
+EOT
+
+# fill_in <time zone> <address of the cloud>: what the owner does by hand
+fill_in() {
+  sed --in-place -e "s|^TZ=.*|TZ=$1|" -e 's|^TS_AUTHKEY=.*|TS_AUTHKEY=invented|' \
+    -e 's|^BACKUP_HOME=.*|BACKUP_HOME=/places/home|' -e "s|^BACKUP_CLOUD=.*|BACKUP_CLOUD=$2|" "$settings"
+  touch "$settings_dir/backup/known_hosts"
+  # rclone's name for a folder: so the cloud's place is reached the way Google's is.
+  printf '[cloud]\ntype = local\n' >"$settings_dir/backup/rclone.conf"
+}
+# containers [<service>]: the ids of those that run
+containers() {
+  docker ps --quiet --no-trunc --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+    --filter "label=com.docker.compose.service${1:+=$1}" | sort
+}
+app_health() { docker inspect --format '{{.State.Health.Status}} {{.Config.Image}}' "$(containers app)"; }
+app_runs() { same "$(app_health)" "healthy $COMPOSE_PROJECT_NAME-app:$1" 'the app'; }
+the_mark() { sql postgres "select shobj_description(oid, 'pg_database') from pg_database where datname = 'treasury'"; }
+snapshots() { in_backup bash lib.sh "$1" snapshots --no-lock --json --host treasury | grep -oE '"id":"[0-9a-f]+"' | cut -d '"' -f 4; }
+newest_snapshot() { snapshots "$1" | tail -n 1; }
+# Waits until the backup service has made the backups and trials that were due when it started.
+backups_settle() {
+  local end=$((SECONDS + 600))
+  until compose exec -T backup bash -c 'cd /data/backup-state && ls home.ok cloud.ok home.verified cloud.verified' >/dev/null 2>&1; do
+    [ "$SECONDS" -lt "$end" ] || {
+      compose logs backup >&2
+      fail 'the backup service did not finish its first round'
+    }
+    sleep 2
+  done
+}
+the_row() { sql treasury 'select what from invented'; }
+the_file() { compose exec -T app stat --format '%U %s' /data/files/invented; }
+
+now_doing 'the first run, the lock and the configuration'
+expect 1 'still missing' '' ops/install.sh
+expect 1 'is running already' '' flock "$state_dir/lock" ops/install.sh
+fill_in Asia/Jakarta rclone:cloud:/places/cloud
+TZ=Europe/London TREASURY_COMMIT=$(checkout_commit) compose --profile '*' config >"$tmp/config.yaml"
+grep --quiet tailscale "$tmp/config.yaml" || fail 'the configuration is not whole'
+same "$(sed -n 's/^ *TZ: //p' "$tmp/config.yaml" | sort --unique)" Asia/Jakarta 'the time zone, which another one in the environment must not replace'
+! grep --extended-regexp 'ports:|published|network_mode' "$tmp/config.yaml" || fail 'a port is published'
+(
+  # The name the real one has, which no other step of this test uses.
+  unset COMPOSE_PROJECT_NAME
+  same "$(TREASURY_COMMIT=1 compose config --images | grep app)" treasury-prod-app:1 "the name of the app's image"
+)
+
+now_doing 'installing with a time zone that does not exist'
+fill_in Asia/Jakata rclone:cloud:/places/cloud
+expect 1 'knows no time zone' '' ops/install.sh
+
+now_doing 'installing again without the settings, before treasury was installed'
+first_key=$(setting SECRET_KEY)
+mv "$settings_dir" "$tmp/first-settings"
+expect 1 'still missing' '' ops/install.sh
+[ -n "$(setting SECRET_KEY)" ] && [ "$(setting SECRET_KEY)" != "$first_key" ] || fail 'the settings are not new ones'
+
+now_doing 'installing with settings written by hand'
+mv "$settings" "$tmp/whole.env"
+printf 'RESTIC_PASSWORD=of-paper' >"$settings"
+expect 1 'Docker does not answer' '' env DOCKER_HOST=unix:///nowhere.sock ops/install.sh
+same "$(setting SECRET_KEY)" '' 'the key, while nobody knows whether treasury is installed'
+same "$(setting RESTIC_PASSWORD)" of-paper 'the password that was there'
+expect 1 'still missing' '' ops/install.sh
+same "$(setting RESTIC_PASSWORD)" of-paper 'the password that was there'
+[ -n "$(setting POSTGRES_PASSWORD)" ] && [ -n "$(setting SECRET_KEY)" ] || fail 'a setting without a value got none'
+mv "$tmp/whole.env" "$settings"
+
+now_doing 'installing while a place does not answer'
+fill_in Asia/Jakarta rclone:nowhere:/backups
+expect 1 'the cloud (BACKUP_CLOUD) does not answer' '' ops/install.sh
+fill_in Asia/Jakarta rclone:cloud:/places/cloud
+expect 1 'nothing was made there' 'no\n' ops/install.sh
+same "$(find "$tmp/home" "$tmp/cloud" -type f)" '' 'what was made at the places'
+
+now_doing 'installing'
+expect 0 'copy the folder' 'new\nnew\n' ops/install.sh
+installed=$(checkout_commit)
+app_runs "$installed"
+same "$(the_mark)" "installed $installed" 'the mark'
+backups_settle
+for place in home cloud; do same "$(snapshots "$place" | wc -l)" 1 "the first backups at $place"; done
+
+now_doing 'installing again'
+# Each on a line of its own, so that a failure shows which one changed, and of the settings only a checksum.
+all_of_it() {
+  sha256sum <"$settings"
+  for service in db app backup; do echo "$service $(containers "$service")"; done
+  snapshots home
+  snapshots cloud
+}
+before=$(all_of_it)
+expect 0 'copy the folder' '' ops/install.sh
+same "$(all_of_it)" "$before" 'what is installed'
+
+now_doing 'a backup to each place and a trial of it'
+sql treasury "create table invented (what text); insert into invented values ('first')"
+compose exec -T app sh -c 'echo invented >/data/files/invented'
+compose exec -T backup bash -c 'rm /data/backup-state/*.ok /data/backup-state/*.verified'
+for place in home cloud; do
+  compose exec -T backup bash run.sh "$place"
+  compose exec -T backup bash verify.sh "$place"
+done
+same "$(compose exec -T backup bash -c 'cd /data/backup-state && echo *')" \
+  'cloud.ok cloud.verified home.ok home.verified installed' 'the state files'
+same "$(compose exec -T backup ls /work)" lock 'what backups leave behind'
+
+now_doing 'a backup to a machine that never says a word'
+compose --progress quiet up --detach silent
+start=$SECONDS
+expect 1 'does not answer' '' bash ops/compose.sh exec -T --env BACKUP_HOME=sftp:nobody@silent:/backups backup bash run.sh home
+[ $((SECONDS - start)) -lt 120 ] || fail "it took $((SECONDS - start)) seconds"
+compose --progress quiet rm --stop --force silent
+
+for place in home cloud; do
+  now_doing "restoring from $place"
+  sql treasury "update invented set what = 'changed'"
+  if [ "$place" = home ]; then
+    compose exec -T app rm /data/files/invented
+    expect 1 'the present treasury was not changed' 'no\n' ops/restore.sh home
+    same "$(the_row)" changed 'the row after a restore that was not wanted'
+    app_runs "$installed"
+  else
+    # As after a copy that was cut short.
+    compose exec -T app sh -c 'echo inv >/data/files/invented'
+    cut_short=$(compose exec -T app stat --format %i /data/files/invented)
+  fi
+  expect 0 'treasury is as it was' 'replace\n' ops/restore.sh "$place"
+  same "$(the_row)" first 'the row'
+  same "$(the_file)" 'node 9' 'the file'
+  app_runs "$installed"
+done
+[ "$(compose exec -T app stat --format %i /data/files/invented)" != "$cut_short" ] || fail 'a file in use was written to'
+same "$(compose exec -T app ls /data/files)" invented 'the files'
+
+now_doing 'a restore whose last step before the start fails'
+sql treasury "update invented set what = 'changed'"
+# The command of the guide.
+compose exec -T app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts init \
+  --household 'Rumah Contoh' --country ID --username budi --display-name 'Budi Contoh' >/dev/null
+code=0
+{
+  until grep --quiet 'Type replace' "$tmp/output" 2>/dev/null; do sleep 0.2; done
+  # swap writes it after the database has changed the names.
+  chmod a-w "$state_dir"
+  echo replace
+} | ops/restore.sh home >"$tmp/output" 2>&1 || code=$?
+chmod u+w "$state_dir"
+grep --quiet 'treasury is as it was' "$tmp/output" && [ "$code" -eq 0 ] || {
+  cat "$tmp/output" >&2
+  fail "the restore ended with $code and did not say that the backup is in place"
+}
+same "$(sed -n 's/^Users in the //p' "$tmp/output")" $'backup: 0\npresent treasury: 1' 'the users it told about'
+grep --quiet '^The newest backup at the cloud (BACKUP_CLOUD): from 2' "$tmp/output" || fail 'it did not tell about the other place'
+same "$(the_row)" first 'the row'
+app_runs "$installed"
+
+now_doing 'a restore that is interrupted while it reads the backup'
+sql treasury "update invented set what = 'changed'"
+compose --progress quiet up --detach silent
+sed --in-place 's|^BACKUP_HOME=.*|BACKUP_HOME=sftp:nobody@silent:/backups|' "$settings"
+setsid bash ops/restore.sh home >"$tmp/output" 2>&1 </dev/null &
+restore=$!
+until [ -n "$(containers restore)" ]; do
+  kill -0 "$restore" 2>/dev/null || {
+    cat "$tmp/output" >&2
+    fail 'the restore ended before it could be interrupted'
+  }
+  sleep 0.2
+done
+kill -INT -- "-$restore"
+# Once more, while it cleans up.
+sleep 1
+kill -INT -- "-$restore" 2>/dev/null || true
+wait "$restore" && fail 'an interrupted restore ended with 0'
+grep --quiet 'the present treasury was not changed' "$tmp/output" || fail 'the interrupted restore did not say what it left'
+same "$(containers restore)" '' 'what goes on after the interruption'
+sed --in-place 's|^BACKUP_HOME=.*|BACKUP_HOME=/places/home|' "$settings"
+compose --progress quiet rm --stop --force silent
+same "$(the_row)" changed 'the row'
+app_runs "$installed"
+expect 0 'treasury is as it was' 'replace\n' ops/restore.sh home
+
+### A new server with the old settings
+
+now_doing 'installing on a new server'
+sql treasury "update invented set what = 'second'"
+compose exec -T backup bash run.sh cloud
+good=$(newest_snapshot home)
+newer=$(newest_snapshot cloud)
+before=$(snapshots home && snapshots cloud)
+compose --progress quiet down --volumes
+rm -r "$state_dir"
+expect 0 'run ops/restore.sh now' '' ops/install.sh
+expect 0 'run ops/restore.sh now' '' ops/install.sh
+mv "$tmp/cloud" "$tmp/away"
+expect 0 'run ops/restore.sh now' '' ops/install.sh
+rmdir "$tmp/cloud"
+mv "$tmp/away" "$tmp/cloud"
+same "$(snapshots home && snapshots cloud)" "$before" 'the backups'
+
+# nothing_runs: an empty treasury was not started
+nothing_runs() {
+  same "$(containers app)$(containers backup)" '' 'what runs without an installed treasury'
+  same "$(the_mark)" '' 'the mark'
+}
+# made_up_backup <command that writes /work/treasury.dump>: puts it at the second machine as the newest backup
+made_up_backup() {
+  in_backup bash -c "$1 && bash lib.sh home backup --quiet --host treasury /work/treasury.dump /data/files && rm /work/treasury.dump"
+}
+
+now_doing 'restoring a broken backup on a new server'
+made_up_backup 'echo broken >/work/treasury.dump'
+expect 1 'stopped while preparing the database' '' ops/restore.sh home
+nothing_runs
+
+now_doing 'restoring the backup of a newer version on a new server'
+sql postgres 'create database invented_newer'
+sql invented_newer "create table schema_migrations (name text primary key, applied_at timestamptz not null default now());
+  insert into schema_migrations values ('29990101000000_platform_of_a_newer_version.sql')"
+made_up_backup 'pg_dump --format=custom --file=/work/treasury.dump invented_newer'
+sql postgres 'drop database invented_newer'
+from_newer=$(newest_snapshot home)
+expect 1 'run git pull, then ops/install.sh, then ops/restore.sh again' '' ops/restore.sh home
+nothing_runs
+
+now_doing 'restoring on a new server, from the place that is one backup behind and has a lock and a container left'
+in_backup bash -c 'cd "$BACKUP_HOME/locks" || exit 1
+  until [ -n "$(ls)" ]; do
+    restic --repo "$BACKUP_HOME" check >/dev/null 2>&1 &
+    while kill -0 $! 2>/dev/null && [ -z "$(ls)" ]; do sleep 0.01; done
+    kill -KILL $!
+    wait $!
+  done 2>/dev/null
+  [ -n "$(ls)" ]'
+left=$(compose --progress quiet run --detach --no-deps restore sleep infinity)
+expect 0 'treasury is as it was' 'replace\n' ops/restore.sh home "$good"
+! docker inspect "$left" >/dev/null 2>&1 || fail 'the container that was left is still there'
+same "$(the_row)" first 'the row'
+same "$(the_file)" 'node 9' 'the file'
+app_runs "$installed"
+backups_settle
+compose exec -T backup bash run.sh cloud
+grep --quiet "$newer" <<<"$(snapshots cloud)" || fail 'the newer backup at the other place is gone'
+
+now_doing 'installing without the settings of an installed treasury'
+mv "$settings_dir" "$tmp/settings"
+expect 1 'Put the copy of' '' ops/install.sh
+same "$(setting SECRET_KEY)$(setting RESTIC_PASSWORD)" '' 'the settings that must not be made anew'
+rm -r "$settings_dir"
+mv "$tmp/settings" "$settings_dir"
+
+now_doing 'restoring the backup of a newer version'
+expect 1 'run ops/update.sh, then ops/restore.sh again' '' ops/restore.sh home "$from_newer"
+same "$(the_row)" first 'the row'
+app_runs "$installed"
+
+### Updates
+
+migration=$tmp/newest/db/migrations/29990101000000_platform_invented.sql
+# new_version: what was changed in the newest checkout becomes a commit on main
+new_version() {
+  git -C "$tmp/newest" add --all
+  git -C "$tmp/newest" -c user.name=test -c user.email=test@example.com commit --quiet --message 'an invented version'
+}
+# the_old_version_runs: as if there had been no update
+the_old_version_runs() {
+  same "$(checkout_commit)" "$installed" 'the checkout'
+  same "$(the_row)" first 'the row'
+  app_runs "$installed"
+}
+
+now_doing 'updating to a version whose migration fails'
+echo 'select no_such_function();' >"$migration"
+new_version
+expect 1 'the old version runs as before' '' ops/update.sh
+the_old_version_runs
+
+now_doing 'updating to a version whose database server does not start'
+sed --in-place "s/^    image: postgres:.*/&\n    command: ['false']/" "$tmp/newest/ops/compose.yaml"
+new_version
+expect 1 'the old version runs as before' '' ops/update.sh
+the_old_version_runs
+
+# start_update <file>: starts one in the background, with its output there, and waits until it works on the new database
+start_update() {
+  setsid bash ops/update.sh >"$1" 2>&1 </dev/null &
+  update=$!
+  until [ "$(sql postgres "select count(*) from pg_database where datname = 'treasury_new'" 2>/dev/null)" = 1 ]; do
+    kill -0 "$update" 2>/dev/null || {
+      cat "$tmp/output" >&2
+      fail 'the update ended before it could be interrupted'
+    }
+    sleep 0.5
+  done
+}
+
+now_doing 'an update whose connection is lost'
+echo 'create table invented_too (what text);' >"$migration"
+git -C "$tmp/newest" checkout --quiet "$installed" -- ops/compose.yaml
+new_version
+mkfifo "$tmp/connection"
+cat "$tmp/connection" >"$tmp/output" &
+reader=$!
+start_update "$tmp/connection"
+kill "$reader"
+kill -HUP -- "-$update"
+wait "$update" && fail 'an interrupted update ended with 0'
+the_old_version_runs
+
+now_doing 'an update that is killed'
+start_update "$tmp/output"
+kill -KILL -- "-$update"
+wait "$update" 2>/dev/null || true
+same "$(the_row)" first 'the row'
+
+now_doing 'updating'
+expect 0 'updated from' '' ops/update.sh
+new=$(checkout_commit)
+[ "$new" != "$installed" ] || fail 'the checkout is still the old one'
+app_runs "$new"
+same "$(the_mark)" "installed $new" 'the mark'
+same "$(the_row)" first 'the row'
+sql treasury 'select count(*) from invented_too' >/dev/null
+same "$(docker image ls --quiet --filter "reference=$COMPOSE_PROJECT_NAME-app" --format '{{.Tag}}' | sort)" \
+  "$(printf '%s\n' "$installed" "$new" | sort)" 'the images that are kept'
+
+now_doing 'updating when there is nothing to update'
+compose --progress quiet stop app
+expect 0 'nothing to update' '' ops/update.sh
+app_runs "$new"
+
+echo 'test: everything works'
 ````
 
 - [ ] **Step 4: Commit, and run the test**
