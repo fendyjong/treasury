@@ -46,6 +46,7 @@
 | 2 | 2 | the functions use the tables and the keeper's lookup of Task 1 |
 | 3 | 3 | the form and its data use the types and functions of Task 2 |
 | 4 | 4 | the pages join everything; the browser test needs all of it |
+| 5 | 5 | the sweep: what review #1 found, in one task because its small edits share files and one test run |
 
 ### Task 1: The tables, the screen text and the rule
 
@@ -2221,3 +2222,473 @@ git commit -m "feat: the access page of a taxpayer, and what was given to you (#
 5. The household page: `{mayGive && (` → `{true && (`. Fails: "links to the access page of each taxpayer the user keeps".
 6. The household page: drop `!grant.record &&`. Fails: "shows what was given in another household, …".
 7. `grant-form.tsx`, the box's `onChange`: tick and untick the wrong way round (`!on ?`). Fails: the browser test, at the first box that is clicked by itself (`npm run test:e2e -- tests/e2e/access.spec.ts`).
+
+## Sweep
+
+What review #1 found and the spec's Amendment 2 (version 8) orders. The amendment is the authority for this task.
+
+### Task 5: What review #1 found
+
+**Files:**
+- Create: `src/modules/access/action-text.ts`
+- Modify: `src/modules/access/grant-form-data.ts`
+- Modify: `src/modules/access/grant-lines.tsx`
+- Modify: `src/modules/access/grants.ts`
+- Modify: `src/components/ui/grant-form.tsx`
+- Modify: `src/components/ui/take-back-button.tsx`
+- Modify: `src/app/(app)/households/taxpayers/[id]/access/page.tsx`
+- Modify: `docs/development.md`
+- Modify: `docs/circuit/sectors/access.md`
+- Test: `src/modules/access/action-text.test.ts`
+- Test: `src/modules/access/decide.test.ts`
+- Test: `src/modules/access/grants.test.ts`
+- Test: `src/modules/access/households.test.tsx`
+- Test: `src/components/ui/grant-form.test.tsx`
+- Test: `src/app/(app)/households/taxpayers/[id]/access/page.test.tsx`
+
+**Interfaces:**
+- Depends: 1, 2, 3, 4
+- Model: standard
+- Consumes: from Task 1 `decide.test.ts` and the screen text; from Task 2 `grants.ts`; from Task 3 `GrantForm`, `TakeBackButton`, `grantFormData`; from Task 4 `GrantLines` and the access page.
+- Produces: `actionTextKey(action: string): string`; the optional property `label?: string` of `TakeBackButton`.
+
+- [ ] **Step 1: Take over the tests and see them fail**
+
+`python3 <take.py> <brief> src/modules/access/action-text.test.ts src/modules/access/decide.test.ts src/modules/access/grants.test.ts src/modules/access/households.test.tsx src/components/ui/grant-form.test.tsx "src/app/(app)/households/taxpayers/[id]/access/page.test.tsx"`
+
+Run: `npm test -- action-text.test.ts decide.test.ts access/grants.test.ts households.test.tsx grant-form.test.tsx access/page.test.tsx`
+Expected: FAIL. `action-text.test.ts` cannot be resolved; "the button to take a grant back can be told from the others by its name" and "shows the keeper who has access …" fail on the missing `aria-label`. The new lines in `decide.test.ts` and `grants.test.ts` pass at once, because the code is right already: step 4 shows them failing.
+
+File `src/modules/access/action-text.test.ts`:
+
+```ts
+import { db } from '@/db/client'
+import { locales } from '@/i18n/locales'
+import { loadMessages } from '@/i18n/messages'
+import { expect, test } from 'vitest'
+import { actionTextKey } from './action-text'
+
+test('every action that can be given has its title and its label in every language', async () => {
+  const actions = await db.selectFrom('access_actions').select('name').where('scope', '=', 'taxpayer').execute()
+  const names = actions.map(({ name }) => name)
+  expect(names).toContain('access.taxpayer.view')
+
+  const missing = []
+  for (const locale of locales) {
+    const messages: unknown = await loadMessages(locale)
+    const textOf = (key: string) =>
+      key.split('.').reduce((inner, part) => (inner as Record<string, unknown> | undefined)?.[part], messages)
+    const keys = new Set(names.flatMap((name) => [name, name.replace(/\w+$/, 'title')]).map(actionTextKey))
+    for (const key of keys) if (typeof textOf(key) !== 'string') missing.push(`${locale}: ${key}`)
+  }
+  expect(missing).toEqual([])
+})
+```
+
+Patch `src/modules/access/decide.test.ts`:
+
+```diff
+diff --git a/src/modules/access/decide.test.ts b/src/modules/access/decide.test.ts
+index 58eee1a..09f874a 100644
+--- a/src/modules/access/decide.test.ts
++++ b/src/modules/access/decide.test.ts
+@@ -56,6 +56,8 @@ test.each(['member', 'stranger'] as const)(
+     expect(await asks(who, VIEW, open())).toBe(true)
+     expect(await asks(who, VIEW, ownerless())).toBe(true)
+     expect(await asks(who, VIEW, secret())).toBe(false)
++    // Not even when the record's owner is the keeper, who gave the grant.
++    expect(await asks(who, VIEW, { ...secret(), owner: users.keeper })).toBe(false)
+     expect(await asks(who, EDIT, { taxpayer })).toBe(false)
+ 
+     const other = await addTaxpayerOf(users.keeper, household)
+```
+
+Patch `src/modules/access/grants.test.ts`:
+
+```diff
+diff --git a/src/modules/access/grants.test.ts b/src/modules/access/grants.test.ts
+index e11fcf8..5feee91 100644
+--- a/src/modules/access/grants.test.ts
++++ b/src/modules/access/grants.test.ts
+@@ -4,6 +4,7 @@ import { sql } from 'kysely'
+ import { randomUUID } from 'node:crypto'
+ import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+ import { can, requireUser } from './check'
++import { writeEvent } from './events'
+ import {
+   giveAccess,
+   grantsOf,
+@@ -18,6 +19,7 @@ import { addGrant, addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs }
+ 
+ vi.mock('next/headers', () => import('./test-support'))
+ vi.mock('next/navigation', () => import('./test-support'))
++vi.mock('./events', { spy: true })
+ 
+ const VIEW = 'access.taxpayer.view'
+ const EDIT = 'access.taxpayer.edit'
+@@ -221,6 +223,20 @@ test('two that take a grant back at once write one event', async () => {
+   expect(await events()).toHaveLength(1)
+ })
+ 
++test('giving and taking back are undone when their event cannot be written', async () => {
++  const id = await addGrant({ to_user_id: users.member, given_by: users.keeper, taxpayer_id: taxpayer }, [VIEW])
++  await as('keeper')
++  const before = await stored()
++  for (const change of [() => giveAccess({ toUsername: 'joko', taxpayer, actions: [VIEW] }), () => takeBack(id)]) {
++    vi.mocked(writeEvent).mockImplementationOnce(async (on) => {
++      expect(on.isTransaction).toBe(true)
++      throw new Error('no event')
++    })
++    await expect(change()).rejects.toThrow('no event')
++    expect(await stored()).toEqual(before)
++  }
++})
++
+ test('the owner takes back a grant on a private record, and the keeper does not', async () => {
+   const record = account({ private: true })
+   const grant = { to_user_id: users.stranger, given_by: users.keeper, taxpayer_id: taxpayer }
+```
+
+Patch `src/modules/access/households.test.tsx`:
+
+```diff
+diff --git a/src/modules/access/households.test.tsx b/src/modules/access/households.test.tsx
+index 566909a..2a3c6c5 100644
+--- a/src/modules/access/households.test.tsx
++++ b/src/modules/access/households.test.tsx
+@@ -61,7 +61,7 @@ const taxpayers = () =>
+ const events = () => db.selectFrom('access_events').select(['kind', 'actor_user_id', 'detail']).orderBy('id').execute()
+ const denied = { ok: false, error: 'denied' }
+ 
+-test('shows the household, its users and only the taxpayers the user keeps', async () => {
++test('without a grant, shows the household, its users and only the taxpayers the user keeps', async () => {
+   await addTaxpayerOf(budi, household, 'Toko Contoh')
+   await addTaxpayerOf(siti, household, 'Rahasia Contoh')
+   await addUser(household, { display_name: 'Tidak Aktif', switched_off_at: new Date() })
+@@ -191,7 +191,7 @@ test('a second record of oneself and an unknown kind are denied, and nothing is
+   expect(await events()).toHaveLength(1)
+ })
+ 
+-test('renames a taxpayer the user keeps and no other', async () => {
++test('without a grant, renames a taxpayer the user keeps and no other', async () => {
+   const own = await addTaxpayerOf(budi, household, 'Lama')
+   const other = await addTaxpayerOf(siti, household, 'Rahasia Contoh')
+   // The event holds the id as it is stored, also when the form spells it in capital letters.
+```
+
+Patch `src/components/ui/grant-form.test.tsx`:
+
+```diff
+diff --git a/src/components/ui/grant-form.test.tsx b/src/components/ui/grant-form.test.tsx
+index a3cdafd..6338d36 100644
+--- a/src/components/ui/grant-form.test.tsx
++++ b/src/components/ui/grant-form.test.tsx
+@@ -8,7 +8,7 @@ import { TakeBackButton } from './take-back-button'
+ 
+ const render = async (node: ReactNode) =>
+   renderToStaticMarkup(
+-    <NextIntlClientProvider locale="en" messages={await loadMessages('en')}>
++    <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
+       {node}
+     </NextIntlClientProvider>
+   )
+@@ -42,7 +42,13 @@ test('the grant form suggests the users, names every box and ticks none', async
+ 
+ test('the button to take a grant back sends its id and the fields of the page', async () => {
+   const html = await render(<TakeBackButton grantId="the-grant" action={action} hidden={{ account: 'the-account' }} />)
++  expect(html).not.toContain('aria-label')
+   expect(html).toContain('<input type="hidden" name="grantId" value="the-grant"/>')
+   expect(html).toContain('<input type="hidden" name="account" value="the-account"/>')
+   expect(html).toContain('Take back')
+ })
++
++test('the button to take a grant back can be told from the others by its name', async () => {
++  const html = await render(<TakeBackButton grantId="the-grant" action={action} hidden={{}} label="Take back: Siti" />)
++  expect(html).toMatch(/<button[^>]* aria-label="Take back: Siti"/)
++})
+```
+
+Patch `src/app/(app)/households/taxpayers/[id]/access/page.test.tsx`:
+
+```diff
+diff --git a/src/app/(app)/households/taxpayers/[id]/access/page.test.tsx b/src/app/(app)/households/taxpayers/[id]/access/page.test.tsx
+index e57ad90..e3fc115 100644
+--- a/src/app/(app)/households/taxpayers/[id]/access/page.test.tsx
++++ b/src/app/(app)/households/taxpayers/[id]/access/page.test.tsx
+@@ -42,7 +42,7 @@ beforeEach(async () => {
+ async function page(id = taxpayer) {
+   const content = await TaxpayerAccessPage({ params: Promise.resolve({ id }) })
+   return renderToStaticMarkup(
+-    <NextIntlClientProvider locale="en" messages={await loadMessages('en')}>
++    <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
+       {content}
+     </NextIntlClientProvider>
+   )
+@@ -73,6 +73,7 @@ test('shows the keeper who has access to everything under the taxpayer, and the
+   for (const text of ['Joko Contoh', '(joko)', 'Everything under this taxpayer', 'until 2999-12-31'])
+     expect(html).toContain(text)
+   expect(html).toContain('Rename the taxpayer, View the taxpayer')
++  expect(html).toMatch(/<button[^>]* aria-label="Take back: Joko Contoh"/)
+   expect(html.match(/name="grantId" value="[^"]*"/g)).toEqual([`name="grantId" value="${id}"`])
+   expect(html).not.toContain('Kas Contoh')
+ })
+```
+
+- [ ] **Step 2: Take over the code and the documents**
+
+`python3 <take.py> <brief> src/modules/access/action-text.ts src/modules/access/grant-form-data.ts src/modules/access/grant-lines.tsx src/modules/access/grants.ts src/components/ui/grant-form.tsx src/components/ui/take-back-button.tsx "src/app/(app)/households/taxpayers/[id]/access/page.tsx" docs/development.md docs/circuit/sectors/access.md`
+
+File `src/modules/access/action-text.ts`:
+
+```ts
+/**
+ * The key of an action's screen text, all namespaces included: `books.account.post` has `books.actions.account.post`.
+ * With `title` as its last word it is the heading of that kind of record.
+ */
+export const actionTextKey = (action: string) => action.replace('.', '.actions.')
+```
+
+Patch `src/modules/access/grant-form-data.ts`:
+
+```diff
+diff --git a/src/modules/access/grant-form-data.ts b/src/modules/access/grant-form-data.ts
+index d80ca85..840a5cd 100644
+--- a/src/modules/access/grant-form-data.ts
++++ b/src/modules/access/grant-form-data.ts
+@@ -1,5 +1,6 @@
+ import { getTranslations } from 'next-intl/server'
+ import 'server-only'
++import { actionTextKey } from './action-text'
+ import { requireUser } from './check'
+ import { offeredActions, type RecordRef } from './grants'
+ import { ownHouseholdUsers } from './households'
+@@ -15,8 +16,8 @@ export async function grantFormData(record?: RecordRef) {
+   const t = await getTranslations()
+   const kinds = Map.groupBy(await offeredActions(record), (name) => name.slice(0, name.lastIndexOf('.')))
+   const groups = [...kinds].map(([kind, names]) => ({
+-    heading: t(`${kind.replace('.', '.actions.')}.title`),
+-    boxes: names.map((name) => ({ name, label: t(name.replace('.', '.actions.')) })),
++    heading: t(actionTextKey(`${kind}.title`)),
++    boxes: names.map((name) => ({ name, label: t(actionTextKey(name)) })),
+   }))
+   return { users, groups }
+ }
+```
+
+Patch `src/modules/access/grant-lines.tsx`:
+
+```diff
+diff --git a/src/modules/access/grant-lines.tsx b/src/modules/access/grant-lines.tsx
+index 1cd59c1..ea258c1 100644
+--- a/src/modules/access/grant-lines.tsx
++++ b/src/modules/access/grant-lines.tsx
+@@ -1,5 +1,6 @@
+ import { Text } from '@/components/catalyst/text'
+ import { useTranslations } from 'next-intl'
++import { actionTextKey } from './action-text'
+ import type { GrantRow } from './grants'
+ 
+ /** What a grant opens, what it allows there, and until when. */
+@@ -10,7 +11,7 @@ export function GrantLines({ grant: { record, actions, endsOn } }: { grant: Gran
+     <>
+       <Text>{record ? record.label : t('access.grants.scopeAll')}</Text>
+       <Text>
+-        {actions.map((name) => t(name.replace('.', '.actions.'))).join(', ')}
++        {actions.map((name) => t(actionTextKey(name))).join(', ')}
+         {endsOn && ` · ${t('access.grants.until', { date: endsOn })}`}
+       </Text>
+     </>
+```
+
+Patch `src/modules/access/grants.ts`:
+
+```diff
+diff --git a/src/modules/access/grants.ts b/src/modules/access/grants.ts
+index 0c9db15..b89b178 100644
+--- a/src/modules/access/grants.ts
++++ b/src/modules/access/grants.ts
+@@ -11,6 +11,9 @@ import { cleanUsername } from './username'
+ /**
+  * One record that access is given to. The part that owns the record builds it from its own table; nothing in it comes
+  * from a browser. `kind` is the first two words of the record's actions, for example `books.account`.
++ *
++ * It has no taxpayer, so nothing here can check that the two belong together: whoever calls `mayGive`, `giveAccess` or
++ * `grantsOf` with a record passes the taxpayer stored on that record's row, never one from a form or an address.
+  */
+ export type RecordRef = { kind: string; id: string; label: string; owner?: string; private?: boolean }
+ 
+```
+
+Patch `src/components/ui/grant-form.tsx`:
+
+```diff
+diff --git a/src/components/ui/grant-form.tsx b/src/components/ui/grant-form.tsx
+index 5dc34d2..b895738 100644
+--- a/src/components/ui/grant-form.tsx
++++ b/src/components/ui/grant-form.tsx
+@@ -15,7 +15,7 @@ type Props = {
+   users: { username: string; displayName: string }[]
+   groups: { heading: string; boxes: { name: string; label: string }[] }[]
+   action: (previous: Result | null, form: FormData) => Promise<Result>
+-  /** Fields the page adds, such as the taxpayer's id. */
++  /** The id of what the grant is for. For a record that is the record's own id alone: the page's action loads the rest. */
+   hidden: Record<string, string>
+ }
+ 
+@@ -77,7 +77,7 @@ export function GrantForm({ users, groups, action, hidden }: Props) {
+       </div>
+ 
+       {groups.map(({ heading, boxes }) => (
+-        <Fieldset key={heading}>
++        <Fieldset key={boxes[0].name}>
+           <Legend>{heading}</Legend>
+           <CheckboxGroup className="mt-4">
+             {boxes.map(({ name, label }) => (
+```
+
+Patch `src/components/ui/take-back-button.tsx`:
+
+```diff
+diff --git a/src/components/ui/take-back-button.tsx b/src/components/ui/take-back-button.tsx
+index ea3862b..70e75e7 100644
+--- a/src/components/ui/take-back-button.tsx
++++ b/src/components/ui/take-back-button.tsx
+@@ -11,10 +11,12 @@ type Props = {
+   action: (previous: Result | null, form: FormData) => Promise<Result>
+   /** Fields the page adds, such as the record's id. */
+   hidden: Record<string, string>
++  /** The button's accessible name, which says whose access it ends. */
++  label?: string
+ }
+ 
+ /** Takes one grant back. */
+-export function TakeBackButton({ grantId, action, hidden }: Props) {
++export function TakeBackButton({ grantId, action, hidden, label }: Props) {
+   const t = useTranslations('access')
+   const [answer, submit, pending] = useActionState(action, null)
+ 
+@@ -23,7 +25,7 @@ export function TakeBackButton({ grantId, action, hidden }: Props) {
+       {Object.entries({ ...hidden, grantId }).map(([name, value]) => (
+         <input key={name} type="hidden" name={name} value={value} />
+       ))}
+-      <Button type="submit" outline disabled={pending}>
++      <Button type="submit" outline disabled={pending} aria-label={label}>
+         {t('grants.takeBack')}
+       </Button>
+       <FormError text={answer && !answer.ok ? t(answer.error) : undefined} />
+```
+
+Patch `src/app/(app)/households/taxpayers/[id]/access/page.tsx`:
+
+```diff
+diff --git a/src/app/(app)/households/taxpayers/[id]/access/page.tsx b/src/app/(app)/households/taxpayers/[id]/access/page.tsx
+index 66fd961..5bdbbc2 100644
+--- a/src/app/(app)/households/taxpayers/[id]/access/page.tsx
++++ b/src/app/(app)/households/taxpayers/[id]/access/page.tsx
+@@ -34,7 +34,12 @@ export default async function TaxpayerAccessPage({ params }: { params: Promise<{
+                   <Strong>{grant.holder.displayName}</Strong> ({grant.holder.username})
+                 </Text>
+                 <GrantLines grant={grant} />
+-                <TakeBackButton grantId={grant.id} action={takeBackTaxpayerGrant} hidden={{}} />
++                <TakeBackButton
++                  grantId={grant.id}
++                  action={takeBackTaxpayerGrant}
++                  hidden={{}}
++                  label={`${t('grants.takeBack')}: ${grant.holder.displayName}`}
++                />
+               </li>
+             ))}
+           </ul>
+```
+
+Patch `docs/development.md`:
+
+```diff
+diff --git a/docs/development.md b/docs/development.md
+index edf2030..4a0fd24 100644
+--- a/docs/development.md
++++ b/docs/development.md
+@@ -55,8 +55,14 @@ nothing and say nothing.
+ - Every page under `src/app/(app)/` calls `requireUser` first; a layout protects nothing. Every server action and every
+   function that reads data asks `can`, `authorize` or `requireUser` of `src/modules/access/check.ts` itself. An action
+   wraps its body in `guarded`, and a page returns `<Denied />` when `can` is false. A caller loads the record itself and
+-  takes `owner` and `private` from the stored row, never from a form or an address. A part declares its actions in
+-  `access_actions`, by its own migration.
++  takes `taxpayer`, `owner`, `private` and `id` from the stored row, never from a form or an address. A part declares its
++  actions in `access_actions`, by its own migration.
++- An action with the scope `taxpayer` can be given to another user, so it needs its texts in the part's screen text:
++  `actions.<kind>.title`, the heading of its kind, and `actions.<kind>.<verb>`. A test names a missing one.
++- A record's own screen lets a user give access to that record when `mayGive` of `src/modules/access/grants.ts` is true:
++  `GrantForm`, filled from `grantFormData(record)`, the list from `grantsOf`, and a `TakeBackButton` for each. The part's
++  own server actions load the record and pass it, with the taxpayer stored on it, to `giveAccess` and `takeBack`. A part
++  that deletes a record calls `removeRecordGrants` in the same transaction.
+ - `src/db/client.ts` is the one database client. It works on the server only.
+ - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not
+   copied. `src/components/catalyst/` holds the UI kit; its `README.md` says when a file there may be edited.
+@@ -67,7 +73,8 @@ nothing and say nothing.
+ 
+ - Database tests share one database and run one file after another. A test file that writes to it empties the tables
+   before each test, with `resetDatabase()` from `src/db/test-reset.ts`. `src/modules/access/test-support.ts` stands in for
+-  Next.js's cookies, headers and redirect, and adds households, users and taxpayers.
++  Next.js's cookies, headers and redirect, and adds households, users, taxpayers and grants. `resetDatabase()` keeps
++  `access_actions`, so a test that inserts invented actions there takes them out again in `afterAll`.
+ - Vitest runs without a browser's DOM, and no library for one is added. A component's test renders it to a string with
+   `renderToStaticMarkup` of `react-dom/server` and looks at the text; an async server component is called and awaited
+   first. What needs a click, typing or an effect is tested in a browser, in `tests/e2e/`. A rule worth testing by itself
+```
+
+Patch `docs/circuit/sectors/access.md`:
+
+```diff
+diff --git a/docs/circuit/sectors/access.md b/docs/circuit/sectors/access.md
+index 813a0de..8940965 100644
+--- a/docs/circuit/sectors/access.md
++++ b/docs/circuit/sectors/access.md
+@@ -18,7 +18,7 @@ Users, sign-in, households, taxpayers, and who may do what.
+ 
+ - Every other part asks the permission check in `src/modules/access/check.ts` and never decides access itself. Every page under the sidebar calls `requireUser` first, because a layout is not rendered again between pages. (#11)
+ - The authenticators' keys are encrypted with `SECRET_KEY`, which lies in the settings and not in the database, so a database without the settings has no working authenticator. (#11)
+-- Each part declares its actions, `<part>.<kind>.<verb>`, in `access_actions` by its own migration, with the scope `taxpayer` or `household`. (#11)
++- Each part declares its actions, `<part>.<kind>.<verb>`, in `access_actions` by its own migration, with the scope `taxpayer` or `household`. An action that can be given has its title and its label in the three languages. (#11, #12)
+ - A record kept under a taxpayer stores the taxpayer, never the household, so it moves with the taxpayer. (#11)
+ - A reference to a user, household or taxpayer never cascades on delete, so the database refuses to delete one that has records. Only `sessions`, `sign_in_attempts` and the actions of a grant cascade. (#11, #12)
+ - Wrong passwords lock a user only at the network address they came from, because a lock on the user would let one person shut another out. It relies on a proxy that writes `x-forwarded-for`. (#11)
+@@ -26,5 +26,5 @@ Users, sign-in, households, taxpayers, and who may do what.
+ - While a user is signed in, the language is the one stored with the user; the cookie counts only while nobody is. (#11)
+ - Grants only allow; no rule forbids. A private record is opened by a grant on that one record that its owner gave, and by nothing else. (#12)
+ - What is done inside a record is named under the record's kind: posting to an account is `books.account.post`. (#12)
+-- The part that owns a kind of record loads the record itself and passes it to the grant functions; nothing a browser says about a record is trusted. (#12)
++- The part that owns a kind of record loads the record itself, its taxpayer included, and passes both to the grant functions; nothing a browser says about a record is trusted. When it deletes the record, it calls `removeRecordGrants` in the same transaction. (#12)
+ - A grant, also one taken back, counts as a record: its holder, giver and taxpayer can no longer be deleted. (#12)
+```
+
+- [ ] **Step 3: See everything pass**
+
+Run: `npm test -- action-text.test.ts decide.test.ts access/grants.test.ts households.test.tsx grant-form-data.test.ts grant-form.test.tsx access/page.test.tsx`, `npm run typecheck`, `npm run lint`, `npm run test:e2e -- tests/e2e/access.spec.ts`
+Expected: PASS, and no message from the type checker or the linter. The browser test still finds the button by "Cabut", with which its name begins.
+
+Run: `npm test -- grant-form.test.tsx access/page.test.tsx --silent=false`
+Expected: PASS without a line that holds `ENVIRONMENT_FALLBACK`.
+
+Run: `python3 <pitcall>/scripts/circuit.py check`
+Expected: ok.
+
+- [ ] **Step 4: Prove the tests**
+
+One break at a time; run the named file, note the failure, restore with `git checkout -- <file>` after the commit of step 5, or by taking the file from the brief again before it. The last two files are not this task's to change: the break is all that touches them.
+
+1. `action-text.ts`: return `action` unchanged. Fails: "every action that can be given has its title and its label in every language" (`action-text.test.ts`), and "shows the keeper who has access …" (`access/page.test.tsx`).
+2. `messages/zh/access.json`: rename the key `actions.taxpayer.title`. Fails: `action-text.test.ts`, naming `zh: access.actions.taxpayer.title`.
+3. `take-back-button.tsx`: drop `aria-label={label}`. Fails: `grant-form.test.tsx` and `access/page.test.tsx`.
+4. `grants.ts`, `giveAccess`: insert the grant with `db` in place of `trx`. Fails: "giving and taking back are undone …" (`access/grants.test.ts`).
+5. `grants.ts`, `takeBack`: update the grant with `db` in place of `trx`. Fails: the same test.
+6. `src/modules/access/decide.ts`: a grant on the whole taxpayer opens a private record when its giver is the record's owner, `if (grant.record_id === null) return !isPrivate || grant.given_by === owner`. Fails: `decide.test.ts`, at the new line.
+
+The React key of the form's groups has no test: rendering to a string reports no key that comes twice, and the project has no DOM library. It is seen by reading.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src docs/development.md docs/circuit
+git commit -m "fix: what the review of the access policies found (#12)"
+```
