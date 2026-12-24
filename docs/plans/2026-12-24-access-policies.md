@@ -2257,7 +2257,7 @@ What review #1 found and the spec's Amendment 2 (version 8) orders. The amendmen
 `python3 <take.py> <brief> src/modules/access/action-text.test.ts src/modules/access/decide.test.ts src/modules/access/grants.test.ts src/modules/access/households.test.tsx src/components/ui/grant-form.test.tsx "src/app/(app)/households/taxpayers/[id]/access/page.test.tsx"`
 
 Run: `npm test -- action-text.test.ts decide.test.ts access/grants.test.ts households.test.tsx grant-form.test.tsx access/page.test.tsx`
-Expected: FAIL. `action-text.test.ts` cannot be resolved; "the button to take a grant back can be told from the others by its name" and "shows the keeper who has access …" fail on the missing `aria-label`. The new lines in `decide.test.ts` and `grants.test.ts` pass at once, because the code is right already: step 4 shows them failing.
+Expected: FAIL. `action-text.test.ts` cannot be resolved; "the button to take a grant back can be told from the others by its name" and "shows the keeper who has access …" fail on the missing `aria-label`. The new lines in `decide.test.ts` and `grants.test.ts` pass at once, because the code is right already: step 5 shows them failing.
 
 File `src/modules/access/action-text.test.ts`:
 
@@ -2673,9 +2673,16 @@ Expected: PASS without a line that holds `ENVIRONMENT_FALLBACK`.
 Run: `python3 <pitcall>/scripts/circuit.py check`
 Expected: ok.
 
-- [ ] **Step 4: Prove the tests**
+- [ ] **Step 4: Commit**
 
-One break at a time; run the named file, note the failure, restore with `git checkout -- <file>` after the commit of step 5, or by taking the file from the brief again before it. The last two files are not this task's to change: the break is all that touches them.
+```bash
+git add src docs/development.md docs/circuit
+git commit -m "fix: what the review of the access policies found (#12)"
+```
+
+- [ ] **Step 5: Prove the tests**
+
+After the commit, so that `git checkout -- <file>` gives back exactly what was committed. One break at a time: run the named file, note the failure, restore with `git checkout -- <file>`, and see that `git status --short` is empty before the next. Breaks 2 and 6 are in files this task does not change; nothing of any break is ever committed.
 
 1. `action-text.ts`: return `action` unchanged. Fails: "every action that can be given has its title and its label in every language" (`action-text.test.ts`), and "shows the keeper who has access …" (`access/page.test.tsx`).
 2. `messages/zh/access.json`: rename the key `actions.taxpayer.title`. Fails: `action-text.test.ts`, naming `zh: access.actions.taxpayer.title`.
@@ -2685,10 +2692,3 @@ One break at a time; run the named file, note the failure, restore with `git che
 6. `src/modules/access/decide.ts`: a grant on the whole taxpayer opens a private record when its giver is the record's owner, `if (grant.record_id === null) return !isPrivate || grant.given_by === owner`. Fails: `decide.test.ts`, at the new line.
 
 The React key of the form's groups has no test: rendering to a string reports no key that comes twice, and the project has no DOM library. It is seen by reading.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add src docs/development.md docs/circuit
-git commit -m "fix: what the review of the access policies found (#12)"
-```
