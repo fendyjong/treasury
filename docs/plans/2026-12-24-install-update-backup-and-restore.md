@@ -769,8 +769,8 @@ checkout_commit() { git -C "$checkout" rev-parse HEAD; }
 write_running() {
   mkdir -p "$state_dir"
   # Beside it first: on a full disk the old one has to stay whole, or no container can be started.
-  echo "TREASURY_COMMIT=$1" >"$state_dir/running.env.new"
-  mv --force "$state_dir/running.env.new" "$state_dir/running.env"
+  echo "TREASURY_COMMIT=$1" >"$state_dir/running.env.new" &&
+    mv --force "$state_dir/running.env.new" "$state_dir/running.env"
 }
 
 # The mark: the comment on the database `treasury` names the commit it was installed or updated to. It moves with the
@@ -1963,11 +1963,11 @@ give_up() {
   # A signal may have ended a function that had set it to the new version, which must not run on the old database.
   export TREASURY_COMMIT=$old
   say "failed while $doing" >&2
-  git -C "$checkout" reset --quiet --keep "$old" || say "the checkout could not be set back to $old" >&2
+  "${apart[@]}" git -C "$checkout" reset --quiet --keep "$old" || say "the checkout could not be set back to $old" >&2
   read_mark
   if [ "$mark" != "$old" ]; then
     # The swap did happen, and only its answer was lost; or the database cannot be read at all.
-    [ -z "$mark" ] || git -C "$checkout" reset --quiet --keep "$mark"
+    [ -z "$mark" ] || "${apart[@]}" git -C "$checkout" reset --quiet --keep "$mark"
     say 'the database is that of the new version already, or cannot be read: run ops/update.sh again' >&2
     exit 1
   fi
@@ -1994,6 +1994,8 @@ main() {
   old=$mark
 
   trap give_up EXIT
+  # So that a second signal cannot end the script before `give_up` begins.
+  trap 'exit 1' INT TERM HUP
   doing='getting the new version'
   git -C "$checkout" pull --quiet --ff-only
   new=$(checkout_commit)
@@ -2099,8 +2101,8 @@ checkout_commit() { git -C "$checkout" rev-parse HEAD; }
 write_running() {
   mkdir -p "$state_dir"
   # Beside it first: on a full disk the old one has to stay whole, or no container can be started.
-  echo "TREASURY_COMMIT=$1" >"$state_dir/running.env.new"
-  mv --force "$state_dir/running.env.new" "$state_dir/running.env"
+  echo "TREASURY_COMMIT=$1" >"$state_dir/running.env.new" &&
+    mv --force "$state_dir/running.env.new" "$state_dir/running.env"
 }
 
 # The mark: the comment on the database `treasury` names the commit it was installed or updated to. It moves with the
