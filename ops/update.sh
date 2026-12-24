@@ -11,10 +11,11 @@ copy_running() {
 # Runs when a step before the swap fails: the old version goes on. The checkout goes back first, because the new version may
 # have a database server that does not start.
 give_up() {
+  go_on_to_the_end
   trap - EXIT
-  # A second Ctrl-C would leave treasury stopped.
-  trap '' INT TERM HUP
   set +e
+  # A signal may have ended a function that had set it to the new version, which must not run on the old database.
+  export TREASURY_COMMIT=$old
   say "failed while $doing" >&2
   git -C "$checkout" reset --quiet --keep "$old" || say "the checkout could not be set back to $old" >&2
   read_mark
@@ -40,7 +41,9 @@ remove_old_images() {
 main() {
   on_main || die 'the checkout is not on the branch main'
   [ -z "$(git -C "$checkout" status --porcelain)" ] || die 'the checkout has changes of its own'
+  trap 'say "the database cannot be read. If an update was cut off: git pull --ff-only, then ops/update.sh again" >&2' EXIT
   read_mark
+  trap - EXIT
   [ -n "$mark" ] || die 'treasury is not installed here: run ops/install.sh, or ops/restore.sh when there are backups'
   old=$mark
 
