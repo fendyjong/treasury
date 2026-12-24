@@ -64,6 +64,11 @@ ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scri
   --household "<name>" --country <two letters, such as ID> --username <user name> --display-name "<name>"
 ```
 
+Then see that treasury tells devices apart. On one device, signed out, sign in with a wrong password until it says that there
+were too many attempts; this ends by itself after 15 minutes. On another device the same user must still be able to sign in.
+When that one is locked too, Tailscale does not pass on who is asking, and anybody on the network could lock everybody out:
+report it before you enter anything real.
+
 ## The private network
 
 Done once, in the [admin console of Tailscale](https://login.tailscale.com/admin). If you use Tailscale for something else
@@ -203,7 +208,10 @@ but the next fault of the server could lose what is new since the date in the te
    - **The second machine does not answer:** is it on? When its address changed, change `BACKUP_HOME`, make `known_hosts`
      anew as [above](#the-second-machine), and run `ops/install.sh`.
    - **Google refuses:** see "The permission has ended" [above](#google-drive).
-   - **The place is full:** make room there. The disk of the server is full: `docker image prune` and `df -h` help.
+   - **The place is full:** make room there.
+   - **The disk of the server is full:** `df -h` shows it. `docker image prune` helps, and `docker builder prune` helps more,
+     because every update leaves something in Docker's build cache. Both clean up after everything on that server, not after
+     treasury only, and neither removes anything that runs.
    - **`backup` does not run at all:** `ops/install.sh` starts what stands still.
 3. Make a backup by hand, as above. When it works, the text is gone at the next page that is loaded in full. When a trial was
    the reason, make a trial by hand too.
@@ -212,6 +220,9 @@ but the next fault of the server could lose what is new since the date in the te
 
 A restore puts the whole of treasury back to the time of the backup: **whatever was entered since then is gone from the
 page.** The present database is kept under the name `treasury_before` until the next update or restore.
+
+**What was taken away since then counts again too:** a user who was switched off, access that was taken back, a sign-in that
+was reset. Do each of these again right after the restore.
 
 **On the same server:**
 

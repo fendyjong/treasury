@@ -105,6 +105,8 @@ test('names the older of the last good backups in the time zone of the settings,
   await writeFile(path.join(folder, 'home.ok'), '2026-03-09T18:00:00Z\n')
   await writeFile(path.join(folder, 'cloud.ok'), '2026-03-11T18:00:00Z\n')
   expect(await shown()).toContain('Last good backup: March 10, 2026. Tell')
+  await writeFile(path.join(folder, 'home.ok'), '2026-03-12T18:00:00Z\n')
+  expect(await shown()).toContain('Last good backup: March 12, 2026. Tell')
   await rm(path.join(folder, 'cloud.ok'))
   expect(await shown()).toContain('Last good backup: –. Tell')
 })
