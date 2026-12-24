@@ -1,21 +1,48 @@
 import { db } from '@/db/client'
+import { cache } from 'react'
 import 'server-only'
 import type { Resource } from './check'
+import { isLive, itsActions } from './grant-sql'
 import type { User } from './session'
 
 const IN_OWN_HOUSEHOLD = ['access.household.view', 'access.user.view', 'access.taxpayer.create']
 
-/** The built-in rule until policies come (#12): a user acts on what is their own and on nothing else. */
-export async function decide(user: User, action: string, resource: Resource): Promise<boolean> {
-  if ('household' in resource) return resource.household === user.householdId && IN_OWN_HOUSEHOLD.includes(action)
+// React keeps the answers of the next two for one render, so a page that lists many records of one taxpayer asks the
+// database once. A server action asks again at each call.
 
-  if (resource.owner === user.id) return true
-  if (resource.private && resource.owner) return false
+/** Whether the user is the taxpayer's keeper. */
+export const keeps = cache(async (user: string, taxpayer: string) => {
   const kept = await db
     .selectFrom('taxpayers')
     .select('id')
-    .where('id', '=', resource.taxpayer)
-    .where('keeper_user_id', '=', user.id)
+    .where('id', '=', taxpayer)
+    .where('keeper_user_id', '=', user)
     .executeTakeFirst()
   return kept !== undefined
+})
+
+const liveGrants = cache((user: string) =>
+  db
+    .selectFrom('access_grants')
+    .select(['taxpayer_id', 'record_id', 'given_by', itsActions.as('actions')])
+    .where('to_user_id', '=', user)
+    .where(isLive)
+    .execute()
+)
+
+/** The rule: a user acts on what is their own, and on what a live grant gives them. */
+export async function decide(user: User, action: string, resource: Resource): Promise<boolean> {
+  if ('household' in resource) return resource.household === user.householdId && IN_OWN_HOUSEHOLD.includes(action)
+
+  const { taxpayer, owner, id } = resource
+  if (owner === user.id) return true
+  // Without an owner nobody keeps it private.
+  const isPrivate = resource.private && owner !== undefined
+  if (!isPrivate && (await keeps(user.id, taxpayer))) return true
+
+  return (await liveGrants(user.id)).some((grant) => {
+    if (grant.taxpayer_id !== taxpayer || !grant.actions.includes(action)) return false
+    if (grant.record_id === null) return !isPrivate
+    return grant.record_id === id && (!isPrivate || grant.given_by === owner)
+  })
 }

@@ -58,8 +58,14 @@ How to run treasury for real is in [operations.md](operations.md).
 - Every page under `src/app/(app)/` calls `requireUser` first; a layout protects nothing. Every server action and every
   function that reads data asks `can`, `authorize` or `requireUser` of `src/modules/access/check.ts` itself. An action
   wraps its body in `guarded`, and a page returns `<Denied />` when `can` is false. A caller loads the record itself and
-  takes `owner` and `private` from the stored row, never from a form or an address. A part declares its actions in
-  `access_actions`, by its own migration.
+  takes `taxpayer`, `owner`, `private` and `id` from the stored row, never from a form or an address. A part declares its
+  actions in `access_actions`, by its own migration.
+- An action with the scope `taxpayer` can be given to another user, so it needs its texts in the part's screen text:
+  `actions.<kind>.title`, the heading of its kind, and `actions.<kind>.<verb>`. A test names a missing one.
+- A record's own screen lets a user give access to that record when `mayGive` of `src/modules/access/grants.ts` is true:
+  `GrantForm`, filled from `grantFormData(record)`, the list from `grantsOf`, and a `TakeBackButton` for each. The part's
+  own server actions load the record and pass it, with the taxpayer stored on it, to `giveAccess` and `takeBack`. A part
+  that deletes a record calls `removeRecordGrants` in the same transaction.
 - `src/db/client.ts` is the one database client. It works on the server only.
 - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not
   copied. `src/components/catalyst/` holds the UI kit; its `README.md` says when a file there may be edited.
@@ -70,7 +76,8 @@ How to run treasury for real is in [operations.md](operations.md).
 
 - Database tests share one database and run one file after another. A test file that writes to it empties the tables
   before each test, with `resetDatabase()` from `src/db/test-reset.ts`. `src/modules/access/test-support.ts` stands in for
-  Next.js's cookies, headers and redirect, and adds households, users and taxpayers.
+  Next.js's cookies, headers and redirect, and adds households, users, taxpayers and grants. `resetDatabase()` keeps
+  `access_actions`, so a test that inserts invented actions there takes them out again in `afterAll`.
 - Vitest runs without a browser's DOM, and no library for one is added. A component's test renders it to a string with
   `renderToStaticMarkup` of `react-dom/server` and looks at the text; an async server component is called and awaited
   first. What needs a click, typing or an effect is tested in a browser, in `tests/e2e/`. A rule worth testing by itself

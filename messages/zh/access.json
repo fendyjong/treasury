@@ -44,5 +44,34 @@
     "isSelf": "这是我本人",
     "save": "保存",
     "nameLength": "名称长度须为 1 至 100 个字符。"
+  },
+  "grants": {
+    "title": "访问权限",
+    "give": "授予访问权限",
+    "to": "授予对象",
+    "username": "用户名",
+    "scopeAll": "该纳税人名下的全部记录",
+    "preset": {
+      "view": "仅查看",
+      "bookkeeping": "记账",
+      "everything": "全部"
+    },
+    "endsOn": "截止日期（可选）",
+    "until": "至 {date}",
+    "save": "保存",
+    "takeBack": "收回",
+    "none": "尚未授予任何访问权限。",
+    "givenToYou": "授予您的访问权限",
+    "userNotFound": "找不到该用户。",
+    "self": "不能向自己授予访问权限。",
+    "noActions": "请至少选择一项操作。",
+    "endInPast": "截止日期无效或已过。"
+  },
+  "actions": {
+    "taxpayer": {
+      "title": "纳税人",
+      "view": "查看纳税人",
+      "edit": "重命名纳税人"
+    }
   }
 }
