@@ -121,9 +121,19 @@ jobs:
           echo "$count findings"
           test "$count" -eq 0
 
+  ops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Installs, backs up, restores and updates treasury in containers of its own.
+      - run: bash ops/test.sh
+
   ci:
     if: always()
-    needs: [check, secrets, audit, codeql]
+    needs: [check, secrets, audit, codeql, ops]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -131,5 +141,5 @@ jobs:
     steps:
       - name: Every job succeeded
         run: |
-          echo "check, secrets, audit, codeql: $RESULTS"
-          test "$RESULTS" = 'success success success success'
+          echo "check, secrets, audit, codeql, ops: $RESULTS"
+          test "$RESULTS" = 'success success success success success'

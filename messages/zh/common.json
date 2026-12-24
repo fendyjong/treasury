@@ -11,5 +11,6 @@
     "close": "关闭导航"
   },
   "notAvailableYet": "尚未开放",
-  "language": "语言"
+  "language": "语言",
+  "backupStale": "备份出现问题。上次成功备份：{date}。请告知负责服务器的人。"
 }

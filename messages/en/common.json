@@ -11,5 +11,6 @@
     "close": "Close navigation"
   },
   "notAvailableYet": "Not available yet",
-  "language": "Language"
+  "language": "Language",
+  "backupStale": "Backups are not working. Last good backup: {date}. Tell the person who runs the server."
 }
