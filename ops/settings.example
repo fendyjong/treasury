@@ -1,0 +1,15 @@
+# The settings of the server. ops/install.sh copies this file to ~/.config/treasury/prod/settings.env; fill it in there.
+# The database's password. ops/install.sh fills it in.
+POSTGRES_PASSWORD=
+# Protects every authenticator key. ops/install.sh fills it in. Keep it on paper too: without it nobody can sign in.
+SECRET_KEY=
+# The backups' password. ops/install.sh fills it in. Keep it on paper too: without it no backup can be read.
+RESTIC_PASSWORD=
+# The server's time zone by its full name, such as Asia/Jakarta.
+TZ=
+# A key from Tailscale for one device with the tag tag:treasury.
+TS_AUTHKEY=
+# The second machine at home: sftp:<user>@<machine>:<folder>
+BACKUP_HOME=
+# The cloud: rclone:<name>:<folder>, with the name that rclone.conf gives it.
+BACKUP_CLOUD=

@@ -1,0 +1,77 @@
+{
+  "signIn": {
+    "title": "Sign in",
+    "username": "User name",
+    "password": "Password",
+    "code": "Authenticator code",
+    "submit": "Sign in",
+    "failed": "Wrong user name, password or code.",
+    "locked": "Too many attempts. Try again in 15 minutes.",
+    "firstTime": "First time? Use your setup code"
+  },
+  "setup": {
+    "title": "Set up your account",
+    "setupCode": "Setup code",
+    "continue": "Continue",
+    "invalid": "Wrong user name or setup code, or the code has expired.",
+    "newPassword": "New password",
+    "repeatPassword": "Repeat password",
+    "passwordLength": "The password needs 12 to 200 characters.",
+    "passwordMismatch": "The two passwords differ.",
+    "scan": "Scan this code with your authenticator app, or type the key.",
+    "key": "Key",
+    "confirmCode": "Code from the app",
+    "codeWrong": "Wrong code. Try the next one.",
+    "finish": "Finish"
+  },
+  "signOut": "Sign out",
+  "denied": "You do not have access.",
+  "error": {
+    "generic": "Something went wrong. Try again."
+  },
+  "household": {
+    "country": "Country",
+    "users": "Users"
+  },
+  "taxpayers": {
+    "title": "Taxpayers",
+    "none": "No taxpayers yet.",
+    "add": "Add taxpayer",
+    "name": "Name",
+    "kind": "Kind",
+    "person": "Person",
+    "business": "Business",
+    "isSelf": "This is me",
+    "save": "Save",
+    "nameLength": "The name needs 1 to 100 characters."
+  },
+  "grants": {
+    "title": "Access",
+    "give": "Give access",
+    "to": "To",
+    "username": "User name",
+    "scopeAll": "Everything under this taxpayer",
+    "preset": {
+      "view": "View only",
+      "bookkeeping": "Bookkeeping",
+      "everything": "Everything"
+    },
+    "endsOn": "Ends on (optional)",
+    "until": "until {date}",
+    "save": "Save",
+    "takeBack": "Take back",
+    "none": "No access given yet.",
+    "givenToYou": "Given to you",
+    "userNotFound": "No such user.",
+    "self": "You cannot give access to yourself.",
+    "noActions": "Choose at least one action.",
+    "endInPast": "The end date is not valid or is in the past."
+  },
+  "actions": {
+    "taxpayer": {
+      "title": "Taxpayer",
+      "view": "View the taxpayer",
+      "edit": "Rename the taxpayer"
+    }
+  }
+}
