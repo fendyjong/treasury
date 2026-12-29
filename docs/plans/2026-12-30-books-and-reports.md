@@ -2723,7 +2723,7 @@ test('two accounts added at once with one code: one is told that it is used', as
 **Interfaces:**
 - Depends: 1, 3
 - Model: standard
-- Consumes: `money.ts`, `today.ts` and `standard-chart.ts` of Task 1; `booksOf`, `currentEntries`, `isVisible`, `viewableAccounts`, `hiddenCount`, `mayEnter`, `ledgerOf`, `entryOf`, `journalOf` and `test-support.ts` of Task 3.
+- Consumes: `money.ts`, `today.ts` and `standard-chart.ts` of Task 1; `booksOf`, `currentEntries`, `isVisible`, `viewableAccounts`, `hiddenCount`, `mayEnter`, `ledgerOf`, `entryOf`, `journalOf`, `openBooks`, `saveEntry`, `cancelEntry`, `storedAccount` and `test-support.ts` of Task 3.
 - Produces: `reports`, `isReport`, `reportTitle`, `reportDates(address, zone)`, `balanceSheet(taxpayer, asOf)`, `profitLoss(taxpayer, period)`, `cashFlow(taxpayer, period)`, each null for a user without `books.report.view`, `hiddenFrom(report, taxpayer, dates)`, `ownZone()`, `combined(report, dates)`, types `Report`, `ReportDates`, `Section`.
 
 - [ ] **Step 1: Take over the tests and see them fail**
@@ -4396,12 +4396,12 @@ Commit first. Then make each break listed below, run its test, quote the failing
 
 **The breaks of this task**, after its commit, one at a time, each put back with `git checkout -- <file>`:
 
-- `src/app/(app)/books/[taxpayer]/accounts/[account]/page.tsx`: replace ``visible && maySeeEntries`` by ``visible``; run `npm test -- src/app/(app)/books`
-- `src/app/(app)/books/[taxpayer]/accounts/[account]/page.tsx`: replace ``account: id, to: period.to`` by ``account: id, ...period``; run `npm test -- src/app/(app)/books`
-- `src/app/(app)/books/[taxpayer]/entries/[entry]/page.tsx`: replace ``mayCancel && !current.cancelled`` by ``mayCancel``; run `npm test -- src/app/(app)/books`
-- `src/app/(app)/books/[taxpayer]/entries/new/page.tsx`: replace ``.filter(({ archived_at }) => !archived_at)`` by nothing; run `npm test -- src/app/(app)/books`
-- `src/app/(app)/books/[taxpayer]/page.tsx`: replace ``if (!books) return <Denied />`` by ``if (!books) return <NotOpened />``; run `npm test -- src/app/(app)/books`
-- `src/app/(app)/books/[taxpayer]/reports/[report]/page.tsx`: replace ``<Hidden count={await hiddenFrom(report, taxpayer, dates)} />`` by nothing; run `npm test -- src/app/(app)/books`
+- `src/app/(app)/books/[taxpayer]/accounts/[account]/page.tsx`: replace ``visible && maySeeEntries`` by ``visible``; run `npm test -- "src/app/(app)/books"`
+- `src/app/(app)/books/[taxpayer]/accounts/[account]/page.tsx`: replace ``account: id, to: period.to`` by ``account: id, ...period``; run `npm test -- "src/app/(app)/books"`
+- `src/app/(app)/books/[taxpayer]/entries/[entry]/page.tsx`: replace ``mayCancel && !current.cancelled`` by ``mayCancel``; run `npm test -- "src/app/(app)/books"`
+- `src/app/(app)/books/[taxpayer]/entries/new/page.tsx`: replace ``.filter(({ archived_at }) => !archived_at)`` by nothing; run `npm test -- "src/app/(app)/books"`
+- `src/app/(app)/books/[taxpayer]/page.tsx`: replace ``if (!books) return <Denied />`` by ``if (!books) return <NotOpened />``; run `npm test -- "src/app/(app)/books"`
+- `src/app/(app)/books/[taxpayer]/reports/[report]/page.tsx`: replace ``<Hidden count={await hiddenFrom(report, taxpayer, dates)} />`` by nothing; run `npm test -- "src/app/(app)/books"`
 
 **The code of this task:**
 
