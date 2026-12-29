@@ -1,8 +1,11 @@
-// Builds the app and runs the browser tests against it, on a database and a port of their own.
+// Builds the app and runs the browser tests against it, on a database, a folder for files and a port of their own.
 // Run it as `npm run test:e2e`; arguments go to Playwright.
 import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { createDatabase, dropDatabase } from './db-admin.mjs'
 import { migrate } from './migrate.mjs'
 
@@ -24,12 +27,14 @@ function run(env, command, ...args) {
 
 try {
   const address = await createDatabase('treasury_test')
+  const files = await mkdtemp(path.join(tmpdir(), 'treasury-files-'))
   try {
     await migrate(address)
-    const env = { ...process.env, DATABASE_URL: address }
+    const env = { ...process.env, DATABASE_URL: address, FILES_DIR: files }
     run(env, 'npm', 'run', 'build')
     run({ ...env, PORT: await freePort() }, 'npx', '--no-install', 'playwright', 'test', ...process.argv.slice(2))
   } finally {
+    await rm(files, { recursive: true, force: true })
     await dropDatabase(address)
   }
 } catch (error) {

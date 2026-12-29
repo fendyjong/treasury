@@ -56,6 +56,18 @@ export interface AccessGrants {
   to_user_id: string
 }
 
+export interface Files {
+  created_at: Generated<Timestamp>
+  id: string
+  name: string
+  record_id: string
+  record_kind: string
+  sha256: Buffer
+  size: number
+  type: string
+  uploaded_by: string
+}
+
 export interface Households {
   country: string
   created_at: Generated<Timestamp>
@@ -114,6 +126,7 @@ export interface DB {
   access_events: AccessEvents
   access_grant_actions: AccessGrantActions
   access_grants: AccessGrants
+  files: Files
   households: Households
   schema_migrations: SchemaMigrations
   sessions: Sessions
