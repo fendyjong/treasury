@@ -1,0 +1,182 @@
+import { db } from '@/db/client'
+import type { DB } from '@/db/types'
+import { can, requireUser, type User } from '@/modules/access/check'
+import { removeRecordGrants, type RecordRef } from '@/modules/access/grants'
+import { cleanName } from '@/modules/access/username'
+import { sql, type Transaction } from 'kysely'
+import { DatabaseError } from 'pg'
+import 'server-only'
+import { booksOf, closed, lockBooks, refused, type Answer } from './ledger'
+import { flows, types, type Flow } from './standard-chart'
+import type { Period } from './today'
+import { accountsOf, currentEntries, isVisible, resourceOf, viewableAccounts, type Account } from './visible'
+
+export const LINES_PER_PAGE = 100
+
+/** An account of the taxpayer that the signed-in user may see, or null. */
+export async function accountOf(taxpayer: string, id: string) {
+  return (await viewableAccounts(taxpayer)).find((account) => account.id === id) ?? null
+}
+
+/** An account of the taxpayer as it is stored, for this part's own code only: it asks for no permission. */
+export async function storedAccount(taxpayer: string, id: string) {
+  return (await accountsOf(taxpayer)).find((account) => account.id === id) ?? null
+}
+
+/** An account as the grants of `access` know it. */
+export const recordOf = ({ id, code, name, is_cash, owner_user_id, private: isPrivate }: Account): RecordRef => ({
+  kind: 'books.account',
+  id,
+  label: `${code} ${name}`,
+  ...(is_cash && { owner: owner_user_id!, private: isPrivate }),
+})
+
+/**
+ * The lines on an account that count, oldest first, with the balance after each. A cash account shows all of its lines,
+ * like a bank statement; any other account those of visible entries.
+ */
+export async function ledgerOf(account: Account, { from, to }: Period, page: number) {
+  const { id, taxpayer_id, type, is_cash } = account
+  if (!(await can('books.account.view', resourceOf(account)))) return { lines: [], more: false }
+  const visible = isVisible(await viewableAccounts(taxpayer_id))
+  const change = type === 'asset' || type === 'expense' ? sql`l.debit - l.credit` : sql`l.credit - l.debit`
+  let all = currentEntries(taxpayer_id)
+    .innerJoin('books_lines as l', 'l.version_id', 'v.id')
+    .where('l.account_id', '=', id)
+    .where('v.cancelled', '=', false)
+    .select(['l.id', 'l.position', 'l.memo', 'l.debit', 'l.credit', 'e.id as entry', 'e.number', 'v.description'])
+    .select([
+      sql<string>`v.entry_date::text`.as('date'),
+      visible.as('visible'),
+      // Over every line, also those before `from` and on earlier pages.
+      sql<string>`sum(${change}) over (order by v.entry_date, e.number, l.position)`.as('balance'),
+    ])
+  if (!is_cash) all = all.where(visible)
+  if (to) all = all.where('v.entry_date', '<=', sql<Date>`${to}::date`)
+
+  let shown = db.selectFrom(all.as('line')).selectAll()
+  if (from) shown = shown.where('date', '>=', from)
+  const lines = await shown
+    .orderBy('date')
+    .orderBy('number')
+    .orderBy('position')
+    .limit(LINES_PER_PAGE + 1)
+    .offset((page - 1) * LINES_PER_PAGE)
+    .execute()
+  return { lines: lines.slice(0, LINES_PER_PAGE), more: lines.length > LINES_PER_PAGE }
+}
+
+export type AccountFields = { code: string; name: string; flow: string }
+
+function cleanFields(fields: AccountFields) {
+  const code = fields.code.trim()
+  const name = cleanName(fields.name)
+  return name && /^[0-9A-Za-z.-]{1,10}$/.test(code) ? { code, name } : null
+}
+
+const isFlow = (flow: string): flow is Flow => flows.some((one) => one === flow)
+
+/** Runs a change while the books are locked. A code that another account has makes it a refusal. */
+async function underLock(taxpayer: string, run: (trx: Transaction<DB>) => Promise<Answer>): Promise<Answer> {
+  try {
+    return await db.transaction().execute(async (trx) => {
+      await lockBooks(trx, taxpayer)
+      return run(trx)
+    })
+  } catch (error) {
+    if (error instanceof DatabaseError && error.constraint === 'books_accounts_code_once')
+      return refused('accounts.codeTaken')
+    throw error
+  }
+}
+
+/** `owner` is empty when the form does not ask for it, and then the keeper. */
+export async function addAccount(
+  taxpayer: string,
+  fields: AccountFields & { type: string; isCash: boolean; owner: string }
+): Promise<Answer> {
+  const user = await requireUser()
+  const refusal = await closed(taxpayer)
+  if (refusal) return refusal
+  const { keeperId } = (await booksOf(taxpayer))!
+  if (!(await can('books.account.create', { taxpayer }))) return refused('denied')
+
+  const type = types.find((one) => one === fields.type)
+  if (!type) return refused('denied')
+  const is_cash = type === 'asset' && fields.isCash
+  const owner = fields.owner || keeperId
+  if (is_cash ? owner !== keeperId && owner !== user.id : !isFlow(fields.flow)) return refused('denied')
+  const clean = cleanFields(fields)
+  if (!clean) return refused('accounts.invalid')
+
+  return underLock(taxpayer, async (trx) => {
+    await trx
+      .insertInto('books_accounts')
+      .values({
+        ...clean,
+        taxpayer_id: taxpayer,
+        type,
+        is_cash,
+        flow: is_cash ? 'operating' : fields.flow,
+        owner_user_id: is_cash ? owner : null,
+        // The keeper's grants would open it otherwise, and only its owner may do that.
+        private: is_cash && owner !== keeperId,
+      })
+      .execute()
+    return { ok: true }
+  })
+}
+
+/** Loads the account, asks whether the signed-in user may, and runs the change while the books are locked. */
+async function onAccount(
+  taxpayer: string,
+  id: string,
+  may: (account: Account, user: User) => Promise<boolean> | boolean,
+  run: (trx: Transaction<DB>, account: Account, user: User) => Promise<Answer>
+): Promise<Answer> {
+  const user = await requireUser()
+  const refusal = await closed(taxpayer)
+  if (refusal) return refusal
+  const account = await storedAccount(taxpayer, id)
+  if (!account || !(await may(account, user))) return refused('denied')
+  return underLock(taxpayer, (trx) => run(trx, account, user))
+}
+
+const change = async (trx: Transaction<DB>, id: string, set: Partial<Omit<Account, 'id'>>): Promise<Answer> => {
+  const { numUpdatedRows } = await trx.updateTable('books_accounts').set(set).where('id', '=', id).executeTakeFirst()
+  // Somebody removed it in the meantime.
+  return numUpdatedRows ? { ok: true } : refused('denied')
+}
+
+export async function changeAccount(taxpayer: string, id: string, fields: AccountFields): Promise<Answer> {
+  const mayEdit = (account: Account) => can('books.account.edit', resourceOf(account))
+  return onAccount(taxpayer, id, mayEdit, async (trx, { is_cash }) => {
+    if (!is_cash && !isFlow(fields.flow)) return refused('denied')
+    const clean = cleanFields(fields)
+    if (!clean) return refused('accounts.invalid')
+    return change(trx, id, is_cash ? clean : { ...clean, flow: fields.flow as Flow })
+  })
+}
+
+/** Only the owner of a cash account decides whether it is private. */
+export async function setPrivate(taxpayer: string, id: string, isPrivate: boolean): Promise<Answer> {
+  const isOwner = ({ owner_user_id }: Account, user: User) => owner_user_id === user.id
+  return onAccount(taxpayer, id, isOwner, (trx) => change(trx, id, { private: isPrivate }))
+}
+
+const mayRemove = (account: Account) => can('books.account.delete', resourceOf(account))
+
+/** Deletes an account, or archives it when any version of an entry has a line on it. */
+export async function removeAccount(taxpayer: string, id: string): Promise<Answer> {
+  return onAccount(taxpayer, id, mayRemove, async (trx, _, user) => {
+    const line = await trx.selectFrom('books_lines').select('id').where('account_id', '=', id).executeTakeFirst()
+    if (line) return change(trx, id, { archived_at: new Date() })
+    await removeRecordGrants('books.account', id, user, trx)
+    await trx.deleteFrom('books_accounts').where('id', '=', id).execute()
+    return { ok: true }
+  })
+}
+
+export async function unarchiveAccount(taxpayer: string, id: string): Promise<Answer> {
+  return onAccount(taxpayer, id, mayRemove, (trx) => change(trx, id, { archived_at: null }))
+}
