@@ -1,0 +1,15 @@
+{
+  "title": "Berkas",
+  "none": "Belum ada berkas.",
+  "add": "Tambah foto atau berkas",
+  "sending": "Mengirim {name}…",
+  "download": "Unduh",
+  "remove": "Hapus",
+  "removeSure": "Hapus {name}? Ini tidak dapat dibatalkan.",
+  "cancel": "Batal",
+  "addedBy": "{name}, {date}",
+  "tooBig": "Berkas lebih besar dari 20 MB.",
+  "wrongType": "Hanya PDF, JPEG, PNG, dan WebP.",
+  "removeFailed": "Berkas tidak terhapus. Coba lagi.",
+  "failed": "Berkas tidak terkirim. Coba lagi."
+}
