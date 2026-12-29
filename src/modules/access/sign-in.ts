@@ -8,7 +8,7 @@ import { redirect } from 'next/navigation'
 import QRCode from 'qrcode'
 import { requireUser } from './check'
 import { writeEvent } from './events'
-import { hashPassword, isPassword, isPasswordLength } from './password'
+import { hashPassword, isPassword, isPasswordLength, oneSpelling } from './password'
 import { seal, unseal } from './secret-box'
 import { createSession, endSession, setSignedInCookies } from './session'
 import { hashSetupCode } from './setup-code'
@@ -75,6 +75,8 @@ export async function signIn(_: SignInAnswer, form: FormData): Promise<SignInAns
         .where('id', '=', id)
         // A reset in the meantime took this password away.
         .where('password_hash', '=', password_hash)
+        // So did being switched off, which can happen while the password is checked.
+        .where('switched_off_at', 'is', null)
         .where((eb) => eb.or([eb('totp_last_step', 'is', null), eb('totp_last_step', '<', String(step))]))
         .executeTakeFirst()
       if (!numUpdatedRows) return false
@@ -125,7 +127,8 @@ export async function finishSetup(_: SetupAnswer, form: FormData): Promise<Setup
   if (!found) return { ok: false, error: 'invalid' }
   const password = field(form, 'password')
   if (!isPasswordLength(password)) return { ok: false, error: 'passwordLength' }
-  if (password !== field(form, 'repeatPassword')) return { ok: false, error: 'passwordMismatch' }
+  if (oneSpelling(password) !== oneSpelling(field(form, 'repeatPassword')))
+    return { ok: false, error: 'passwordMismatch' }
   const key = fromBase32(field(form, 'key'))
   const step = key && acceptedStep(key, field(form, 'code'), null)
   if (!key || step === null) return { ok: false, error: 'codeWrong' }
@@ -141,11 +144,13 @@ export async function finishSetup(_: SetupAnswer, form: FormData): Promise<Setup
         totp_last_step: step,
         setup_code_hash: null,
         setup_code_expires_at: null,
+        added_by: null,
         ...(isLocale(chosen) && { locale: chosen }),
       })
       .where('id', '=', found.id)
       // Of two sent at once the second finds the code used.
       .where('setup_code_hash', '=', hashSetupCode(field(form, 'setupCode')))
+      .where('switched_off_at', 'is', null)
       .returning(['id', 'locale'])
       .executeTakeFirst()
     if (!user) return null

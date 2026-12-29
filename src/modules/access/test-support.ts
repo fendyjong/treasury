@@ -4,7 +4,7 @@
 // and empties the browser with `newBrowser()` before each test. It must import nothing that imports next/headers.
 import { db } from '@/db/client'
 import type { AccessGrants, Users } from '@/db/types'
-import type { Insertable } from 'kysely'
+import { sql, type Insertable } from 'kysely'
 import { createHash, randomBytes } from 'node:crypto'
 
 type Cookie = { name: string; value: string; options?: object }
@@ -34,6 +34,9 @@ export function redirect(to: string): never {
   throw new Error(`redirect to ${to}`)
 }
 
+/** For a component that moves to another page. Nothing here calls it: a click is tested in a browser. */
+export const useRouter = () => ({ push() {} })
+
 export async function addHousehold(parent_id: string | null = null) {
   const household = { name: 'Rumah Contoh', country: 'ID', parent_id }
   return (await db.insertInto('households').values(household).returning('id').executeTakeFirstOrThrow()).id
@@ -44,6 +47,18 @@ export async function addUser(household_id: string, more: Partial<Insertable<Use
   const user = { username, display_name: username, household_id, ...more }
   return (await db.insertInto('users').values(user).returning('id').executeTakeFirstOrThrow()).id
 }
+
+/** A user who has finished the setup, so they count as able to approve. */
+export const addAbleUser = (household_id: string, more: Partial<Insertable<Users>> = {}) =>
+  addUser(household_id, { password_hash: 'set', ...more })
+
+/** Makes every open request so many days older. */
+export const passDays = (days: number) =>
+  db
+    .updateTable('access_requests')
+    .set({ created_at: sql`created_at - ${days} * interval '1 day'` })
+    .where('closed_at', 'is', null)
+    .execute()
 
 export async function addTaxpayerOf(keeper_user_id: string, household_id: string, name = 'Contoh') {
   const taxpayer = { keeper_user_id, household_id, name, kind: 'person' }
