@@ -1,7 +1,7 @@
 import { Text } from '@/components/catalyst/text'
+import { actionTextKey } from '@/modules/access/action-text'
+import type { GrantRow } from '@/modules/access/grants'
 import { useTranslations } from 'next-intl'
-import { actionTextKey } from './action-text'
-import type { GrantRow } from './grants'
 
 /** What a grant opens, what it allows there, and until when. */
 export function GrantLines({ grant: { record, actions, endsOn } }: { grant: GrantRow }) {
