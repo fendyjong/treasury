@@ -934,9 +934,10 @@ One break at a time, as the Global Constraints say:
 | `request-kinds.ts`: the lock on the household in `startHousehold` is deleted | `request-kinds.test.ts` | of two who leave their household at once |
 | `request-kinds.ts`: `.where('added_by', '=', actor)` of `makeSetupCode` is deleted | `request-kinds.test.ts` | nobody else makes one |
 | `succession.ts`: `.forNoKeyUpdate()` of `heirOf` is deleted | `succession.test.ts` | an heir who is switched off at that moment |
-| `succession.ts`: `!seen.has(next)` is deleted and the loop stops after ten rounds | `succession.test.ts` | the chain of successors goes on |
+| `succession.ts`: `next = one.successor_user_id` in `heirOf` becomes `next = null` | `succession.test.ts` | the chain of successors goes on |
+| `succession.ts`: `householdOf(trx, to)` in `handOver` stands before `whyNot` | `succession.test.ts` | a new keeper who moves to another household at that moment |
 | `succession.ts`: `asked` of `handOver` is not filtered | `succession.test.ts` | when only the new keeper is related |
-| `succession.ts`: the look for `kept` in `handOver` and its refusal are deleted, with `kept.household` replaced by `keeper.household_id` | `succession.test.ts` | a hand-over is refused to anyone but the keeper |
+| `succession.ts`: the look for `kept` in `handOver` and its refusal are deleted, with `kept.household` replaced by `there.id` | `succession.test.ts` | a hand-over is refused to anyone but the keeper |
 
 **The code:**
 
@@ -1273,8 +1274,8 @@ export type OpenRequest = {
   /** While somebody counts, the approvals; null when nobody does any more. */
   approvals: { approved: number; needed: number } | null
   anybodyAsked: boolean
-  /** The day on which the time given ends, in UTC. */
-  until: string
+  /** The day in UTC on which the time given ends; null when nobody counts and time will not carry it out. */
+  until: string | null
   objected: boolean
 }
 
@@ -1324,6 +1325,7 @@ export async function openRequests(): Promise<OpenRequest[]> {
     const { person, username, household } = row.detail as RequestDetail
     const asked = people.filter(({ request_id }) => request_id === row.id) as Asked[]
     const { counting, approved, needed } = tally(row.created_at, asked, new Date())
+    const time = counting > 0 ? ANSWER_TIME : row.kind === 'user_off' ? SILENCE_TIME : null
     return {
       id: row.id,
       kind: row.kind,
@@ -1335,7 +1337,7 @@ export async function openRequests(): Promise<OpenRequest[]> {
       household: role === 'proposer' && row.kind !== 'user_add' ? null : (household ?? null),
       approvals: counting > 0 ? { approved, needed } : null,
       anybodyAsked: asked.length > 0,
-      until: dayOf(new Date(row.created_at.getTime() + (counting > 0 ? ANSWER_TIME : SILENCE_TIME))),
+      until: time === null ? null : dayOf(new Date(row.created_at.getTime() + time)),
       objected: row.objected_at !== null,
     }
   })
@@ -1409,7 +1411,8 @@ export async function otherUser(trx: Trx, typed: string, self: string) {
   return found
 }
 
-const householdOf = (trx: Trx, user: string) =>
+/** The household of a user, as it is now. */
+export const householdOf = (trx: Trx, user: string) =>
   trx
     .selectFrom('users')
     .innerJoin('households', 'households.id', 'household_id')
@@ -1621,7 +1624,7 @@ File `src/modules/access/succession.ts`:
 import { sql } from 'kysely'
 import 'server-only'
 import { AccessDenied, requireUser } from './check'
-import { approversOf, otherUser } from './request-kinds'
+import { approversOf, householdOf, otherUser } from './request-kinds'
 import {
   allOrNothing,
   CannotCarryOut,
@@ -1785,20 +1788,22 @@ export async function handOver(id: string, typed: string, own: boolean): Promise
       .executeTakeFirst()
     if (!kept) throw new AccessDenied('not the keeper')
 
-    const { id: to, person, username, ...keeper } = await otherUser(trx, typed, from)
+    const { id: to, person, username } = await otherUser(trx, typed, from)
     const change = { taxpayer, from, to, own }
     const reason = await whyNot(trx, change)
     if (reason === 'denied') throw new AccessDenied('not the keeper, or a business as an own record')
     if (reason) throw new Refusal(reason)
-    if (keeper.household_id === kept.household) {
+    // Read now that the new keeper's row is locked: a move in between would let the books leave without approval.
+    const there = await householdOf(trx, to)
+    if (there.id === kept.household) {
       await give(trx, change, from)
       return { ok: true, done: true }
     }
 
     const asked = (await approversOf(trx, from)).filter((user) => user !== to)
     if (asked.length === 0) throw new Refusal('requests.nobody')
-    const detail = { person, username, household: keeper.household, taxpayer, own }
-    const about = { subject: to, household: keeper.household_id, detail, once: taxpayer }
+    const detail = { person, username, household: there.name, taxpayer, own }
+    const about = { subject: to, household: there.id, detail, once: taxpayer }
     return propose({ kind: 'taxpayer_hand_over', proposer: from, ...about, asked }, trx)
   })
 }
@@ -2604,6 +2609,14 @@ const events = async (kind: string) =>
     .orderBy('id')
     .execute()
 
+/** Waits until another connection waits for a row that this test holds. */
+const somebodyWaits = () =>
+  vi.waitFor(async () => {
+    const { rows } = await sql`select from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'`.execute(db)
+    expect(rows).toHaveLength(1)
+  })
+
 /** Siti is switched off 60 days after Budi asked, because nobody else is there. */
 async function sitiGoes() {
   expect(await proposeSwitch('siti', 'off')).toEqual(waits)
@@ -2710,12 +2723,7 @@ test('an heir who is switched off at that moment is passed over', async () => {
   await db.transaction().execute(async (trx) => {
     await trx.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', heir).execute()
     settling = settle()
-    // The settling waits for the heir's row.
-    await vi.waitFor(async () => {
-      const { rows } = await sql`select from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock'`.execute(db)
-      expect(rows).toHaveLength(1)
-    })
+    await somebodyWaits()
   })
   await settling
   expect(await keeperOf(shop)).toBe(jauh)
@@ -2755,6 +2763,19 @@ test('to another household it waits for the approvals, and the new keeper is not
   await signInAs(siti)
   await answer(request.id, 'approve')
   expect(await taxpayer(shop)).toEqual({ keeper: jauh, household: elsewhere, is_self: true })
+})
+
+test('a new keeper who moves to another household at that moment does not get it without approval', async () => {
+  const shop = await addTaxpayerOf(budi, household)
+  let handing
+  await db.transaction().execute(async (trx) => {
+    await trx.updateTable('users').set({ household_id: elsewhere }).where('id', '=', siti).execute()
+    handing = handOver(shop, 'siti', false).catch((error) => error)
+    await somebodyWaits()
+  })
+  // Nobody is related to Budi any more.
+  expect(await handing).toMatchObject(key('requests.nobody'))
+  expect(await keeperOf(shop)).toBe(budi)
 })
 
 test('when only the new keeper is related, nobody can approve and nothing is stored', async () => {
@@ -3333,6 +3354,7 @@ One break at a time, as the Global Constraints say:
 |---|---|---|
 | `requests/page.tsx`: `shown` is always `yes` | `people-pages.test.tsx` | deleting an empty household names it for the people asked only |
 | `requests/page.tsx`: `household_join_own` is never chosen | `people-pages.test.tsx` | who asks to join reads the name they typed |
+| `requests.ts` (put back afterwards): `time` of `openRequests` is `SILENCE_TIME` whenever nobody counts | `people-pages.test.tsx` | promises no day when nobody is left to answer |
 | `requests/page.tsx`: the objection is shown to nobody | `people-pages.test.tsx` | switching somebody off, as the proposer |
 | `people-data.ts` (put back afterwards): `kept` is narrowed to the user's own household | `people-pages.test.tsx` | the people page shows the household |
 | `people-data.ts` (put back afterwards): `lacksSuccessor` ignores `able` | `people-pages.test.tsx` | the bars: each when it has something to say |
@@ -3722,7 +3744,7 @@ export default async function RequestsPage() {
     })
   }
 
-  const howItStands = ({ approvals, anybodyAsked, until }: OpenRequest) => {
+  const howItStands = ({ approvals, anybodyAsked }: OpenRequest, until: string) => {
     if (approvals) return `${t('requests.count', approvals)} · ${t('requests.until', { date: until })}`
     return t(anybodyAsked ? 'requests.unanswered' : 'requests.nobodyAsked', { date: until })
   }
@@ -3737,7 +3759,7 @@ export default async function RequestsPage() {
             <Text>
               <Strong>{sentence(request)}</Strong>
             </Text>
-            <Text>{howItStands(request)}</Text>
+            {request.until && <Text>{howItStands(request, request.until)}</Text>}
             {request.objected && role !== 'proposer' && (
               <Text>{t('requests.objected', { name: request.person ?? '' })}</Text>
             )}
@@ -4086,7 +4108,7 @@ import { createTranslator, NextIntlClientProvider } from 'next-intl'
 import { randomUUID } from 'node:crypto'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { proposeDeletion, proposeJoin, proposeSwitch, proposeUser } from './request-kinds'
+import { proposeDeletion, proposeJoin, proposeSwitch, proposeUser, startHousehold } from './request-kinds'
 import { answer, object } from './requests'
 import { handOver, nameSuccessor } from './succession'
 import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, passDays, signInAs } from './test-support'
@@ -4162,6 +4184,16 @@ test('the people page shows the household, what the user keeps anywhere, and bot
   expect(await html(PeoplePage())).not.toContain('None named')
 })
 
+test('after a move, the own record and the one left behind are both listed with their households', async () => {
+  const self = await addTaxpayerOf(budi, household, 'Budi Contoh')
+  await db.updateTable('taxpayers').set({ is_self: true }).where('id', '=', self).execute()
+  await addTaxpayerOf(budi, household, 'Toko Contoh')
+  await startHousehold('Rumah Baru', 'ID')
+  const kept = listed(await html(PeoplePage()), 'Taxpayers you keep')
+  expect(kept).toContain('Budi Contoh</strong> · Rumah Baru')
+  expect(kept).toContain('Toko Contoh</strong> · Rumah Contoh')
+})
+
 test('an empty household is listed by its day and not by its name, for the people related to it', async () => {
   const empty = await addHousehold(household)
   await db
@@ -4222,6 +4254,14 @@ test('without anybody to ask, and after 14 days of silence, it tells the 60th da
   await proposeSwitch('siti', 'off')
   await passDays(20)
   expect(await requestsAs(joko)).toContain(`Nobody has answered. It takes effect on ${dayIn(40)} at the latest`)
+})
+
+test('a request that time will not carry out promises no day when nobody is left to answer', async () => {
+  await proposeUser('Ari Contoh', 'ari')
+  await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
+  const page = await html(RequestsPage())
+  expect(page).toContain('wants to add Ari Contoh')
+  expect(page).not.toMatch(/takes effect|Until/)
 })
 
 test('who asks to join reads the name they typed, and the people asked read the household', async () => {
@@ -4445,13 +4485,18 @@ test('the bars come and go as the user moves by links, without the app being loa
   await successor.getByRole('button', { name: 'Simpan' }).click()
   await expect(successorBar(page)).toHaveCount(0)
 
-  await waitingBar(page).click()
-  await page.getByRole('button', { name: 'Tolak' }).click()
-  await expect(waitingBar(page)).toHaveCount(0)
-  await expect(offBar(page)).toBeVisible()
+  await offBar(page).click()
   await page.getByRole('button', { name: 'Saya keberatan' }).click()
   await expect(offBar(page)).toHaveCount(0)
+  await expect(waitingBar(page)).toBeVisible()
+  await page.getByRole('button', { name: 'Tolak' }).click()
+  await expect(waitingBar(page)).toHaveCount(0)
+
+  await proposeOff(theirs, username)
   await toMenu(page, 'Beranda')
+  await expect(offBar(page)).toBeVisible()
+  await expect(waitingBar(page)).toHaveCount(0)
+  await expect(successorBar(page)).toHaveCount(0)
   await expect(page).toHaveURL('/')
   expect(await loaded()).toBe(true)
 
