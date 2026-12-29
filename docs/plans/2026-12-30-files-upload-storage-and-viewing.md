@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, pg, Postgres, Vitest. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/7#issuecomment-8004856738 (version 3)
+**Spec:** https://github.com/fendyjong/treasury/issues/7#issuecomment-8004856738 (version 4, Amendment 1 included)
 
 ## Global Constraints
 
@@ -45,6 +45,7 @@
 | 1 | 1, 2 | the table with the settings, and the disk: disjoint files, neither needs the other |
 | 2 | 3 | the functions join both |
 | 3 | 4, 5 | the actions with the route, and the component: both use only the functions of Task 3 |
+| 4 | 6 | the sweep: what review #1 found, in one task because its small edits share one test run |
 
 ### Task 1: The table and the settings
 
@@ -1705,3 +1706,220 @@ Make each break alone, run the named file, see the named test fail, by its asser
 4. In `messages/zh/files.json` take `cancel` out → `src/i18n/messages.test.ts`, "the languages hold the same namespaces with the same keys".
 
 At the end `git status --short` is empty.
+
+## Sweep
+
+What review #1 found and the spec's Amendment 1 (v4) takes in. The four fixes are small and share one test run, so they are one task.
+
+### Task 6: The sweep of review #1
+
+**Files:**
+- Modify: `src/modules/files/kind-of.ts`
+- Modify: `src/modules/files/files.ts`
+- Modify: `src/components/ui/file-list.tsx`
+- Modify: `scripts/e2e.mjs`
+- Test: `src/modules/files/kind-of.test.ts`
+- Test: `src/modules/files/files.test.ts`
+- Test: `src/components/ui/file-list.test.tsx`
+
+**Interfaces:**
+- Depends: 3, 5
+- Model: cheapest
+- Consumes: `filesOf` of Task 3 and `FileList` of Task 5; `kind-of.ts` and `scripts/e2e.mjs` are merged as well.
+- Produces: nothing new. No name, signature or text changes.
+
+- [ ] **Step 1: Take the tests over and see them fail**
+
+`python3 <take.py> <brief> src/modules/files/kind-of.test.ts src/modules/files/files.test.ts src/components/ui/file-list.test.tsx` applies these three only.
+
+Patch `src/modules/files/kind-of.test.ts`:
+
+```diff
+diff --git a/src/modules/files/kind-of.test.ts b/src/modules/files/kind-of.test.ts
+index 44a942b..e39a02d 100644
+--- a/src/modules/files/kind-of.test.ts
++++ b/src/modules/files/kind-of.test.ts
+@@ -19,6 +19,7 @@ test.each([
+   ['a PDF that starts later', '<html>%PDF-1.7'],
+   ['a sound in the same container as WebP', 'RIFF\x24\x00\x00\x00WAVEfmt '],
+   ['a file cut off inside the mark', 'RIFF\x24\x00WEBP'.slice(0, 8)],
++  ['a file that ends with the mark before its place', 'RIFFWEBP'],
+   ['nothing', ''],
+ ])('refuses %s', (_, start) => {
+   expect(kindOf(bytes(start))).toBeNull()
+```
+
+Patch `src/modules/files/files.test.ts`:
+
+```diff
+diff --git a/src/modules/files/files.test.ts b/src/modules/files/files.test.ts
+index 11976a8..4cc1468 100644
+--- a/src/modules/files/files.test.ts
++++ b/src/modules/files/files.test.ts
+@@ -189,6 +189,9 @@ test('lists the files of one record, oldest first, with who added them', async (
+ 
+   answers.mayView.mockResolvedValue(false)
+   expect(await filesOf(KIND, record)).toEqual([])
++  answers.mayView.mockResolvedValue(true)
++  newBrowser()
++  expect(await filesOf(KIND, record)).toEqual([])
+ })
+ 
+ test('removes the row and the file, and writes the event', async () => {
+```
+
+Patch `src/components/ui/file-list.test.tsx`:
+
+```diff
+diff --git a/src/components/ui/file-list.test.tsx b/src/components/ui/file-list.test.tsx
+index c9d494f..2ffaaf7 100644
+--- a/src/components/ui/file-list.test.tsx
++++ b/src/components/ui/file-list.test.tsx
+@@ -33,6 +33,8 @@ test('shows a file with its links, its size, who added it and the day in the zon
+ test.each([
+   [1024, '1 kB'],
+   [1025, '2 kB'],
++  [1023 * 1024, '1,023 kB'],
++  [1023 * 1024 + 1, '1.0 MB'],
+   [1024 * 1024, '1.0 MB'],
+   [1.25 * 1024 * 1024, '1.3 MB'],
+   [20 * 1024 * 1024, '20.0 MB'],
+```
+
+Run: `npm test -- src/modules/files src/components/ui`
+Expected: three failures, each by its assertion: "refuses a file that ends with the mark before its place", "lists the files of one record, oldest first, with who added them" and "shows 1047553 bytes as 1.0 MB".
+
+For `scripts/e2e.mjs` the check is a run whose temporary folder cannot be made. List the test databases before and after it:
+
+```bash
+bash scripts/with-env.sh node -e "const pg = require('pg'); (async () => { const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); console.log((await c.query(\"select datname from pg_database where datname like 'treasury_test%' order by 1\")).rows.map((r) => r.datname).join(' ')); await c.end() })()"
+TMPDIR=/nonexistent npm run test:e2e
+```
+
+Expected before the fix: the run stops with `ENOENT … mkdtemp`, and one database more is there afterwards. Another worktree's run may add one of its own for a while; the left one stays. Drop none: other sessions share the server. Name the left one in the report, and the controller removes it.
+
+- [ ] **Step 2: Take the fixes over**
+
+`python3 <take.py> <brief> src/modules/files/kind-of.ts src/modules/files/files.ts src/components/ui/file-list.tsx scripts/e2e.mjs` applies these four.
+
+Patch `src/modules/files/kind-of.ts`:
+
+```diff
+diff --git a/src/modules/files/kind-of.ts b/src/modules/files/kind-of.ts
+index 0ad29de..6ddd979 100644
+--- a/src/modules/files/kind-of.ts
++++ b/src/modules/files/kind-of.ts
+@@ -6,6 +6,6 @@ export function kindOf(bytes: Uint8Array): FileType | null {
+   if (start.startsWith('%PDF-')) return 'application/pdf'
+   if (start.startsWith('\xff\xd8\xff')) return 'image/jpeg'
+   if (start.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png'
+-  if (start.startsWith('RIFF') && start.endsWith('WEBP')) return 'image/webp'
++  if (start.startsWith('RIFF') && start.slice(8) === 'WEBP') return 'image/webp'
+   return null
+ }
+```
+
+Patch `src/modules/files/files.ts`:
+
+```diff
+diff --git a/src/modules/files/files.ts b/src/modules/files/files.ts
+index 524f13f..79dbd15 100644
+--- a/src/modules/files/files.ts
++++ b/src/modules/files/files.ts
+@@ -39,7 +39,7 @@ async function discard(id: string) {
+ 
+ /** The files of a record, oldest first; none for a user who may not see the record. */
+ export async function filesOf(kind: string, recordId: string): Promise<FileRow[]> {
+-  if (!(await may('mayView', kind, recordId))) return []
++  if (!(await currentUser()) || !(await may('mayView', kind, recordId))) return []
+   return db
+     .selectFrom('files')
+     .innerJoin('users', 'users.id', 'files.uploaded_by')
+```
+
+Patch `src/components/ui/file-list.tsx`:
+
+```diff
+diff --git a/src/components/ui/file-list.tsx b/src/components/ui/file-list.tsx
+index 2839615..bf53ec1 100644
+--- a/src/components/ui/file-list.tsx
++++ b/src/components/ui/file-list.tsx
+@@ -25,7 +25,6 @@ type Props = {
+   remove?: Action
+ }
+ 
+-const MB = 1024 * 1024
+ const link =
+   'text-base/6 text-zinc-950 underline decoration-zinc-950/50 hover:decoration-zinc-950 sm:text-sm/6 dark:text-white dark:decoration-white/50 dark:hover:decoration-white'
+ 
+@@ -41,15 +40,12 @@ export function FileList({ files, kind, record, timeZone, upload, remove }: Prop
+   const format = useFormatter()
+   const title = useId()
+ 
+-  const sizeText = (size: number) =>
+-    size < MB
+-      ? format.number(Math.ceil(size / 1024), { style: 'unit', unit: 'kilobyte' })
+-      : format.number(size / MB, {
+-          style: 'unit',
+-          unit: 'megabyte',
+-          minimumFractionDigits: 1,
+-          maximumFractionDigits: 1,
+-        })
++  function sizeText(size: number) {
++    const kB = Math.ceil(size / 1024)
++    if (kB < 1024) return format.number(kB, { style: 'unit', unit: 'kilobyte' })
++    const digits = { minimumFractionDigits: 1, maximumFractionDigits: 1 }
++    return format.number(size / 1024 / 1024, { style: 'unit', unit: 'megabyte', ...digits })
++  }
+ 
+   return (
+     <section aria-labelledby={title} className="space-y-4">
+```
+
+Patch `scripts/e2e.mjs`:
+
+```diff
+diff --git a/scripts/e2e.mjs b/scripts/e2e.mjs
+index d7e48c8..ff86eac 100644
+--- a/scripts/e2e.mjs
++++ b/scripts/e2e.mjs
+@@ -27,14 +27,17 @@ function run(env, command, ...args) {
+ 
+ try {
+   const address = await createDatabase('treasury_test')
+-  const files = await mkdtemp(path.join(tmpdir(), 'treasury-files-'))
+   try {
+-    await migrate(address)
+-    const env = { ...process.env, DATABASE_URL: address, FILES_DIR: files }
+-    run(env, 'npm', 'run', 'build')
+-    run({ ...env, PORT: await freePort() }, 'npx', '--no-install', 'playwright', 'test', ...process.argv.slice(2))
++    const files = await mkdtemp(path.join(tmpdir(), 'treasury-files-'))
++    try {
++      await migrate(address)
++      const env = { ...process.env, DATABASE_URL: address, FILES_DIR: files }
++      run(env, 'npm', 'run', 'build')
++      run({ ...env, PORT: await freePort() }, 'npx', '--no-install', 'playwright', 'test', ...process.argv.slice(2))
++    } finally {
++      await rm(files, { recursive: true, force: true })
++    }
+   } finally {
+-    await rm(files, { recursive: true, force: true })
+     await dropDatabase(address)
+   }
+ } catch (error) {
+```
+
+- [ ] **Step 3: Run it**
+
+Side by side: `npm test -- src/modules/files src/components/ui`, `npm run lint`, `npm run typecheck`.
+Expected: PASS, no complaint, no error.
+
+Then repeat the two commands for `scripts/e2e.mjs`. Expected: the same `ENOENT`, and no database more than before.
+Then `npm run test:e2e`. Expected: PASS, and no folder `treasury-files-*` is left in the temporary folder.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add -A
+git commit -m "fix: the sweep of review 1 of files (#7)"
+```
