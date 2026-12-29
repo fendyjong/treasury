@@ -1,0 +1,302 @@
+import { db } from '@/db/client'
+import { resetDatabase } from '@/db/test-reset'
+import { randomUUID } from 'node:crypto'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { AccessDenied, currentUser } from './check'
+import { proposeJoin, proposeSwitch, proposeUser, steps } from './request-kinds'
+import { answer, makeWay, object, openRequests, settle, waitingFor, withdraw } from './requests'
+import { addAbleUser, addHousehold, newBrowser, passDays, signInAs } from './test-support'
+
+vi.mock('next/headers', () => import('./test-support'))
+vi.mock('next/navigation', () => import('./test-support'))
+
+let household: string
+let budi: string
+let siti: string
+let joko: string
+let wati: string
+
+beforeEach(async () => {
+  await resetDatabase()
+  newBrowser()
+  household = await addHousehold()
+  budi = await addAbleUser(household, { username: 'budi', display_name: 'Budi Contoh' })
+  siti = await addAbleUser(household, { username: 'siti', display_name: 'Siti Contoh' })
+  joko = await addAbleUser(household, { username: 'joko', display_name: 'Joko Contoh' })
+  wati = await addAbleUser(household, { username: 'wati', display_name: 'Wati Contoh' })
+  await signInAs(budi)
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+const as = async <T>(user: string, act: () => Promise<T>) => {
+  await signInAs(user)
+  return act()
+}
+const requests = () => db.selectFrom('access_requests').selectAll().orderBy('created_at').orderBy('kind').execute()
+const outcomes = async () => (await requests()).map(({ outcome }) => outcome)
+const events = async (...kinds: string[]) =>
+  db
+    .selectFrom('access_events')
+    .select(['kind', 'actor_user_id as actor', 'subject_user_id as subject', 'detail'])
+    .where('kind', 'in', kinds)
+    .orderBy('id')
+    .execute()
+const usernames = async () =>
+  (await db.selectFrom('users').select('username').orderBy('username').execute()).map(({ username }) => username)
+const switchedOff = async (user: string) =>
+  (await db.selectFrom('users').select('switched_off_at').where('id', '=', user).executeTakeFirstOrThrow())
+    .switched_off_at !== null
+const failing = () => vi.spyOn(console, 'error').mockImplementation(() => {})
+
+async function addingAri() {
+  expect(await proposeUser('Ari Contoh', 'ari')).toEqual({ ok: true, done: false })
+  return (await requests())[0].id
+}
+
+test('the third approval of three carries the step out, with who gave it as the actor', async () => {
+  const id = await addingAri()
+  const asked = await db.selectFrom('access_request_people').select('user_id').execute()
+  expect(asked.map(({ user_id }) => user_id).sort()).toEqual([siti, joko, wati].sort())
+
+  await as(siti, () => answer(id, 'approve'))
+  await as(joko, () => answer(id, 'approve'))
+  expect(await usernames()).not.toContain('ari')
+  await as(wati, () => answer(id, 'approve'))
+  expect(await usernames()).toContain('ari')
+  expect(await outcomes()).toEqual(['done'])
+
+  const about = { request: id, kind: 'user_add' }
+  expect(await events('request_made', 'request_answered', 'request_closed')).toEqual([
+    { kind: 'request_made', actor: budi, subject: null, detail: about },
+    ...[siti, joko, wati].map((actor) => ({
+      kind: 'request_answered',
+      actor,
+      subject: null,
+      detail: { ...about, answer: 'approve' },
+    })),
+    { kind: 'request_closed', actor: wati, subject: null, detail: { ...about, outcome: 'done' } },
+  ])
+  expect(await events('user_added')).toMatchObject([{ actor: wati, detail: { household } }])
+})
+
+test('one refusal stops it, and nothing is changed', async () => {
+  const id = await addingAri()
+  await as(siti, () => answer(id, 'approve'))
+  await as(joko, () => answer(id, 'refuse'))
+  expect(await outcomes()).toEqual(['refused'])
+  expect(await usernames()).not.toContain('ari')
+  await expect(as(wati, () => answer(id, 'approve'))).rejects.toThrow('requests.closed')
+})
+
+test('an answer is given once, by somebody who was asked', async () => {
+  const id = await addingAri()
+  await as(siti, () => answer(id, 'approve'))
+  await expect(answer(id, 'refuse')).rejects.toThrow(AccessDenied)
+  await expect(as(budi, () => answer(id, 'approve'))).rejects.toThrow(AccessDenied)
+  const stranger = await addAbleUser(await addHousehold())
+  await expect(as(stranger, () => answer(id, 'refuse'))).rejects.toThrow(AccessDenied)
+  // Added after the request was made, so not asked.
+  const late = await addAbleUser(household)
+  await expect(as(late, () => answer(id, 'approve'))).rejects.toThrow(AccessDenied)
+  expect(await outcomes()).toEqual([null])
+  for (const none of ['x', randomUUID()]) await expect(answer(none, 'approve')).rejects.toThrow(AccessDenied)
+
+  newBrowser()
+  for (const act of [() => answer(id, 'approve'), () => object(id), () => withdraw(id), openRequests])
+    await expect(act()).rejects.toThrow('redirect to /sign-in')
+})
+
+test('only the proposer withdraws, and only the subject of a switch-off objects', async () => {
+  const adding = await addingAri()
+  await proposeSwitch('siti', 'off')
+  const [, off] = await requests()
+  for (const id of [adding, off.id]) await expect(as(joko, () => withdraw(id))).rejects.toThrow(AccessDenied)
+  for (const user of [budi, joko]) await expect(as(user, () => object(off.id))).rejects.toThrow(AccessDenied)
+  await expect(as(siti, () => object(adding))).rejects.toThrow(AccessDenied)
+
+  await as(budi, () => withdraw(adding))
+  expect(await outcomes()).toEqual(['withdrawn', null])
+  for (const act of [() => withdraw(adding), () => object(adding), () => answer(adding, 'approve')])
+    await expect(as(joko, act)).rejects.toThrow('requests.closed')
+})
+
+test('an objection is shown to the people asked, and decides once nobody else counts', async () => {
+  await proposeSwitch('siti', 'off')
+  const [{ id }] = await requests()
+  await as(siti, () => object(id))
+  await object(id)
+  expect(await outcomes()).toEqual([null])
+  expect(await events('request_objected')).toEqual([
+    { kind: 'request_objected', actor: siti, subject: siti, detail: { request: id, kind: 'user_off' } },
+  ])
+  expect(await as(joko, openRequests)).toMatchObject([{ role: 'asked', objected: true }])
+
+  await passDays(14)
+  await settle()
+  expect(await outcomes()).toEqual(['objected'])
+  expect(await switchedOff(siti)).toBe(false)
+  expect((await events('request_closed'))[0].actor).toBeNull()
+})
+
+test('two last answers at once carry the step out once', async () => {
+  const id = await addingAri()
+  await as(siti, () => answer(id, 'approve'))
+  // Whoever is signed in is read at the start of each call.
+  await signInAs(joko)
+  const first = answer(id, 'approve')
+  await signInAs(wati)
+  const second = answer(id, 'approve')
+  await Promise.all([first, second])
+  expect(await outcomes()).toEqual(['done'])
+  expect(await events('user_added')).toHaveLength(1)
+})
+
+test('of two answers at once, where the first closes the request, the second is told', async () => {
+  const id = await addingAri()
+  await signInAs(joko)
+  const first = answer(id, 'refuse')
+  await signInAs(wati)
+  const second = answer(id, 'refuse')
+  const both = await Promise.allSettled([first, second])
+  expect(both.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+  expect(both.find(({ status }) => status === 'rejected')).toMatchObject({ reason: { key: 'requests.closed' } })
+  expect(await events('request_closed')).toHaveLength(1)
+})
+
+test('a step that fails takes the answer back with it, and the same person can answer again', async () => {
+  const id = await addingAri()
+  await as(siti, () => answer(id, 'approve'))
+  await as(joko, () => answer(id, 'approve'))
+  const log = failing()
+  const step = vi.spyOn(steps, 'user_add').mockRejectedValueOnce(new Error('made to fail'))
+  await expect(as(wati, () => answer(id, 'approve'))).rejects.toMatchObject({ key: 'requests.failed' })
+  expect(log.mock.calls.flat().join(' ')).toContain(id)
+  expect(await outcomes()).toEqual([null])
+  expect(await as(wati, openRequests)).toHaveLength(1)
+
+  step.mockRestore()
+  await answer(id, 'approve')
+  expect(await outcomes()).toEqual(['done'])
+})
+
+test('a request that cannot be carried out any more lapses and changes nothing', async () => {
+  const id = await addingAri()
+  await addAbleUser(await addHousehold(), { username: 'ari' })
+  for (const user of [siti, joko, wati]) await as(user, () => answer(id, 'approve'))
+  expect(await outcomes()).toEqual(['lapsed'])
+  expect(await events('user_added')).toEqual([])
+})
+
+test('nothing is settled before day 14, and then what is due is, the oldest first', async () => {
+  await proposeSwitch('siti', 'off')
+  await as(siti, () => proposeSwitch('budi', 'off'))
+  await db
+    .updateTable('access_requests')
+    .set({ created_at: new Date(Date.now() - 1000) })
+    .where('proposer_user_id', '=', budi)
+    .execute()
+  // Joko and Wati say nothing, so both are due after 60 days.
+  await passDays(13)
+  await settle()
+  expect(await outcomes()).toEqual([null, null])
+  await passDays(47)
+  await settle()
+  expect((await requests()).map(({ proposer_user_id, outcome }) => [proposer_user_id, outcome])).toEqual([
+    [budi, 'done'],
+    [siti, 'lapsed'],
+  ])
+  // Budi and Siti have proposed something, so they are switched off and not deleted.
+  expect([await switchedOff(siti), await switchedOff(budi)]).toEqual([true, false])
+  expect(await events('user_switched_off')).toMatchObject([{ actor: null, subject: siti }])
+})
+
+test('a request whose step throws stays open, and the others are settled', async () => {
+  await proposeSwitch('siti', 'off')
+  await addingAri().catch(() => {})
+  await passDays(60)
+  const log = failing()
+  vi.spyOn(steps, 'user_off').mockRejectedValue(new Error('made to fail'))
+  expect(await currentUser()).toMatchObject({ id: budi })
+  const [off] = await db.selectFrom('access_requests').selectAll().where('kind', '=', 'user_off').execute()
+  expect(off.closed_at).toBeNull()
+  expect(log.mock.calls.flat().join(' ')).toContain(off.id)
+  const [add] = await db.selectFrom('access_requests').selectAll().where('kind', '=', 'user_add').execute()
+  expect(add.outcome).toBe('lapsed')
+})
+
+test('whoever is due to be switched off is so before they are looked up', async () => {
+  await proposeSwitch('siti', 'off')
+  await passDays(61)
+  await signInAs(siti)
+  expect(await currentUser()).toBeNull()
+  expect(await db.selectFrom('sessions').select('id').where('user_id', '=', siti).execute()).toEqual([])
+})
+
+test('settles for somebody who is not signed in too', async () => {
+  await addingAri()
+  await passDays(14)
+  newBrowser()
+  expect(await currentUser()).toBeNull()
+  expect(await outcomes()).toEqual(['lapsed'])
+})
+
+test('the same thing is asked once at a time, and two people may ask to join the same household', async () => {
+  await addingAri()
+  await expect(as(siti, () => proposeUser('Ari Lain', 'ari'))).rejects.toMatchObject({ key: 'users.alreadyOpen' })
+
+  await addAbleUser(await addHousehold(), { username: 'tuti' })
+  await as(budi, () => proposeJoin('tuti'))
+  await expect(proposeJoin('tuti')).rejects.toMatchObject({ key: 'users.alreadyOpen' })
+  await as(siti, () => proposeJoin('tuti'))
+  expect(await outcomes()).toEqual([null, null, null])
+})
+
+test('makeWay closes what somebody else asked, and leaves what the user asked', async () => {
+  const id = await addingAri()
+  expect([await waitingFor('user_add', 'ari', budi), await waitingFor('user_add', 'ari', siti)]).toEqual([true, false])
+  const way = (user: string, once = 'ari') => db.transaction().execute((trx) => makeWay('user_add', once, user, trx))
+  expect(await way(siti, 'another')).toBe(true)
+  expect(await way(budi)).toBe(false)
+  expect(await outcomes()).toEqual([null])
+  expect(await way(siti)).toBe(true)
+  expect(await outcomes()).toEqual(['lapsed'])
+  expect(await events('request_closed')).toEqual([
+    {
+      kind: 'request_closed',
+      actor: siti,
+      subject: null,
+      detail: { request: id, kind: 'user_add', outcome: 'lapsed' },
+    },
+  ])
+  expect(await waitingFor('user_add', 'ari', budi)).toBe(false)
+})
+
+test('lists what waits for the user, is about them or was made by them, newest first', async () => {
+  const adding = await addingAri()
+  await proposeSwitch('siti', 'off')
+  const own = await openRequests()
+  expect(own.map(({ kind, role }) => [kind, role])).toEqual([
+    ['user_off', 'proposer'],
+    ['user_add', 'proposer'],
+  ])
+  // The household is not named to who proposed to switch somebody off.
+  expect(own.map(({ household }) => household)).toEqual([null, 'Rumah Contoh'])
+
+  const until = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  expect(await as(siti, openRequests)).toMatchObject([
+    { kind: 'user_off', role: 'subject', household: 'Rumah Contoh', approvals: { approved: 0, needed: 2 }, until },
+    { kind: 'user_add', role: 'asked', proposer: 'Budi Contoh', person: 'Ari Contoh', username: 'ari' },
+  ])
+  await answer(adding, 'approve')
+  expect((await openRequests()).map(({ kind }) => kind)).toEqual(['user_off'])
+  expect(await as(await addAbleUser(household), openRequests)).toEqual([])
+})
+
+test('when nobody counts any more, it tells the day on which 60 days are over', async () => {
+  await proposeSwitch('siti', 'off')
+  await passDays(20)
+  const until = new Date(Date.now() + 40 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  expect(await as(joko, openRequests)).toMatchObject([{ approvals: null, anybodyAsked: true, until }])
+})
