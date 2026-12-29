@@ -1,0 +1,15 @@
+# What .gitignore names, and what no image needs.
+.git
+.worktrees
+.pitcall
+NewMF261*
+node_modules
+.next
+next-env.d.ts
+**/*.tsbuildinfo
+.env
+.env.*
+!.env.example
+playwright-report
+test-results
+coverage
