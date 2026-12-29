@@ -1,0 +1,73 @@
+import { Badge } from '@/components/catalyst/badge'
+import { Subheading } from '@/components/catalyst/heading'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/catalyst/table'
+import { TextLink } from '@/components/catalyst/text'
+import { Denied } from '@/components/ui/denied'
+import { PageHeader } from '@/components/ui/page-header'
+import { can, requireUser } from '@/modules/access/check'
+import { addAccount } from '@/modules/books/actions'
+import { AddAccountForm } from '@/modules/books/components/account-form'
+import { NotOpened } from '@/modules/books/components/notes'
+import { booksOf } from '@/modules/books/ledger'
+import { viewableAccounts } from '@/modules/books/visible'
+import { getTranslations } from 'next-intl/server'
+
+export default async function AccountsPage({ params }: { params: Promise<{ taxpayer: string }> }) {
+  const user = await requireUser()
+  const { taxpayer } = await params
+  const books = await booksOf(taxpayer)
+  if (!books) return <Denied />
+  if (!books.currency) return <NotOpened />
+  const accounts = await viewableAccounts(taxpayer)
+  const mayAdd = await can('books.account.create', { taxpayer })
+  if (accounts.length === 0 && !mayAdd) return <Denied />
+
+  const t = await getTranslations('books')
+  const { keeperId, keeperName } = books
+  const owners = [
+    { id: keeperId, name: keeperName },
+    ...(user.id === keeperId ? [] : [{ id: user.id, name: user.displayName }]),
+  ]
+
+  return (
+    <>
+      <PageHeader title={`${t('accounts.title')}: ${books.name}`} />
+      <div className="mt-8 space-y-10">
+        {accounts.length > 0 && (
+          <Table>
+            <TableHead>
+              <TableRow>
+                <TableHeader>{t('accounts.code')}</TableHeader>
+                <TableHeader>{t('accounts.name')}</TableHeader>
+                <TableHeader>{t('accounts.type')}</TableHeader>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {accounts.map(({ id, code, name, type, is_cash, archived_at, ...account }) => (
+                <TableRow key={id}>
+                  <TableCell>{code}</TableCell>
+                  <TableCell className="whitespace-normal">
+                    <TextLink href={`/books/${taxpayer}/accounts/${id}`}>{name}</TextLink>{' '}
+                    {account.private && <Badge>{t('accounts.private')}</Badge>}{' '}
+                    {archived_at && <Badge>{t('accounts.archived')}</Badge>}
+                  </TableCell>
+                  <TableCell>
+                    {t(`type.${type}`)}
+                    {is_cash && ` · ${t('accounts.isCash')}`}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        {mayAdd && (
+          <section className="space-y-4">
+            <Subheading>{t('accounts.add')}</Subheading>
+            {/* The key empties the form once the account is among the others. */}
+            <AddAccountForm key={accounts.length} action={addAccount} taxpayer={taxpayer} owners={owners} />
+          </section>
+        )}
+      </div>
+    </>
+  )
+}

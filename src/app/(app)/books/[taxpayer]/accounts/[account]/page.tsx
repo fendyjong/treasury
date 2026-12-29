@@ -1,0 +1,163 @@
+import { Badge } from '@/components/catalyst/badge'
+import { Subheading } from '@/components/catalyst/heading'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/catalyst/table'
+import { Strong, Text, TextLink } from '@/components/catalyst/text'
+import { Denied } from '@/components/ui/denied'
+import { GrantForm } from '@/components/ui/grant-form'
+import { GrantLines } from '@/components/ui/grant-lines'
+import { PageHeader } from '@/components/ui/page-header'
+import { TakeBackButton } from '@/components/ui/take-back-button'
+import { can, requireUser } from '@/modules/access/check'
+import { grantFormData } from '@/modules/access/grant-form-data'
+import { grantsOf, mayGive } from '@/modules/access/grants'
+import { accountOf, ledgerOf, recordOf } from '@/modules/books/accounts'
+import {
+  changeAccount,
+  giveAccountAccess,
+  removeAccount,
+  setPrivate,
+  takeBackAccountGrant,
+  unarchiveAccount,
+} from '@/modules/books/actions'
+import { ChangeAccountForm } from '@/modules/books/components/account-form'
+import { Hidden, NotOpened } from '@/modules/books/components/notes'
+import { pageOf, Pager, PeriodForm, type Address } from '@/modules/books/components/period-form'
+import { PrivateForm } from '@/modules/books/components/private-form'
+import { RemoveAccountForm } from '@/modules/books/components/remove-account-form'
+import { booksOf } from '@/modules/books/ledger'
+import { amountFormat } from '@/modules/books/money'
+import { periodOf } from '@/modules/books/today'
+import { hiddenCount, resourceOf, type Account } from '@/modules/books/visible'
+import { getLocale, getTranslations } from 'next-intl/server'
+
+/** Who else may use the account, for a user who gives access to it. */
+async function Access({ account }: { account: Account }) {
+  const record = recordOf(account)
+  // The taxpayer stored on the account, which the grants cannot check.
+  if (!(await mayGive(account.taxpayer_id, record))) return null
+  const t = await getTranslations('access.grants')
+  const grants = await grantsOf(account.taxpayer_id, record)
+  const { users, groups } = await grantFormData(record)
+  const hidden = { taxpayer: account.taxpayer_id, account: account.id }
+
+  return (
+    <section className="space-y-6">
+      <Subheading>{t('title')}</Subheading>
+      {grants.length === 0 && <Text>{t('none')}</Text>}
+      <ul className="max-w-md space-y-6">
+        {grants.map((grant) => (
+          <li key={grant.id} className="space-y-2">
+            <Text>
+              <Strong>{grant.holder.displayName}</Strong> ({grant.holder.username})
+            </Text>
+            <GrantLines grant={grant} />
+            <TakeBackButton
+              grantId={grant.id}
+              action={takeBackAccountGrant}
+              hidden={hidden}
+              label={`${t('takeBack')}: ${grant.holder.displayName}`}
+            />
+          </li>
+        ))}
+      </ul>
+      <Subheading>{t('give')}</Subheading>
+      <GrantForm users={users} groups={groups} action={giveAccountAccess} hidden={hidden} />
+    </section>
+  )
+}
+
+type Props = { params: Promise<{ taxpayer: string; account: string }>; searchParams: Promise<Address> }
+
+export default async function AccountPage({ params, searchParams }: Props) {
+  const user = await requireUser()
+  const { taxpayer, account: id } = await params
+  const books = await booksOf(taxpayer)
+  if (!books) return <Denied />
+  if (!books.currency) return <NotOpened />
+  const account = await accountOf(taxpayer, id)
+  if (!account) return <Denied />
+
+  const t = await getTranslations('books')
+  const address = await searchParams
+  const period = periodOf(address)
+  const page = pageOf(address)
+  const { lines, more } = await ledgerOf(account, period, page)
+  const maySeeEntries = await can('books.entry.view', { taxpayer })
+  const show = amountFormat(await getLocale(), books.currency)
+  const { code, name, type, is_cash, flow, owner_user_id, archived_at } = account
+  const archived = archived_at !== null
+
+  return (
+    <>
+      <PageHeader title={`${code} ${name}: ${books.name}`} />
+      <div className="mt-8 space-y-10">
+        <Text>
+          {t('accounts.type')}: {t(`type.${type}`)}
+          {is_cash && ` · ${t('accounts.isCash')}`} {archived && <Badge>{t('accounts.archived')}</Badge>}
+        </Text>
+
+        <section className="space-y-6">
+          <PeriodForm {...period} />
+          {/* Its balance rests on everything before, so what is hidden is counted from the beginning. */}
+          {!is_cash && <Hidden count={await hiddenCount({ taxpayer, account: id, to: period.to })} />}
+          {lines.length === 0 && <Text>{t('journal.empty')}</Text>}
+          {lines.length > 0 && (
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <TableHeader>{t('entry.number')}</TableHeader>
+                  <TableHeader>{t('entry.date')}</TableHeader>
+                  <TableHeader>{t('entry.description')}</TableHeader>
+                  <TableHeader>{t('entry.memo')}</TableHeader>
+                  <TableHeader className="text-right">{t('entry.debit')}</TableHeader>
+                  <TableHeader className="text-right">{t('entry.credit')}</TableHeader>
+                  <TableHeader className="text-right">{t('accounts.balance')}</TableHeader>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {lines.map(({ id, entry, number, date, description, memo, debit, credit, balance, visible }) => (
+                  <TableRow key={id}>
+                    <TableCell>
+                      {visible && maySeeEntries ? (
+                        <TextLink href={`/books/${taxpayer}/entries/${entry}`}>{number}</TextLink>
+                      ) : (
+                        number
+                      )}
+                    </TableCell>
+                    <TableCell>{date}</TableCell>
+                    <TableCell className="whitespace-normal">{description}</TableCell>
+                    <TableCell className="whitespace-normal">{memo}</TableCell>
+                    <TableCell className="text-right tabular-nums">{debit !== '0.00' && show(debit)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{credit !== '0.00' && show(credit)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{show(balance)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          <Pager {...period} page={page} more={more} />
+        </section>
+
+        {(await can('books.account.edit', resourceOf(account))) && (
+          <ChangeAccountForm
+            action={changeAccount}
+            taxpayer={taxpayer}
+            account={{ id, code, name, ...(!is_cash && { flow }) }}
+          />
+        )}
+        {owner_user_id === user.id && (
+          <PrivateForm action={setPrivate} taxpayer={taxpayer} account={id} isPrivate={account.private} />
+        )}
+        {(await can('books.account.delete', resourceOf(account))) && (
+          <RemoveAccountForm
+            action={archived ? unarchiveAccount : removeAccount}
+            taxpayer={taxpayer}
+            account={id}
+            archived={archived}
+          />
+        )}
+        <Access account={account} />
+      </div>
+    </>
+  )
+}
