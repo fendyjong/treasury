@@ -273,13 +273,27 @@ test('nobody starts a household alone, without a name or in a country that is no
   expect(await db.selectFrom('households').selectAll().execute()).toHaveLength(1)
 })
 
+/** Waits until that many other connections wait for a lock. */
+const connectionsWait = (count: number) =>
+  vi.waitFor(async () => {
+    const { rows } = await sql`select from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'`.execute(db)
+    expect(rows).toHaveLength(count)
+  })
+
 test('of two who leave their household at once, one stays', async () => {
   const siti = await addAbleUser(household)
-  const first = startHousehold('Rumah Satu', 'ID')
-  await signInAs(siti)
-  const second = startHousehold('Rumah Dua', 'ID')
-  const both = await Promise.allSettled([first, second])
-  expect(both.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+  // The events are held, so neither call commits before the other has looked at who else is left.
+  const calls = await db.transaction().execute(async (trx) => {
+    await sql`lock table access_events in share mode`.execute(trx)
+    const first = startHousehold('Rumah Satu', 'ID')
+    await connectionsWait(1)
+    await signInAs(siti)
+    const both = Promise.allSettled([first, startHousehold('Rumah Dua', 'ID')])
+    await connectionsWait(2)
+    return { both }
+  })
+  expect((await calls.both).map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
 })
 
 test('joining asks the people related to the other household, who then let the user move', async () => {

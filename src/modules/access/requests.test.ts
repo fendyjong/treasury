@@ -1,5 +1,6 @@
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
+import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AccessDenied, currentUser } from './check'
@@ -140,15 +141,30 @@ test('an objection is shown to the people asked, and decides once nobody else co
   expect((await events('request_closed'))[0].actor).toBeNull()
 })
 
+/** Waits until that many other connections wait for a lock. */
+const connectionsWait = (count: number) =>
+  vi.waitFor(async () => {
+    const { rows } = await sql`select from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'`.execute(db)
+    expect(rows).toHaveLength(count)
+  })
+
 test('two last answers at once carry the step out once', async () => {
   const id = await addingAri()
   await as(siti, () => answer(id, 'approve'))
-  // Whoever is signed in is read at the start of each call.
-  await signInAs(joko)
-  const first = answer(id, 'approve')
-  await signInAs(wati)
-  const second = answer(id, 'approve')
-  await Promise.all([first, second])
+  // The events are held, so neither call commits before the other has started: each writes one before it decides.
+  const calls = await db.transaction().execute(async (trx) => {
+    await sql`lock table access_events in share mode`.execute(trx)
+    // Whoever is signed in is read at the start of each call.
+    await signInAs(joko)
+    const first = answer(id, 'approve')
+    await connectionsWait(1)
+    await signInAs(wati)
+    const both = Promise.all([first, answer(id, 'approve')])
+    await connectionsWait(2)
+    return { both }
+  })
+  await calls.both
   expect(await outcomes()).toEqual(['done'])
   expect(await events('user_added')).toHaveLength(1)
 })
