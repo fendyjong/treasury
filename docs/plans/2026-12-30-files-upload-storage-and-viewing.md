@@ -21,6 +21,7 @@
 - A file is on the disk before its row is stored, and its row is gone before the file is. The path is made from the id only, in small letters, after checking that it is a UUID.
 - `FILES_DIR` unset or not absolute throws `FILES_DIR is not set` at first use.
 - `error` is `denied` (its text is in the namespace `access`), or `tooBig` or `wrongType` (namespace `files`). An id that is no UUID is `denied`.
+- `FILES_DIR` is already set in the development settings file (the spec's rollout, step 1): no task touches that file.
 - The events `file_added` and `file_removed` hold `file`, `record_kind` and `record_id`, never the name.
 - Both actions refresh with `revalidatePath('/', 'layout')`, after a refusal too.
 - The route answers 404 with an empty body, the same in every case: nobody signed in, no UUID, no such file, `mayView` false, the file missing on the disk. Otherwise the headers of the spec's §6, exactly.
@@ -290,8 +291,8 @@ index 63ba142..2ee9a54 100644
 
 - [ ] **Step 2: Run it**
 
-Run: `npm run db:types && git diff --stat -- src/db/types.ts`
-Expected: the types are the same as the patch made them
+Run: `git add src/db/types.ts && npm run db:types && git diff --exit-code -- src/db/types.ts`
+Expected: no difference: the patch is what the migration makes
 
 Run: `npm test -- next.config.test.ts src/modules/access/schema.test.ts`
 Expected: PASS
@@ -314,7 +315,7 @@ git commit -m "feat: the files table and the folder for files (#7)"
 
 - [ ] **Step 4: Prove the tests**
 
-Make each break alone, run the named file, see the named test fail on its own assertion, put the file back with `git checkout -- <file>`.
+Make each break alone, run the named file, see the named test fail, by its assertion or by the error the break lets through, put the file back with `git checkout -- <file>`.
 
 1. In `next.config.ts` take `proxyClientMaxBodySize: '21mb'` out → `next.config.test.ts`, "a form with a file of 20 MB passes both limits of Next.js".
 2. In `next.config.ts` take `serverActions: { bodySizeLimit: '21mb' }` out → the same test.
@@ -474,7 +475,7 @@ File `src/modules/files/store.test.ts`:
 
 ```ts
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { text } from 'node:stream/consumers'
@@ -522,12 +523,15 @@ test('a file that cannot be written leaves nothing behind', async () => {
 test.each(['', '..', '../../etc/passwd', `${randomUUID()}/..`, `../${randomUUID()}`, `${randomUUID()}\n`])(
   'makes no path from %j, which is no UUID',
   async (id) => {
-    await writeFile(path.join(folder, 'other'), 'stays')
+    // Deep enough that a path which got through would still end inside the test's own folder.
+    const root = path.join(folder, 'a/b/c/d')
+    await mkdir(root, { recursive: true })
+    vi.stubEnv('FILES_DIR', root)
     expect(isId(id)).toBe(false)
     await expect(put(id, bytes)).rejects.toThrow('UUID')
     await expect(open(id)).rejects.toThrow('UUID')
     await expect(remove(id)).rejects.toThrow('UUID')
-    expect(await readdir(folder)).toEqual(['other'])
+    expect((await readdir(folder, { recursive: true })).sort()).toEqual(['a', 'a/b', 'a/b/c', 'a/b/c/d'])
   }
 )
 
@@ -560,7 +564,7 @@ git commit -m "feat: files on the disk, and their type from the first bytes (#7)
 
 - [ ] **Step 4: Prove the tests**
 
-Make each break alone, run the named file, see the named test fail on its own assertion, put the file back with `git checkout -- <file>`.
+Make each break alone, run the named file, see the named test fail, by its assertion or by the error the break lets through, put the file back with `git checkout -- <file>`.
 
 1. In `store.ts` take `.toLowerCase()` out of `pathOf` → `store.test.ts`, "writes a file under its id in small letters, reads it and removes it".
 2. In `store.ts` take the line with `isId(id)` out of `pathOf` → `store.test.ts`, "makes no path from …".
@@ -918,12 +922,15 @@ test('keeps the file when the row was stored after all, and when nobody can tell
   expect(await onDisk()).toHaveLength(1)
 
   spy.mockImplementationOnce(() => {
-    vi.spyOn(db, 'selectFrom').mockImplementationOnce(() => {
-      throw new Error('still gone')
-    })
+    const look = {
+      select: () => look,
+      where: () => look,
+      executeTakeFirst: () => Promise.reject(new Error('no answer')),
+    }
+    vi.spyOn(db, 'selectFrom').mockReturnValueOnce(look as unknown as ReturnType<typeof db.selectFrom>)
     throw new Error('the connection is gone')
   })
-  await expect(addFile(KIND, record, pdf())).rejects.toThrow()
+  await expect(addFile(KIND, record, pdf())).rejects.toThrow('the connection is gone')
   expect(await onDisk()).toHaveLength(2)
 })
 
@@ -1038,7 +1045,7 @@ git commit -m "feat: add, list, remove and open the files of a record (#7)"
 
 - [ ] **Step 4: Prove the tests**
 
-Make each break alone, run the named file, see the named test fail on its own assertion, put the file back with `git checkout -- <file>`.
+Make each break alone, run the named file, see the named test fail, by its assertion or by the error the break lets through, put the file back with `git checkout -- <file>`.
 
 1. In `may` replace `Object.hasOwn(owners, kind)` with `kind in owners` → "refuses a user who may not change the record, …".
 2. In `addFile` take `if (hasNoRow) await discard(id)` out → "leaves no file when its row cannot be stored".
@@ -1062,7 +1069,7 @@ At the end `git status --short` is empty.
 **Interfaces:**
 - Depends: 3
 - Model: cheapest
-- Consumes: `addFile`, `removeFile`, `openFile` and `FileResult` of Task 3.
+- Consumes: `addFile`, `removeFile`, `openFile`, `FileResult` and `owners`, which the test of the route replaces, of Task 3.
 - Produces: `uploadFile(previous, formData)` with the fields `kind`, `record` and `file`; `deleteFile(previous, formData)` with `id`; `GET /direct/files/<id>`, with `?download` to save the file.
 
 - [ ] **Step 1: Take the code over**
@@ -1136,11 +1143,14 @@ test('uploads the one file of the form to the record it names', async () => {
   refreshed()
 })
 
-test.each<Record<string, string>>([{}, { file: 'a text' }])('refuses the form %j, which has no file', async (fields) => {
-  expect(await uploadFile(null, formOf({ kind: 'test.record', record: 'the-record', ...fields }))).toEqual(denied)
-  expect(addFile).not.toHaveBeenCalled()
-  refreshed()
-})
+test.each<Record<string, string>>([{}, { file: 'a text' }])(
+  'refuses the form %j, which has no file',
+  async (fields) => {
+    expect(await uploadFile(null, formOf({ kind: 'test.record', record: 'the-record', ...fields }))).toEqual(denied)
+    expect(addFile).not.toHaveBeenCalled()
+    refreshed()
+  }
+)
 
 test('removes the file the form names', async () => {
   expect(await deleteFile(null, formOf({ id: 'the-file' }))).toEqual({ ok: true })
@@ -1303,7 +1313,7 @@ git commit -m "feat: upload and remove through actions, and send a file (#7)"
 
 - [ ] **Step 4: Prove the tests**
 
-Make each break alone, run the named file, see the named test fail on its own assertion, put the file back with `git checkout -- <file>`.
+Make each break alone, run the named file, see the named test fail, by its assertion or by the error the break lets through, put the file back with `git checkout -- <file>`.
 
 1. In `file-actions.ts` make the refresh depend on `answer.ok` → `file-actions.test.ts`, "a refusal that comes as an answer refreshes the page too".
 2. In `file-actions.ts` replace `guarded(run)` with `run()` → `file-actions.test.ts`, "a refusal that comes as an error refreshes the page too".
@@ -1687,7 +1697,7 @@ git commit -m "feat: a list of files to show, add to and remove from (#7)"
 
 - [ ] **Step 4: Prove the tests**
 
-Make each break alone, run the named file, see the named test fail on its own assertion, put the file back with `git checkout -- <file>`.
+Make each break alone, run the named file, see the named test fail, by its assertion or by the error the break lets through, put the file back with `git checkout -- <file>`.
 
 1. In `file-list.tsx` replace `timeZone })` in the date with `timeZone: 'UTC' })` → "shows a file with its links, …".
 2. In `file-list.tsx` replace `Math.ceil` with `Math.floor` → "shows a file with its links, …" and "shows 1025 bytes as 2 kB".
