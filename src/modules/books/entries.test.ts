@@ -7,6 +7,7 @@ import { removeAccount } from './accounts'
 import { cancelEntry, entryOf, journalOf, saveEntry, type EntryFields } from './entries'
 import { openBooks } from './ledger'
 import { accountId, addPrivateCash, enter, fieldsOf, openBooksOfKeeper } from './test-support'
+import { hiddenCount } from './visible'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
@@ -203,6 +204,20 @@ test('an entry of another taxpayer, or one that is hidden, cannot be changed or 
     expect(await cancelEntry(taxpayer, entry, 1)).toEqual(refused('denied'))
     expect(await entryOf(taxpayer, entry)).toBeNull()
   }
+})
+
+test('hidden entries are counted, but not for an account the user may not see', async () => {
+  const theirs = await addPrivateCash(taxpayer, owner)
+  await give(owner, ['books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  await enter(taxpayer, '2026-03-01', [
+    ['1900', 5],
+    ['4000', -5],
+  ])
+  await signInAs(keeper)
+  expect(await hiddenCount({ taxpayer })).toBe(1)
+  expect(await hiddenCount({ taxpayer, account: await accountId(taxpayer, '4000') })).toBe(1)
+  for (const account of [theirs, 'x', '']) expect(await hiddenCount({ taxpayer, account })).toBe(0)
 })
 
 test('an archived account stays on the entry that has it and goes on no other', async () => {

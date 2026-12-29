@@ -67,15 +67,17 @@ export const isVisible = (accounts: Account[]) => sql<boolean>`not exists (
   select from books_lines where version_id = v.id and account_id <> all(${accounts.map(({ id }) => id)}::uuid[])
 )`
 
-/** How many entries that count, in a period, the signed-in user is not shown. */
+/** How many entries that count, in a period, the signed-in user is not shown; none on an account they may not see. */
 export async function hiddenCount(
   asked: Period & { taxpayer: string; account?: string; cashOnly?: boolean }
 ): Promise<number> {
   const { taxpayer, from, to, account, cashOnly } = asked
   if (!(await mayEnter(taxpayer))) return 0
+  const viewable = await viewableAccounts(taxpayer)
+  if (account !== undefined && !viewable.some(({ id }) => id === account)) return 0
   let hidden = currentEntries(taxpayer)
     .where('v.cancelled', '=', false)
-    .where(sql<boolean>`not ${isVisible(await viewableAccounts(taxpayer))}`)
+    .where(sql<boolean>`not ${isVisible(viewable)}`)
   if (from) hidden = hidden.where('v.entry_date', '>=', sql<Date>`${from}::date`)
   if (to) hidden = hidden.where('v.entry_date', '<=', sql<Date>`${to}::date`)
   if (account)

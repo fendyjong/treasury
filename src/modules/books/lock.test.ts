@@ -1,10 +1,10 @@
 import type { DB } from '@/db/types'
-import { Kysely, PostgresDialect } from 'kysely'
+import { Kysely, PostgresDialect, sql } from 'kysely'
 import { Pool } from 'pg'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { addAccount, removeAccount } from './accounts'
 import { saveEntry } from './entries'
-import { openBooks } from './ledger'
+import { lockBooks, openBooks } from './ledger'
 import { accountId, fieldsOf, openBooksOfKeeper } from './test-support'
 
 // Two connections: a permission asked while the books are locked would wait for one that never comes free.
@@ -20,9 +20,10 @@ vi.mock('next-intl/server', () => import('./test-support'))
 vi.setConfig({ testTimeout: 10_000, hookTimeout: 10_000 })
 
 let taxpayer: string
+let keeper: string
 
 beforeEach(async () => {
-  ;({ taxpayer } = await openBooksOfKeeper())
+  ;({ taxpayer, keeper } = await openBooksOfKeeper())
 })
 
 const sale = (code = '4000') =>
@@ -54,6 +55,35 @@ test('an account removed while entries are saved on it is archived, or the entri
   const left = await db.selectFrom('books_accounts').select('archived_at').where('id', '=', id).execute()
   if (stored > 0) expect(left[0].archived_at).not.toBeNull()
   else expect(left).toEqual([])
+})
+
+test('removing an account waits for the books, and then sees the line that was put on it', async () => {
+  const id = await accountId(taxpayer, '4100')
+  let answered = false
+  const removed = await db.transaction().execute(async (trx) => {
+    await lockBooks(trx, taxpayer)
+    const removing = removeAccount(taxpayer, id).finally(() => (answered = true))
+    const isWaiting = sql`select from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`
+    await vi.waitUntil(async () => answered || (await isWaiting.execute(trx)).rows.length > 0, 5000)
+    expect(answered).toBe(false)
+
+    const { id: entry_id } = await trx
+      .insertInto('books_entries')
+      .values({ taxpayer_id: taxpayer, number: 1, current_version: 1, created_by: keeper })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+    const { id: version_id } = await trx
+      .insertInto('books_entry_versions')
+      .values({ entry_id, version: 1, entry_date: '2026-03-01', description: 'Contoh', saved_by: keeper })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+    await trx.insertInto('books_lines').values({ version_id, position: 0, account_id: id, credit: 5 }).execute()
+    // In an object, or the transaction would wait for the answer that waits for the transaction.
+    return { removing }
+  })
+  expect(await removed.removing).toEqual({ ok: true })
+  const left = await db.selectFrom('books_accounts').select('archived_at').where('id', '=', id).execute()
+  expect(left).toEqual([{ archived_at: expect.any(Date) }])
 })
 
 test('a currency corrected together with the first entry is made before it, or refused', async () => {
