@@ -61,11 +61,14 @@ How to run treasury for real is in [operations.md](operations.md).
   takes `taxpayer`, `owner`, `private` and `id` from the stored row, never from a form or an address. A part declares its
   actions in `access_actions`, by its own migration.
 - An action with the scope `taxpayer` can be given to another user, so it needs its texts in the part's screen text:
-  `actions.<kind>.title`, the heading of its kind, and `actions.<kind>.<verb>`. A test names a missing one.
+  `actions.<word>.title`, the heading of its kind, and `actions.<word>.<verb>`, where `<word>` is the action's second word:
+  `account` for `books.account.post`. A test names a missing one. The `kind` of a record in the functions below is the
+  first two words, `books.account`.
 - A record's own screen lets a user give access to that record when `mayGive` of `src/modules/access/grants.ts` is true:
-  `GrantForm`, filled from `grantFormData(record)`, the list from `grantsOf`, and a `TakeBackButton` for each. The part's
-  own server actions load the record and pass it, with the taxpayer stored on it, to `giveAccess` and `takeBack`. A part
-  that deletes a record calls `removeRecordGrants` in the same transaction.
+  `GrantForm`, filled from `grantFormData(record)`, and the list from `grantsOf`, each grant with `GrantLines` and a
+  `TakeBackButton`, whose `label` says whose access it ends. The part's own server actions load the record and pass it to
+  `giveAccess` and `takeBack`. `mayGive`, `giveAccess` and `grantsOf` also get the taxpayer stored on the record;
+  `takeBack` gets the grant's id instead. A part that deletes a record calls `removeRecordGrants` in the same transaction.
 - `src/db/client.ts` is the one database client. It works on the server only.
 - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not
   copied. `src/components/catalyst/` holds the UI kit; its `README.md` says when a file there may be edited.
