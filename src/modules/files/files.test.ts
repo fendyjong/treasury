@@ -220,6 +220,13 @@ test('removes nothing for a user who may not change the record, for nobody, and 
 
 test('of two who remove one file at once, one does and the other is refused', async () => {
   const id = await added()
+  // Both wait here until both have found the row, or the second would be refused before it ever tries to delete.
+  const bothAsked = Promise.withResolvers<boolean>()
+  let asked = 0
+  answers.mayChange.mockImplementation(() => {
+    if (++asked === 2) bothAsked.resolve(true)
+    return bothAsked.promise
+  })
   const both = await Promise.all([removeFile(id), removeFile(id)])
   expect(both).toContainEqual({ ok: true })
   expect(both).toContainEqual(denied)
