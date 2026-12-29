@@ -33,6 +33,8 @@ test('shows a file with its links, its size, who added it and the day in the zon
 test.each([
   [1024, '1 kB'],
   [1025, '2 kB'],
+  [1023 * 1024, '1,023 kB'],
+  [1023 * 1024 + 1, '1.0 MB'],
   [1024 * 1024, '1.0 MB'],
   [1.25 * 1024 * 1024, '1.3 MB'],
   [20 * 1024 * 1024, '20.0 MB'],

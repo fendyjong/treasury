@@ -25,7 +25,6 @@ type Props = {
   remove?: Action
 }
 
-const MB = 1024 * 1024
 const link =
   'text-base/6 text-zinc-950 underline decoration-zinc-950/50 hover:decoration-zinc-950 sm:text-sm/6 dark:text-white dark:decoration-white/50 dark:hover:decoration-white'
 
@@ -41,15 +40,12 @@ export function FileList({ files, kind, record, timeZone, upload, remove }: Prop
   const format = useFormatter()
   const title = useId()
 
-  const sizeText = (size: number) =>
-    size < MB
-      ? format.number(Math.ceil(size / 1024), { style: 'unit', unit: 'kilobyte' })
-      : format.number(size / MB, {
-          style: 'unit',
-          unit: 'megabyte',
-          minimumFractionDigits: 1,
-          maximumFractionDigits: 1,
-        })
+  function sizeText(size: number) {
+    const kB = Math.ceil(size / 1024)
+    if (kB < 1024) return format.number(kB, { style: 'unit', unit: 'kilobyte' })
+    const digits = { minimumFractionDigits: 1, maximumFractionDigits: 1 }
+    return format.number(size / 1024 / 1024, { style: 'unit', unit: 'megabyte', ...digits })
+  }
 
   return (
     <section aria-labelledby={title} className="space-y-4">

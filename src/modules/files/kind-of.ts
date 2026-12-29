@@ -6,6 +6,6 @@ export function kindOf(bytes: Uint8Array): FileType | null {
   if (start.startsWith('%PDF-')) return 'application/pdf'
   if (start.startsWith('\xff\xd8\xff')) return 'image/jpeg'
   if (start.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png'
-  if (start.startsWith('RIFF') && start.endsWith('WEBP')) return 'image/webp'
+  if (start.startsWith('RIFF') && start.slice(8) === 'WEBP') return 'image/webp'
   return null
 }

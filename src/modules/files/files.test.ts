@@ -189,6 +189,9 @@ test('lists the files of one record, oldest first, with who added them', async (
 
   answers.mayView.mockResolvedValue(false)
   expect(await filesOf(KIND, record)).toEqual([])
+  answers.mayView.mockResolvedValue(true)
+  newBrowser()
+  expect(await filesOf(KIND, record)).toEqual([])
 })
 
 test('removes the row and the file, and writes the event', async () => {

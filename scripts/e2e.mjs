@@ -27,14 +27,17 @@ function run(env, command, ...args) {
 
 try {
   const address = await createDatabase('treasury_test')
-  const files = await mkdtemp(path.join(tmpdir(), 'treasury-files-'))
   try {
-    await migrate(address)
-    const env = { ...process.env, DATABASE_URL: address, FILES_DIR: files }
-    run(env, 'npm', 'run', 'build')
-    run({ ...env, PORT: await freePort() }, 'npx', '--no-install', 'playwright', 'test', ...process.argv.slice(2))
+    const files = await mkdtemp(path.join(tmpdir(), 'treasury-files-'))
+    try {
+      await migrate(address)
+      const env = { ...process.env, DATABASE_URL: address, FILES_DIR: files }
+      run(env, 'npm', 'run', 'build')
+      run({ ...env, PORT: await freePort() }, 'npx', '--no-install', 'playwright', 'test', ...process.argv.slice(2))
+    } finally {
+      await rm(files, { recursive: true, force: true })
+    }
   } finally {
-    await rm(files, { recursive: true, force: true })
     await dropDatabase(address)
   }
 } catch (error) {

@@ -39,7 +39,7 @@ async function discard(id: string) {
 
 /** The files of a record, oldest first; none for a user who may not see the record. */
 export async function filesOf(kind: string, recordId: string): Promise<FileRow[]> {
-  if (!(await may('mayView', kind, recordId))) return []
+  if (!(await currentUser()) || !(await may('mayView', kind, recordId))) return []
   return db
     .selectFrom('files')
     .innerJoin('users', 'users.id', 'files.uploaded_by')

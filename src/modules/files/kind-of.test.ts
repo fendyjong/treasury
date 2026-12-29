@@ -19,6 +19,7 @@ test.each([
   ['a PDF that starts later', '<html>%PDF-1.7'],
   ['a sound in the same container as WebP', 'RIFF\x24\x00\x00\x00WAVEfmt '],
   ['a file cut off inside the mark', 'RIFF\x24\x00WEBP'.slice(0, 8)],
+  ['a file that ends with the mark before its place', 'RIFFWEBP'],
   ['nothing', ''],
 ])('refuses %s', (_, start) => {
   expect(kindOf(bytes(start))).toBeNull()
