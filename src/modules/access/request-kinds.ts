@@ -155,6 +155,8 @@ export async function startHousehold(typed: string, country: string) {
   if (!name) throw new Refusal('taxpayers.nameLength')
 
   await allOrNothing('starting a household', async (trx) => {
+    // Before the household is read: a move of theirs that is under way ends first.
+    await trx.selectFrom('users').select('id').where('id', '=', user).forNoKeyUpdate().execute()
     const { id: parent_id } = await householdOf(trx, user)
     // Of two who leave at once, the second waits here and finds themself alone.
     await trx.selectFrom('households').select('id').where('id', '=', parent_id).forNoKeyUpdate().execute()

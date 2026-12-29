@@ -296,6 +296,21 @@ test('of two who leave their household at once, one stays', async () => {
   expect((await calls.both).map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
 })
 
+test('of two calls by one user at once, one starts a household', async () => {
+  await addAbleUser(household)
+  // The events are held, so the second call starts before the first has committed the move.
+  const calls = await db.transaction().execute(async (trx) => {
+    await sql`lock table access_events in share mode`.execute(trx)
+    const first = startHousehold('Rumah Satu', 'ID')
+    await connectionsWait(1)
+    const both = Promise.allSettled([first, startHousehold('Rumah Dua', 'ID')])
+    await connectionsWait(2)
+    return { both }
+  })
+  expect(await calls.both).toMatchObject([{ status: 'fulfilled' }, { status: 'rejected', reason: key('move.alone') }])
+  expect(await db.selectFrom('households').selectAll().execute()).toHaveLength(2)
+})
+
 test('joining asks the people related to the other household, who then let the user move', async () => {
   const there = await addHousehold(await addHousehold())
   const self = await addTaxpayerOf(budi, household)
