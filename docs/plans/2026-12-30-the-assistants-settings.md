@@ -17,7 +17,7 @@
 - Spec mismatch: the spec says the button `key.remove` asks "as `FileList` asks before it removes a file"; the code has the dialog of `FileList` give the focus back to a button that has left the page with the answer (src/components/ui/pending-button.tsx:33 leaves a dialog out), which `FileList` mends for itself from its list, which stays (src/components/ui/file-list.tsx:49), while here the button and its dialog go as a whole; the circuit says that the focus passes to the heading above (docs/circuit/sectors/platform.md, #31); the plan follows the code: `RemoveKeyForm` puts the focus on the page's heading itself.
 - Spec mismatch: the spec says the forms are sent with `useFormAction` and nothing about the field afterwards; the code has it keep what was typed after a success too (src/components/ui/use-form-action.ts:9), so the key would stay in the page; the plan follows the code and makes the form anew after each stored key, as `AddAccountForm` does (src/modules/books/components/account-form.tsx:105).
 - Spec mismatch: the spec says the page asks `can('assistant.settings.view', …)` and names no check in `settingsOf` and `ready`, which give the opened key; the code has the rule that every function that reads data asks itself (docs/development.md, "Where things go"); the plan follows the code: `settingsOf`, `ready` and `spentIn` throw `AccessDenied` for a household that is not the user's own.
-- Spec mismatch: the spec says which files are edited and leaves out `docs/development.md`; the code has there, in the comment of `.env.example` and in the box at the top of `docs/operations.md` what `SECRET_KEY` protects (docs/development.md:18); the plan follows the code and adds the households' keys to all three, and how the tests stand in for OpenRouter to `docs/development.md`.
+- Spec mismatch: the spec says which files are edited and leaves out `docs/development.md`; the code has there, in the comment of `.env.example` and in the box at the top of `docs/operations.md` what `SECRET_KEY` protects (docs/development.md:18); the plan follows the code and adds the households' keys to all three, to the comment in `ops/settings.example` and to the line of the sector `access` on `SECRET_KEY`, and how the tests stand in for OpenRouter to `docs/development.md`.
 - Spec mismatch: the spec says (§2) that whoever set a key is already held by the event; the code has `access_events` without any reference (db/migrations/20261223220000_access_users_households.sql:69); the plan follows the code: the tables stay as the spec gives them, and what holds the user is `key_set_by`, so somebody whose key is stored can be switched off but not deleted until the key is replaced or removed.
 - Spec decision: the spec limits a request to the tags of the fitting endpoints with `provider.only`. OpenRouter's documentation (guide "Provider selection", "Base Slug Matching") says that a slug there also matches every endpoint whose slug goes on from it: `google-vertex` matches `google-vertex/us-east5`. So a fitting endpoint with the tag `x` lets the request also go to an endpoint `x/y`, or another `x`, of the same model with `safety_retention`, which `zdr: true` does not stop. The code below leaves such an `x` out, so a model that has nothing else is not listed; the other way is to accept it and rely on the account's "ZDR only". — decided: such a tag is left out, and a model with no other fitting tag is not listed (brainstormer, from the owner's ruling that only providers that keep nothing are used, 2026-12-23, #9)
 - Spec decision: the spec has `saveModel` answer `model.gone`, a text that names the model, also when nothing was picked, so the text would name nothing. The code below keeps the answer, with an empty `model`, and the form then shows `model.pick`. — decided: the answer names no model, its `model` is empty, and the form shows `model.pick` (brainstormer, from the spec's text table, which has both texts)
@@ -812,6 +812,7 @@ git commit -m "feat: OpenRouter is asked in one place, and only endpoints that k
 - Modify: `docs/development.md`
 - Modify: `docs/circuit/sectors/access.md`
 - Modify: `docs/circuit/sectors/assistant.md`
+- Modify: `ops/settings.example`
 
 **Interfaces:**
 - Depends: none
@@ -904,11 +905,15 @@ Patch `docs/circuit/sectors/access.md`:
 
 ````diff
 diff --git a/docs/circuit/sectors/access.md b/docs/circuit/sectors/access.md
-index ee4f976..d6e306d 100644
+index ee4f976..1171eba 100644
 --- a/docs/circuit/sectors/access.md
 +++ b/docs/circuit/sectors/access.md
-@@ -27,7 +27,7 @@ Users, sign-in, households, taxpayers, and who may do what.
- - The authenticators' keys are encrypted with `SECRET_KEY`, which lies in the settings and not in the database, so a database without the settings has no working authenticator. The histories of assets are sealed with a key made from it. (#11, #19)
+@@ -24,10 +24,10 @@ Users, sign-in, households, taxpayers, and who may do what.
+ ## How it is built
+ 
+ - Every other part asks the permission check in `src/modules/access/check.ts` and never decides access itself. One exception: only the owner of a cash account says whether it is private, which `books` compares itself, because no grant can give that away. Every page under the sidebar calls `requireUser` first, because a layout is not rendered again between pages. (#5, #11)
+-- The authenticators' keys are encrypted with `SECRET_KEY`, which lies in the settings and not in the database, so a database without the settings has no working authenticator. The histories of assets are sealed with a key made from it. (#11, #19)
++- The authenticators' keys are encrypted with `SECRET_KEY`, which lies in the settings and not in the database, so a database without the settings has no working authenticator. The histories of assets are sealed with a key made from it, and the households' keys of the assistant are sealed with it. (#11, #19, #48)
  - Each part declares its actions, `<part>.<kind>.<verb>`, in `access_actions` by its own migration, with the scope `taxpayer` or `household`. An action that can be given has its title and its label in the three languages. (#11, #12)
  - A record kept under a taxpayer stores the taxpayer, never the household, so it moves with the taxpayer. (#11)
 -- A reference to a user, household or taxpayer never cascades on delete, so the database refuses to delete one that has records. Only `sessions`, `sign_in_attempts` and the actions of a grant cascade. (#11, #12)
@@ -932,6 +937,26 @@ index 8b9e89c..a180ea0 100644
 +- OpenRouter takes a provider's name for all of its variants and regions. An endpoint whose name also covers one that may keep prompts is therefore left out, like that one. (#48)
  - A household's key is sealed with `SECRET_KEY` and never shown again; only its last four characters are. (#48)
  - No test calls OpenRouter: a stand-in plays it, and CI needs no key. (#48)
+````
+
+Patch `ops/settings.example`:
+
+````diff
+diff --git a/ops/settings.example b/ops/settings.example
+index e942ff0..b4e101d 100644
+--- a/ops/settings.example
++++ b/ops/settings.example
+@@ -1,8 +1,8 @@
+ # The settings of the server. ops/install.sh copies this file to ~/.config/treasury/prod/settings.env; fill it in there.
+ # The database's password. ops/install.sh fills it in.
+ POSTGRES_PASSWORD=
+-# Protects every authenticator key and seals the histories of assets. ops/install.sh fills it in. Keep it on paper too:
+-# without it nobody can sign in.
++# Protects every authenticator key and the households' OpenRouter keys, and seals the histories of assets. ops/install.sh
++# fills it in. Keep it on paper too: without it nobody can sign in.
+ SECRET_KEY=
+ # The backups' password. ops/install.sh fills it in. Keep it on paper too: without it no backup can be read.
+ RESTIC_PASSWORD=
 ````
 
 - [ ] **Step 2: Run the checks**
