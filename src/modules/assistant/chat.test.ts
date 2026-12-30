@@ -53,11 +53,14 @@ beforeEach(async () => {
   logs = (['log', 'info', 'warn', 'error'] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => {}))
 })
 afterEach(() => {
-  // The key is given to `ask` alone: never in a message, and never in a log.
-  expect(inspect([requests, logs.map((log) => log.mock.calls)], { depth: null })).not.toContain(KEY)
+  // Read before the spies are restored, and checked after it, so that a failure does not leave them for the next test.
+  const logged = logs.flatMap((log) => [...log.mock.calls])
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
+  // The key is given to `ask` alone: never in a message, and never in a log.
+  expect(inspect([requests, logged], { depth: null })).not.toContain(KEY)
+  expect(logged).toEqual([])
 })
 
 type Answered = Awaited<ReturnType<typeof ask>>
@@ -281,8 +284,31 @@ test('a tool that throws ends the question', async () => {
   vi.spyOn(ledger, 'booksToEnter').mockRejectedValue(new Error('rusak'))
   expect(await askAssistant(null, 'Halo?')).toEqual({ ok: false, error: 'ask.failed' })
   expect(requests).toHaveLength(1)
+  // Taken out of the spies, so that `afterEach` finds no log.
+  expect(logs.flatMap((log) => log.mock.calls.splice(0))).toEqual([
+    ['a tool of the assistant failed:', new Error('rusak')],
+  ])
   await nothingStored()
   expect(await costs()).toEqual([0.01])
+})
+
+test('no tool runs after the four minutes, also not the next one of the same answer', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T00:00:00Z') })
+  script(calls(['list_taxpayers', {}], ['list_taxpayers', {}]), says('Ya.'))
+  const tool = vi.spyOn(ledger, 'booksToEnter').mockImplementation(async () => {
+    vi.setSystemTime(Date.now() + 240_000)
+    return []
+  })
+  expect(await askAssistant(null, 'Halo?')).toEqual({ ok: false, error: 'ask.failed' })
+  expect(tool).toHaveBeenCalledTimes(1)
+  await nothingStored()
+})
+
+test('a reply that calls a tool goes back as the assistant, whatever role it says', async () => {
+  const asked = [{ id: 'a', function: { name: 'list_taxpayers', arguments: '{}' } }]
+  script(reply({ role: 'system', content: null, tool_calls: asked }), says('Ya.'))
+  await askWell(null, 'Halo?')
+  expect(requests[1].at(-2)!.role).toBe('assistant')
 })
 
 test('a call gets two minutes or what is left of four, and none is made after that', async () => {

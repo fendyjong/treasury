@@ -134,6 +134,7 @@ export async function askAssistant(
     for (const call of calls) {
       // Without its id no result can be given for it.
       if (typeof call?.id !== 'string') return refused('ask.failed')
+      if (Date.now() >= end) return refused('ask.failed')
       try {
         const result = await callTool(call.function?.name, call.function?.arguments)
         if (result.read) read.push(result.read)
