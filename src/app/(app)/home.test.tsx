@@ -122,6 +122,13 @@ test('the boxes, the charts, the balances and the ring show the year up to today
   )
 })
 
+test('a rise of the expenses is worse', async () => {
+  await move('2025-01-10', '5000', '1000', 40)
+  await move('2026-01-10', '5000', '1000', 50)
+  // 10 more than 40 is a quarter.
+  expect((await home()).replace(/<[^>]*>/g, '')).toContain('IDR 50.00Last year IDR 40.00 · +25.0% worse')
+})
+
 test('an empty year has figures of zero, no bar and no ring', async () => {
   const html = await home()
   expect(html.match(/<dd[^>]*>IDR 0\.00</g)).toHaveLength(4)
@@ -203,6 +210,24 @@ test('a user with the journal and without the reports sees the links and the ent
   expect(html).not.toContain('<dl')
   expect(html).not.toContain('compared with')
   expect(block(html, 'Latest entries')).toContain('IDR 150.00')
+})
+
+test('without the reports the latest entries say how many are left out', async () => {
+  await addPrivateCash(taxpayer, owner)
+  await give(owner, ['books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  await move('2025-02-20', '1900', '4000', 4)
+  await move('2026-02-20', '1900', '4000', 9)
+  await give(other, ['books.entry.view', 'books.account.view'])
+  await signInAs(other)
+  const latest = block(await home(), 'Latest entries')
+  expect(latest).toContain('2 entries are not shown')
+  expect(latest).not.toContain('IDR')
+  // With the reports the note stands above the charts, once.
+  await signInAs(keeper)
+  const html = await home()
+  expect(html.split('2 entries are not shown')).toHaveLength(2)
+  expect(block(html, 'Latest entries')).not.toContain('not shown')
 })
 
 test('a user who may open the books and see nothing in them is told so', async () => {
