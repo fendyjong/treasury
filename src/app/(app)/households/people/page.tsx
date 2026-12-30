@@ -10,7 +10,8 @@ import { AddUserForm, DeleteHouseholdForm, RoleForm, SuccessorForm, SwitchUserFo
 
 export default async function PeoplePage() {
   await requireUser()
-  const { users, others, switchedOff, kept, successor, successorOf, emptyHouseholds } = await peoplePage()
+  const { isAdmin, hasAdmin, users, others, switchedOff, kept, successor, successorOf, emptyHouseholds } =
+    await peoplePage()
   const t = await getTranslations('people')
 
   return (
@@ -61,14 +62,17 @@ export default async function PeoplePage() {
           </ul>
         </section>
 
-        <section className="space-y-4">
-          <Subheading>{t('users.add')}</Subheading>
-          <AddUserForm />
-        </section>
+        {(isAdmin || !hasAdmin) && (
+          <section className="space-y-4">
+            <Subheading>{t('users.add')}</Subheading>
+            <AddUserForm atOnce={isAdmin} />
+          </section>
+        )}
 
         <section className="space-y-4">
           <Subheading>{t('users.offOn')}</Subheading>
           <SwitchUserForm others={others} />
+          {hasAdmin && !isAdmin && <Text>{t('users.adminHint')}</Text>}
           {switchedOff.length > 0 && (
             <>
               <Text>{t('users.switchedOff')}</Text>

@@ -42,7 +42,7 @@ test('Enter in the field of the form that switches users off or on sends nothing
 })
 
 test('a user alone adds a second one, who comes in and objects to being switched off', async ({ page, browser }) => {
-  await setUpAndSignIn(page, await createUser())
+  await setUpAndSignIn(page, await createUser({ role: 'manager' }))
   await toMenu(page, 'Rumah tangga')
   await page.getByRole('link', { name: 'Orang dan perubahan' }).click()
 
@@ -78,13 +78,55 @@ test('a user alone adds a second one, who comes in and objects to being switched
   await other.close()
 })
 
+test('an admin adds a user and switches them off alone, and a member finds no form to add one', async ({
+  page,
+  browser,
+}) => {
+  const admin = await createUser()
+  const member = await createUser({ household: admin.household, role: 'manager' })
+  const others = await browser.newContext()
+  const theirs = await others.newPage()
+  await setUpAndSignIn(page, admin)
+  await setUpAndSignIn(theirs, member)
+
+  await page.goto('/households/people')
+  const second = `${member.username}-b`
+  const add = page.getByRole('form', { name: 'Tambah pengguna' })
+  await add.getByLabel('Nama', { exact: true }).fill('Ari Contoh')
+  await add.getByLabel('Nama pengguna').fill(second)
+  await add.getByRole('button', { name: 'Tambahkan' }).click()
+  await expect(add.getByText('Sudah berlaku.')).toBeVisible()
+
+  const change = page.getByRole('form', { name: 'Nonaktifkan atau aktifkan pengguna' })
+  for (const username of [second, member.username]) {
+    await change.getByLabel('Nama pengguna').fill(username)
+    // The answer to the one before is still there, so the empty field tells that this one is through.
+    await change.getByRole('button', { name: 'Nonaktifkan', exact: true }).click()
+    await expect(change.getByLabel('Nama pengguna')).toHaveValue('')
+    await expect(change.getByText('Sudah berlaku.')).toBeVisible()
+    if (username === second) {
+      await theirs.goto('/households/people')
+      await expect(theirs.getByText('dilakukan oleh admin rumah tangga')).toBeVisible()
+      await expect(theirs.getByRole('form', { name: 'Tambah pengguna' })).toHaveCount(0)
+    }
+  }
+  await theirs.goto('/households/people')
+  await expect(theirs).toHaveURL('/sign-in')
+
+  await page.goto('/households/requests')
+  await expect(page.getByRole('button', { name: 'Batalkan' })).toHaveCount(0)
+  await others.close()
+})
+
 test('the bars come and go as the user moves by links, without the app being loaded again', async ({
   page,
   browser,
 }) => {
-  const user = await createUser()
+  // Without an admin every step is a request.
+  const role = 'manager'
+  const user = await createUser({ role })
   const { household, username } = user
-  const [siti, joko] = [await createUser({ household }), await createUser({ household })]
+  const [siti, joko] = [await createUser({ household, role }), await createUser({ household, role })]
   const others = await browser.newContext()
   const theirs = await others.newPage()
   await setUpAndSignIn(page, user)
@@ -127,6 +169,11 @@ test('the bars come and go as the user moves by links, without the app being loa
   await page.getByRole('button', { name: 'Tolak' }).click()
   await expect(waitingBar(page)).toHaveCount(0)
 
+  // After an objection the same step cannot be proposed for 60 days.
+  await query(
+    `update access_requests set closed_at = closed_at - interval '61 days' where detail ->> 'username' = $1`,
+    [username]
+  )
   await proposeOff(theirs, username)
   await toMenu(page, 'Beranda')
   await expect(offBar(page)).toBeVisible()
@@ -288,14 +335,16 @@ test('an answer to a request that was just closed is told so above the lists, un
   page,
   browser,
 }) => {
-  const user = await createUser()
+  // Without an admin every step is a request.
+  const role = 'manager'
+  const user = await createUser({ role })
   const { household } = user
-  const second = await createUser({ household })
+  const second = await createUser({ household, role })
   const newPage = async () => (await browser.newContext()).newPage()
   const [siti, joko, locked] = [await newPage(), await newPage(), await newPage()]
   await setUpAndSignIn(page, user)
   await setUpAndSignIn(siti, second)
-  await setUpAndSignIn(joko, await createUser({ household }))
+  await setUpAndSignIn(joko, await createUser({ household, role }))
 
   // Three requests: a new user, switching Siti off, and a reset of the sign-in of the one who made the other two.
   await proposeOff(page, second.username)

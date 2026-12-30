@@ -48,6 +48,7 @@ export default async function TaxpayerBooksPage({ params, searchParams }: Props)
   const page = pageOf(address)
   const maySee = await can('books.entry.view', { taxpayer })
   const { entries, more } = await journalOf(taxpayer, period, page)
+  const hidden = await hiddenCount({ taxpayer, ...period })
   const locale = await getLocale()
   const show = amountFormat(locale, currency)
   const totals = await journalTotals(taxpayer, period)
@@ -94,8 +95,8 @@ export default async function TaxpayerBooksPage({ params, searchParams }: Props)
             <PeriodForm {...period} />
             {stats && <StatBoxes stats={stats} />}
             <HiddenBefore count={lastPeriod ? await hiddenCount({ taxpayer, ...lastPeriod }) : 0} />
-            <Hidden count={await hiddenCount({ taxpayer, ...period })} />
-            {entries.length === 0 && <Text>{t('journal.empty')}</Text>}
+            <Hidden count={hidden} />
+            {entries.length === 0 && hidden === 0 && <Text>{t('journal.empty')}</Text>}
             {entries.length > 0 && <EntriesTable taxpayer={taxpayer} entries={entries} show={show} />}
             <Pager {...period} page={page} more={more} />
           </section>

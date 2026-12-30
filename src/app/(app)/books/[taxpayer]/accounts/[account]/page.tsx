@@ -86,6 +86,8 @@ export default async function AccountPage({ params, searchParams }: Props) {
     ).map(([label, key]) => statOf({ label: t(label), now: totals[key], before: last?.[key] }, show, percent))
   const { code, name, type, is_cash, flow, owner_user_id, archived_at } = account
   const archived = archived_at !== null
+  // The balance rests on everything before, so what is hidden is counted from the beginning.
+  const hidden = is_cash ? 0 : await hiddenCount({ taxpayer, account: id, to: period.to })
 
   return (
     <>
@@ -102,9 +104,8 @@ export default async function AccountPage({ params, searchParams }: Props) {
           {!is_cash && lastPeriod && (
             <HiddenBefore count={await hiddenCount({ taxpayer, account: id, to: lastPeriod.to })} />
           )}
-          {/* Its balance rests on everything before, so what is hidden is counted from the beginning. */}
-          {!is_cash && <Hidden count={await hiddenCount({ taxpayer, account: id, to: period.to })} />}
-          {lines.length === 0 && <Text>{t('journal.empty')}</Text>}
+          <Hidden count={hidden} />
+          {lines.length === 0 && hidden === 0 && <Text>{t('journal.empty')}</Text>}
           {lines.length > 0 && (
             <Table>
               <TableHead>

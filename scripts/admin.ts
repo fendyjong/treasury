@@ -1,7 +1,6 @@
 // The administrator's command. It does two things only, both written to the audit log: it creates the first household and
-// its first user, and it resets a sign-in when no user is left who could approve that reset, or when a request for it was
-// not approved within 14 days of being asked and the user did not stop it, and then for 30 days. Run it as
-// `npm run admin -- <command>`.
+// its first user, and it resets the sign-in of a user at once, on the administrator's own authority, for the urgent case.
+// Run it as `npm run admin -- <command>`.
 import { parseArgs } from 'node:util'
 import type pg from 'pg'
 import { countries } from '../src/modules/access/countries.ts'
@@ -48,27 +47,6 @@ async function init(client: pg.Client, options: Options) {
   return () => printCode(user, code)
 }
 
-/**
- * Whether a reset of the user was asked 14 to 44 days ago, not approved and not stopped. A request that is still open and
- * has no approval by somebody who can still approve counts as not approved: the app closes it when a page is next opened.
- */
-async function hasUnapprovedReset(client: pg.Client, user: string) {
-  const { rowCount } = await client.query(
-    `select from access_requests request
-     join access_resets reset on reset.request_id = request.id
-     where request.kind = 'sign_in_reset' and request.subject_user_id = $1 and reset.ended_at is null
-       and request.created_at between now() - interval '44 days' and now() - interval '14 days'
-       and (request.outcome in ('refused', 'lapsed') or request.closed_at is null and not exists (
-         select from access_request_people people
-         join users on users.id = people.user_id
-         where people.request_id = request.id and people.answer = 'approve'
-           and users.switched_off_at is null and users.password_hash is not null
-       ))`,
-    [user]
-  )
-  return Boolean(rowCount)
-}
-
 async function reset(client: pg.Client, { username }: Options) {
   if (!username) throw new Error(`an option is missing or empty\n${USAGE}`)
   const name = cleanUsername(username)
@@ -76,14 +54,6 @@ async function reset(client: pg.Client, { username }: Options) {
   const [user] = rows
   if (!user) throw new Error('there is no such user')
   if (user.switched_off_at) throw new Error('the user is switched off')
-  const approvers = await client.query('select access_approvers($1)', [user.id])
-  if (approvers.rowCount && !(await hasUnapprovedReset(client, user.id))) {
-    throw new Error(
-      `${approvers.rowCount} other user(s) could approve this reset, so it is not the administrator's. It becomes so when ` +
-        'a request for it was not approved within 14 days of being asked and the user did not stop it, and then for 30 days'
-    )
-  }
-
   const code = newSetupCode()
   await client.query(
     `update users set password_hash = null, totp_secret = null, totp_last_step = null,
@@ -93,6 +63,17 @@ async function reset(client: pg.Client, { username }: Options) {
   )
   await client.query('delete from sessions where user_id = $1', [user.id])
   await client.query('delete from sign_in_attempts where user_id = $1', [user.id])
+  // None that waits can be used as well. The requests are held before the resets, as an answer in the app does it.
+  await client.query(
+    `update access_requests set closed_at = now(), outcome = 'lapsed'
+     where kind = 'sign_in_reset' and subject_user_id = $1 and closed_at is null`,
+    [user.id]
+  )
+  await client.query(
+    `update access_resets set ended_at = now()
+     where ended_at is null and request_id in (select id from access_requests where subject_user_id = $1)`,
+    [user.id]
+  )
   await client.query(`insert into access_events (kind, subject_user_id) values ('admin_reset', $1)`, [user.id])
   return () => printCode(name!, code)
 }
