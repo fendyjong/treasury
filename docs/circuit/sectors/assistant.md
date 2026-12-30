@@ -11,7 +11,9 @@ The AI agent: a household's own key for an outside AI service, the model, what w
 - Treasury shows what each user spent, to every user of the household. It sets no monthly limit. (ruled 2026-12-24 and 2026-12-30, #9, #48)
 - Without a confirmation the assistant only searches and reads. (ruled 2026-12-30, #9, #49)
 - A conversation with the assistant is kept sealed, for its user alone: no role and no grant opens it to anybody else, and it stays when access to what it speaks of is taken back. (ruled 2026-12-30, #9, #49)
-- A document's number and notes are never sent to the model. (ruled 2026-12-30, #49)
+- A document's number and notes are never sent to the model, unless they stand in a file the user picks for a question. (ruled 2026-12-30, #49, #51)
+- Only the file the user picks for one question is sent to the model, with that question alone, and the assistant keeps none. (ruled 2026-12-30, #9, #51)
+- A file is sent only to a model that reads its kind itself; OpenRouter is told to read a PDF with nothing else. (ruled 2026-12-30, #51)
 
 ## How it is built
 
@@ -22,3 +24,4 @@ The AI agent: a household's own key for an outside AI service, the model, what w
 - The assistant stores nothing in the books: a proposal lives in the user's conversation and becomes a record only through the ordinary form and its action. (#50)
 - The assistant reads through the functions the pages use, as the signed-in user, and sends on only what the page would show. What a tool read is not kept and never sent a second time. (#49)
 - A new tool of the assistant names, field by field, what it sends. (#49)
+- `openrouter.ts` itself builds the part that carries a file and the field that limits how a PDF is read; a caller passes only the bytes. (#51)
