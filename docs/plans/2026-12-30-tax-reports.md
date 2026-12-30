@@ -3129,21 +3129,23 @@ Patch `src/app/(app)/tax/tax.test.tsx`:
 
 ````diff
 diff --git a/src/app/(app)/tax/tax.test.tsx b/src/app/(app)/tax/tax.test.tsx
-index 496e08a..fe5eeed 100644
+index 496e08a..2c33173 100644
 --- a/src/app/(app)/tax/tax.test.tsx
 +++ b/src/app/(app)/tax/tax.test.tsx
-@@ -84,7 +84,10 @@ test('the list has each person whose reports and assets the user may both see',
+@@ -84,7 +84,11 @@ test('the list has each person whose reports and assets the user may both see',
    expect(await list()).toContain(none)
    await give(other, 'books.report.view')
    expect(await list()).toContain(none)
+-  await give(other, 'assets.asset.view')
 +  await db.deleteFrom('access_grant_actions').execute()
-   await give(other, 'assets.asset.view')
++  // The second one opens the books and shows no report.
++  await give(other, 'assets.asset.view', 'books.entry.view')
 +  expect(await list()).toContain(none)
 +  await give(other, 'books.report.view')
    expect(await list()).toContain(`href="/tax/${taxpayer}"`)
  })
  
-@@ -138,7 +141,8 @@ test('the accounts come by code, the ones without a line first with their amount
+@@ -138,7 +142,8 @@ test('the accounts come by code, the ones without a line first with their amount
    await addAccountOf(taxpayer, '1300', 'asset', 'Titipan')
    await addAccountOf(taxpayer, '1400', 'asset', 'Habis')
    await addAccountOf(taxpayer, '2100', 'liability', 'Cicilan')
@@ -3172,7 +3174,7 @@ Before running anything, work out from the entries of the first test: the months
 | `figures.ts`, `monthsOf`: `sum(debit)` for the expenses | the same test |
 | `actions.ts`: `typed.length < ids.length` in place of `!==` | `actions.test.ts`: a choice that is not allowed stores nothing |
 | `tax/[taxpayer]/page.tsx`, `rowsOf`: `account.tax_line` in place of the line that counts | `tax.test.tsx`: the accounts come by code |
-| `figures.ts`, `maySeeTax`: the right to the assets alone is enough | `tax.test.tsx`: the list has each person |
+| `figures.ts`, `maySeeTax`: the right to the assets is enough without the one to the reports | `tax.test.tsx`: the list has each person |
 
 ### Task 8: The rows that come later, and the lines of a note
 
