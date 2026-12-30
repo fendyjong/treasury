@@ -46,7 +46,6 @@ Append to the end of `tests/e2e/shell.spec.ts`, after an empty line:
 
 ```ts
 test('somebody signed out is sent nothing of the menu', async ({ browser, request }) => {
-  // `clearCookies` is not enough: an answer still on its way brings the session cookie back.
   const page = await browser.newPage()
   for (const address of ['/', '/books', '/nothing-here']) {
     const answer = await request.get(address, { maxRedirects: 0 })
@@ -61,6 +60,7 @@ test('somebody signed out is sent nothing of the menu', async ({ browser, reques
     await page.goto(address)
     await expect(page).toHaveURL('/sign-in')
   }
+  await page.close()
 })
 ```
 
