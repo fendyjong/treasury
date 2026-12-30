@@ -43,6 +43,7 @@
 |---|---|---|
 | 1 | 1, 2 | disjoint files; neither depends on anything |
 | 2 | 3, 4 | both use tasks 1 and 2; disjoint pages and tests |
+| 3 | 5 | the sweep after review #1 |
 
 ---
 
@@ -1075,3 +1076,171 @@ Run: `npm test -- "src/app/(app)/assets/assets.test.tsx" src/modules/assets`, `n
 - [ ] **Step 5: Commit**
 
 `git add src && git commit -m "feat: boxes above the asset list (#46)"`
+
+## Sweep
+
+### Task 5: What the tests miss, and the dot that stays behind
+
+**Files:**
+- Modify: `src/components/ui/stat-boxes.tsx`
+- Test: `src/components/ui/stat-boxes.test.tsx`
+- Test: `src/modules/books/accounts.test.ts`
+- Test: `src/app/(app)/books/books.test.tsx`
+- Test: `src/app/(app)/assets/assets.test.tsx`
+
+**Interfaces:**
+- Depends: 3, 4
+- Model: standard
+- Consumes: `StatBoxes` and `HiddenBefore` of Task 1, `ledgerTotals` of Task 2, the pages of Task 3 and Task 4, all merged.
+- Produces: nothing a later task uses.
+
+- [ ] **Step 1: The failing test of the dot**
+
+When the change does not fit beside last year's figure, the middle dot stays alone at the end of the first line. In `src/components/ui/stat-boxes.test.tsx`, the last line of the test `last year stands on a second line, …` becomes:
+
+```tsx
+  // The dot goes to the next line together with the change.
+  expect(draw([stat('A', { before: '4.00', change: '+25.0%' })])).toContain(
+    'Last year 4.00 <span class="whitespace-nowrap">· <span>+25.0%</span></span>'
+  )
+```
+
+Run: `npm test -- src/components/ui/stat-boxes.test.tsx`. Expected: this test FAILS on its assertion.
+
+- [ ] **Step 2: Keep the dot with the change**
+
+In `src/components/ui/stat-boxes.tsx` the part for `change` becomes:
+
+```tsx
+                {change !== undefined && (
+                  <>
+                    {' '}
+                    <span className="whitespace-nowrap">
+                      {'· '}
+                      <span className={tone && colours[tone]}>
+                        {change}
+                        {tone && <span className="sr-only"> {t(`stat.${tone}`)}</span>}
+                      </span>
+                    </span>
+                  </>
+                )}
+```
+
+Run the same test. Expected: PASS.
+
+- [ ] **Step 3: The first and the last day, an expense and a liability**
+
+In `src/modules/books/accounts.test.ts`, after the test `the totals of an account: …`:
+
+```ts
+test('the totals of an expense and of a liability hold the first and the last day of the period', async () => {
+  const at = (date: string, debit: string, credit: string, amount: number) =>
+    enter(taxpayer, date, [
+      [debit, amount],
+      [credit, -amount],
+    ])
+  await at('2025-12-31', '5000', '2500', 100)
+  await at('2026-01-01', '5000', '2500', 20)
+  await at('2026-12-31', '2500', '5000', 3)
+  await at('2027-01-01', '5000', '2500', 400)
+  const year = { from: '2026-01-01', to: '2026-12-31' }
+  for (const code of ['5000', '2500']) {
+    const account = (await stored(code))!
+    // 100 before, 20 on the first day, 3 off on the last; the 400 come a day later.
+    expect(await ledgerTotals(account, year)).toEqual({ start: '100.00', added: '20.00', takenOff: '3.00', end: '117.00' })
+    expect((await ledgerOf(account, year, 1)).lines.at(-1)!.balance).toBe('117.00')
+  }
+})
+```
+
+- [ ] **Step 4: The note on last year's hidden entries**
+
+In `src/app/(app)/books/books.test.tsx`, in the test `what last year hides is counted under the boxes, …`, the owner enters two more entries after the one of 2025-03-01:
+
+```tsx
+  // One on the keeper's cash, and one of this year, which last year's note must not count.
+  await enter(taxpayer, '2025-04-01', [
+    ['1000', 7],
+    ['1900', -7],
+  ])
+  await enter(taxpayer, '2026-03-01', [
+    ['1900', 3],
+    ['4000', -3],
+  ])
+```
+
+`BEFORE` and the first loop become:
+
+```tsx
+  const BEFORE = 'of last year'
+  const ONE = '1 entry of last year&#x27;s period is not shown because of an account you may not see.'
+  const TWO = '2 entries of last year&#x27;s period are not shown because of an account you may not see.'
+  const reportPages = ['profit-loss', 'balance-sheet', 'cash-flow'].map((name) => report(name, YEAR))
+  for (const html of await Promise.all([books(taxpayer, YEAR), ...reportPages])) {
+    expect(html).toContain(TWO)
+    expect(html.indexOf('</dl>')).toBeLessThan(html.indexOf(TWO))
+  }
+  // Of the two only one is on the income account.
+  const its = await account(income, YEAR)
+  expect(its).toContain(ONE)
+  expect(its.indexOf('</dl>')).toBeLessThan(its.indexOf(ONE))
+```
+
+The rest of the test stays and uses the new, shorter `BEFORE`, which a plural note would hold too: no page without a period and no cash account has the note.
+
+- [ ] **Step 5: An asset sold in the year**
+
+In `src/app/(app)/assets/assets.test.tsx`, at the end of the test `the list has boxes with the number of assets …`:
+
+```tsx
+  // Sold in 2024: it is still a row of that year's list, with its cost, and gone a year later. 160 / 165 went.
+  await bought('2024-05-01', -160)
+  expect(boxesOf(await list({ year: '2024' }))).toEqual([
+    'Assets 1 Last year 1 · 0.0%',
+    'At cost IDR 165.00 Last year IDR 165.00 · 0.0%',
+  ])
+  expect(boxesOf(await list({ year: '2025' }))).toEqual([
+    'Assets 0 Last year 1 · -100.0%',
+    'At cost IDR 5.00 Last year IDR 165.00 · -97.0%',
+  ])
+```
+
+- [ ] **Step 6: What the boxes must not prove**
+
+Older assertions on amounts can be met by the boxes alone. In both page test files add, after `boxesOf`:
+
+```tsx
+/** The page below its boxes, so that they cannot stand in for the table. */
+const belowBoxes = (html: string) => html.slice(html.indexOf('</dl>'))
+```
+
+In `books.test.tsx` these assertions look only there; what stands above the boxes (a title, a field of the period form) stays an assertion on the whole page:
+
+- the journal: `IDR 5.00` and the link to the entry in the first page, `IDR 7.00` in the narrowed one;
+- the page of an account: every `IDR …` that is expected (`own`, `seen`, `IDR 9.00` of the private account, `IDR 7.00` of `ledger`);
+- `each report shows its figures, …`: on the balance sheet `1000 Cash`, `IDR 8.00`, `Result so far`; on profit and loss `4000 Income`, `IDR 5.00`, `>Result<`; on the cash flow `Cash at the start`, `IDR 3.00`, `Net change`, `IDR 5.00`, `Cash at the end`, `IDR 8.00`.
+
+In `assets.test.tsx`, in `the list of a year has the asset …`, the texts expected of the list of 2022 are looked for below the boxes. Every `not.toContain` stays on the whole page.
+
+- [ ] **Step 7: Check and commit**
+
+Run at the same time `npm test -- src/components/ui src/modules/books/accounts.test.ts "src/app/(app)/books" "src/app/(app)/assets"`, `npm run typecheck` and `npm run lint`; after them `npm run test:e2e -- tests/e2e/books.spec.ts`. Expected: all pass.
+
+`git add src && git commit -m "test: the edges of the totals, hidden entries and sold assets, and a dot that stays with its percent (#46)"`
+
+- [ ] **Step 8: Prove the tests that passed at once**
+
+Break one at a time, run the named file, quote the failure in one or two lines, and undo it with `git checkout -- <file>`:
+
+| Break | File that must fail |
+|---|---|
+| `v.entry_date < ${from}` becomes `<=` in `accounts.ts` | `accounts.test.ts` |
+| `isDebitSide` in `accounts.ts` without `type === 'expense'` | `accounts.test.ts` |
+| `isDebitSide` in `accounts.ts` with `\|\| type === 'liability'` | `accounts.test.ts` |
+| the account page without `!is_cash &&` before `HiddenBefore` | `books.test.tsx` |
+| the account page counts to `period.to` in place of `lastPeriod.to` | `books.test.tsx` |
+| the report page without the rows of `content.after` | `books.test.tsx` |
+| the report page without the row of `content.before` | `books.test.tsx` |
+| the count of the asset list without its sold rows (`rows.filter(({ sold }) => !sold).length`) | `assets.test.tsx` |
+
+A break that no test notices is a finding: say so.
