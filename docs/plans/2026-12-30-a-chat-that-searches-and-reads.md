@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, pg, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/49#issuecomment-8208363225 (version 7, Amendments 1 and 2 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/49#issuecomment-8208363225 (version 8, Amendments 1 to 3 included)
 
 ## Global Constraints
 
@@ -33,7 +33,7 @@
 - What the model answers and what stands in records is data: it is never rendered as HTML, Markdown or a link, and it never widens what a tool may read. Tools are built from the typed code of `tools.ts` only.
 - The results of tools are not kept and never sent a second time.
 - A conversation is its user's alone: every function of `conversations.ts` takes the signed-in user from `requireUser()`, and none takes a user as input.
-- Limits: a question has at most 4,000 characters; at most 8 rounds of tool calls and 240 seconds; one call at most 120 seconds; a conversation beyond 300,000 characters takes no further question.
+- Limits: a question has at most 4,000 characters; at most 8 rounds of tool calls, at most 8 calls in one answer, and 240 seconds; one call at most 120 seconds; a conversation beyond 300,000 characters takes no further question.
 - One row of `assistant_usage` for each call to the model that gives a cost, also when the question fails later.
 - The names of the spec's §3 and §4 are exact, and the screen text of its §6 with Amendment 1 is unchanged. No component holds a literal text.
 - A button that waits for an answer is `PendingButton`, never a `disabled` one.
@@ -55,6 +55,7 @@
 | 3 | 5 | the loop needs the tools and the conversations |
 | 4 | 6 | the pages need the actions |
 | 5 | 7 | the browser test needs the pages |
+| 6 | 8, 9, 10 | the sweep: disjoint files, none needs another |
 
 
 ### Task 1: The tables, the action and the screen text
@@ -3368,4 +3369,459 @@ Make each break, run the task's test, quote the failure, and put the file back.
 ```bash
 git add 'tests/e2e/openrouter-stand-in.mjs' 'tests/e2e/assistant.spec.ts'
 git commit -m "test: a question, its answer and its deletion in a browser (#49)"
+```
+
+## Sweep
+
+What review #1 found and amendment 3 of the spec (version 8) decided, and the tests that #63 changed when `main` was merged in.
+
+The script takes a third word here: `tests` takes over only the tests of a task, `code` only the rest.
+
+### Task 8: A period that nobody asked for, and the roles in the tests
+
+**Files:**
+- Modify: `src/modules/assistant/tools.ts`
+- Test: `src/modules/assistant/tools.test.ts`
+
+**Interfaces:**
+- Depends: 2
+- Model: standard
+- Consumes: nothing new.
+- Produces: `callTool` as before.
+
+Two items: from review #1 and amendment 3, `report` with one of its two days and `asset_list` with a year that it does not have are `wrong input`; and since #63 a user of the household reads its books by their role, so the tests say what an admin, a member who manages and one who only reads get, and `other`, who is of another household now, gets no paper of this one.
+
+- [ ] **Step 1: Take the tests over and see them fail**
+
+Patch `src/modules/assistant/tools.test.ts`:
+
+````diff
+diff --git a/src/modules/assistant/tools.test.ts b/src/modules/assistant/tools.test.ts
+index 41d928c..c48bdc9 100644
+--- a/src/modules/assistant/tools.test.ts
++++ b/src/modules/assistant/tools.test.ts
+@@ -106,6 +106,12 @@ test('an unknown tool and an input that breaks a rule are wrong input, and nothi
+     ['report', { taxpayer, report: 'balance-sheet', asOf: 'today' }],
+     ['asset_list', { taxpayer }],
+     ['asset_list', { taxpayer, year: 2025 }],
++    // One day alone, and a year that the list does not have: the page would take another period.
++    ...['balance-sheet', 'profit-loss', 'cash-flow'].flatMap((report): [string, object][] => [
++      ['report', { taxpayer, report, from: '2025-01-01' }],
++      ['report', { taxpayer, report, to: '2025-06-30' }],
++    ]),
++    ['asset_list', { taxpayer, year: '1899' }],
+   ]
+   for (const [name, input] of wrong) expect([name, input, await call(name, input)]).toEqual([name, input, WRONG])
+   // Some models write nothing for a tool without input.
+@@ -316,11 +322,8 @@ test('a report without dates takes today or this year, where the household is',
+     expect(read!.input).toEqual({ taxpayer, report: 'balance-sheet', ...dates })
+     const { from, to } = dates
+     expect(await sentBy('report', { taxpayer, report: 'profit-loss' })).toMatchObject({ from, to })
+-    // A year that has not come takes the last full one.
+-    expect(await call('asset_list', { taxpayer, year: '2028' })).toMatchObject({
+-      sent: { year: '2026' },
+-      read: { input: { taxpayer, year: '2026' } },
+-    })
++    expect(await sentBy('asset_list', { taxpayer, year: '2027' })).toMatchObject({ year: '2027' })
++    expect(await call('asset_list', { taxpayer, year: '2028' })).toEqual(WRONG)
+   } finally {
+     vi.useRealTimers()
+   }
+@@ -395,10 +398,41 @@ test('list_documents never gives a number or notes', async () => {
+   expect(JSON.stringify(found)).not.toContain('RAHASIA')
+   await signInAs(other)
+   expect(await sentBy('list_documents')).toEqual({
+-    parts: [{ name: 'Rumah Contoh', of: 'household', documents: [insurance] }],
++    parts: [{ name: 'Rumah Contoh', of: 'household', documents: [] }],
+   })
+ })
+ 
++test('a user of the household reads what their role shows, and never a private account or, unless an admin, a personal paper', async () => {
++  const { open, closed } = await twoEntries()
++  await putDocument({ taxpayer }, keeper, { name: 'Paspor contoh' })
++  await putDocument({ household }, keeper, { kind: 'insurance', name: 'Polis contoh' })
++  const user = await addUser(household)
++  await signInAs(user)
++  const seen = async () => {
++    const { taxpayers } = (await sentBy('list_taxpayers')) as { taxpayers: { id: string }[] }
++    const { accounts } = (await sentBy('list_accounts', { taxpayer })) as { accounts: { code: string }[] }
++    const { entries, hidden } = (await sentBy('journal', { taxpayer })) as { entries: { id: string }[]; hidden: number }
++    expect(await call('entry', { taxpayer, entry: closed })).toEqual(NOTHING)
++    expect(await call('ledger', { taxpayer, account: await accountId(taxpayer, '1900') })).toEqual(NOTHING)
++    expect(await call('list_accounts', { taxpayer: theirs })).toEqual(NOTHING)
++    expect(accounts.map(({ code }) => code)).toContain('1000')
++    expect(accounts.map(({ code }) => code)).not.toContain('1900')
++    const papers = JSON.stringify(await call('list_documents'))
++    return {
++      books: taxpayers.map(({ id }) => id),
++      entries: [entries.map(({ id }) => id), hidden],
++      papers: ['Polis contoh', 'Paspor contoh'].filter((name) => papers.includes(name)),
++    }
++  }
++  const books = { books: [taxpayer], entries: [[open], 1] }
++  expect(await seen()).toEqual({ ...books, papers: ['Polis contoh', 'Paspor contoh'] })
++  // No longer an admin: gone at the next call.
++  for (const role of ['manager', 'reader']) {
++    await db.updateTable('users').set({ role }).where('id', '=', user).execute()
++    expect([role, await seen()]).toEqual([role, { ...books, papers: ['Polis contoh'] }])
++  }
++})
++
+ /** Every tool that takes a taxpayer, with an input that is right for the one given. */
+ async function callsOn(id: string, entry: string) {
+   const account = await accountId(id, '1000')
+````
+
+Run: `npm test -- src/modules/assistant/tools.test.ts`
+
+Expected: the test of wrong inputs fails (a report with one day is read), and the test of a report without dates fails (2028 gives the list of 2026). The test of the roles passes already: it says what #63 brought.
+
+- [ ] **Step 2: Take the code over**
+
+Patch `src/modules/assistant/tools.ts`:
+
+````diff
+diff --git a/src/modules/assistant/tools.ts b/src/modules/assistant/tools.ts
+index dced119..1365131 100644
+--- a/src/modules/assistant/tools.ts
++++ b/src/modules/assistant/tools.ts
+@@ -72,8 +72,8 @@ type Tool = {
+   description: string
+   needs: Name[]
+   may: Name[]
+-  /** Null when there is nothing that the user may see. */
+-  run: (input: Input) => Promise<Found | null>
++  /** Null when there is nothing that the user may see, and false for an input that only the tool can tell is wrong. */
++  run: (input: Input) => Promise<Found | null | false>
+ }
+ 
+ /** Ties the input of `run` to the names in `needs` and `may`, which `inputOf` checks. */
+@@ -81,7 +81,7 @@ const tool = <Needs extends Name = never, May extends Name = never>(made: {
+   description: string
+   needs?: Needs[]
+   may?: May[]
+-  run: (input: Pick<Values, Needs> & Partial<Pick<Values, May>>) => Promise<Found | null>
++  run: (input: Pick<Values, Needs> & Partial<Pick<Values, May>>) => Promise<Found | null | false>
+ }): Tool => ({ needs: [], may: [], ...made, run: made.run as Tool['run'] })
+ 
+ /** The books of a taxpayer that the signed-in user may enter and that are open, or null. */
+@@ -241,10 +241,12 @@ const tools = {
+   }),
+   report: tool({
+     description:
+-      'Gives a balance sheet, whose total of equity includes resultSoFar, a profit and loss statement or a cash-flow report of one taxpayer, with how many entries are hidden from the user; the input is the taxpayer, the report and, when wanted, the day of a balance sheet, today without it, or the first and last day of the others, this year without them.',
++      'Gives a balance sheet, whose total of equity includes resultSoFar, a profit and loss statement or a cash-flow report of one taxpayer, with how many entries are hidden from the user; the input is the taxpayer, the report and, when wanted, the day of a balance sheet, today without it, or both the first and the last day of the others, this year without them.',
+     needs: ['taxpayer', 'report'],
+     may: ['asOf', 'from', 'to'],
+     run: async ({ taxpayer, report, ...asked }) => {
++      // The other day would come from this year, and with it a period that nobody asked for.
++      if (!asked.from !== !asked.to) return false
+       const books = await openBooksOf(taxpayer)
+       if (!books) return null
+       const dates = reportDates(asked, books.zone)
+@@ -254,16 +256,18 @@ const tools = {
+   }),
+   asset_list: tool({
+     description:
+-      'Lists what one taxpayer owned at the end of a year, with the cost and the amount of each asset when the user may see figures, and the names of its other assets; the input is the taxpayer and the year.',
++      'Lists what one taxpayer owned at the end of a year, with the cost and the amount of each asset when the user may see figures, and the names of its other assets; the input is the taxpayer and the year, from 1900 to this one.',
+     needs: ['taxpayer', 'year'],
+     run: async ({ taxpayer, year: asked }) => {
+       if (!(await openBooksOf(taxpayer))) return null
+       const owner = await ownerOf(taxpayer)
+       if (!owner) return null
+       const year = listYear(asked, today(owner.zone))
++      // The page takes another year in place of one that it does not know.
++      if (year !== asked) return false
+       const { amounts, others: rest } = await assetList(taxpayer, year)
+       const others = rest.map(nameOf)
+-      if (!amounts) return { sent: { year, amounts, others }, used: { year } }
++      if (!amounts) return { sent: { year, amounts, others } }
+       return {
+         sent: {
+           year,
+@@ -280,7 +284,6 @@ const tools = {
+           hidden: amounts.hidden,
+           others,
+         },
+-        used: { year },
+       }
+     },
+   }),
+@@ -339,9 +342,11 @@ export type Read = { tool: ToolName; input: Input }
+  * something was read: not for a wrong input, and not where there is nothing that the user may see.
+  */
+ export async function callTool(name: unknown, written: unknown): Promise<{ sent: object; read?: Read }> {
++  const wrong = { sent: { error: 'wrong input' } }
+   const input = isTool(name) ? inputOf(tools[name], written) : null
+-  if (!isTool(name) || !input) return { sent: { error: 'wrong input' } }
++  if (!isTool(name) || !input) return wrong
+   const found = await tools[name].run(input)
++  if (found === false) return wrong
+   // The same for what is not allowed and for what is not there.
+   if (!found) return { sent: { error: 'nothing to see' } }
+   return { sent: found.sent, read: { tool: name, input: { ...input, ...found.used } } }
+````
+
+- [ ] **Step 3: Run the checks**
+
+```bash
+npm test -- src/modules/assistant/tools.test.ts
+npx tsc --noEmit
+npx eslint src/modules/assistant && npx prettier --check src/modules/assistant
+```
+
+Expected: everything passes, with no warning.
+
+- [ ] **Step 4: Prove the tests**
+
+Make each break, run the task's test, quote the failure, and put the file back.
+
+1. In `report` drop the line with `!asked.from !== !asked.to`. Expect the test of wrong inputs to fail.
+2. In `asset_list` drop the line with `year !== asked`. Expect the test of wrong inputs, or the one of a report without dates, to fail.
+3. In `src/modules/access/decide.ts`, for the moment only, let `isPrivate` be `false`. Expect the test of the roles to fail on the private account.
+4. There too, for the moment only, drop the line of `roleGivesUnderTaxpayer` with `documents.personal.`. Expect the test of the roles to fail on the personal paper.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add 'src/modules/assistant/tools.ts' 'src/modules/assistant/tools.test.ts'
+git commit -m "fix: a tool never covers another period than asked (#49)"
+```
+
+### Task 9: A limit of tool calls in one answer
+
+**Files:**
+- Modify: `src/modules/assistant/chat.ts`
+- Test: `src/modules/assistant/chat.test.ts`
+
+**Interfaces:**
+- Depends: 5
+- Model: standard
+- Consumes: nothing new.
+- Produces: `askAssistant` as before.
+
+From review #1 and amendment 3: at most 8 tool calls in one answer; a ninth ends the question with `ask.tooManySteps`, and none of that answer's calls runs. And since #63 `other` is of another household, so that household gets the key too: without it `other` was refused for the missing key before anything of these tests was asked.
+
+- [ ] **Step 1: Take the tests over and see them fail**
+
+Patch `src/modules/assistant/chat.test.ts`:
+
+````diff
+diff --git a/src/modules/assistant/chat.test.ts b/src/modules/assistant/chat.test.ts
+index bdc05b5..980a0f4 100644
+--- a/src/modules/assistant/chat.test.ts
++++ b/src/modules/assistant/chat.test.ts
+@@ -26,6 +26,8 @@ const MODEL = 'contoh/jambu'
+ type Sent = { role: string; content: string; tool_calls?: unknown; tool_call_id?: string }
+ 
+ let household: string
++/** The household of `other`, which has the same key. */
++let elsewhere: string
+ let keeper: string
+ let other: string
+ let taxpayer: string
+@@ -35,17 +37,19 @@ let logs: MockInstance[]
+ 
+ beforeEach(async () => {
+   vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
+-  ;({ household, keeper, other, taxpayer } = await openBooksOfKeeper())
++  ;({ household, elsewhere, keeper, other, taxpayer } = await openBooksOfKeeper())
+   await db
+     .insertInto('assistant_settings')
+-    .values({
+-      household_id: household,
+-      key_sealed: seal(Buffer.from(KEY)),
+-      key_end: 'Budi',
+-      key_set_by: keeper,
+-      key_set_at: new Date(),
+-      model: MODEL,
+-    })
++    .values(
++      [household, elsewhere].map((household_id) => ({
++        household_id,
++        key_sealed: seal(Buffer.from(KEY)),
++        key_end: 'Budi',
++        key_set_by: keeper,
++        key_set_at: new Date(),
++        model: MODEL,
++      }))
++    )
+     .execute()
+   requests = []
+   vi.mocked(refresh).mockClear()
+@@ -234,6 +238,23 @@ test('eight rounds of tools are answered, and a ninth ends the question', async
+   expect(await costs()).toHaveLength(18)
+ })
+ 
++test('eight tools of one answer run, and of nine none does', async () => {
++  const run = vi.spyOn(ledger, 'booksToEnter')
++  const many = (count: number) => calls(...Array(count).fill(['list_taxpayers', {}]))
++  script(many(8), says('Selesai.'))
++  await askWell(null, 'Banyak?')
++  expect([results().length, run.mock.calls.length]).toEqual([8, 8])
++  await deleteAll()
++
++  run.mockClear()
++  requests = []
++  script(many(9), says('Selesai.'))
++  expect(await askAssistant(null, 'Banyak?')).toEqual({ ok: false, error: 'ask.tooManySteps' })
++  expect([requests.length, run.mock.calls.length]).toEqual([1, 0])
++  await nothingStored()
++  expect(await costs()).toHaveLength(3)
++})
++
+ const deleteAll = () => db.deleteFrom('assistant_conversations').execute()
+ 
+ test.each([
+````
+
+Run: `npm test -- src/modules/assistant/chat.test.ts`
+
+Expected: only the new test of nine tools fails.
+
+- [ ] **Step 2: Take the code over**
+
+Patch `src/modules/assistant/chat.ts`:
+
+````diff
+diff --git a/src/modules/assistant/chat.ts b/src/modules/assistant/chat.ts
+index 40a1dc0..cdd35fe 100644
+--- a/src/modules/assistant/chat.ts
++++ b/src/modules/assistant/chat.ts
+@@ -14,6 +14,8 @@ const LONGEST_QUESTION = 4_000
+ /** Of a conversation as it is stored, beyond which it takes no further question. */
+ const LONGEST_CONVERSATION = 300_000
+ const ROUNDS = 8
++/** Of tool calls in one answer: all their results go into the next request, which the household pays for. */
++const CALLS = 8
+ const TIME_MS = 240_000
+ const CALL_MS = 120_000
+ 
+@@ -127,7 +129,7 @@ export async function askAssistant(
+       const id = await append(conversation, content, said, earlier.length)
+       return id === null ? refused('ask.changed') : { ok: true, conversation: id }
+     }
+-    if (round === ROUNDS) return refused('ask.tooManySteps')
++    if (round === ROUNDS || calls.length > CALLS) return refused('ask.tooManySteps')
+ 
+     // The whole message, because some models need their own reasoning back with the results.
+     messages.push({ ...message, role: 'assistant' })
+````
+
+- [ ] **Step 3: Run the checks**
+
+```bash
+npm test -- src/modules/assistant/chat.test.ts
+npx tsc --noEmit
+npx eslint src/modules/assistant && npx prettier --check src/modules/assistant
+```
+
+Expected: everything passes, with no warning.
+
+- [ ] **Step 4: Prove the tests**
+
+Make each break, run the task's test, quote the failure, and put the file back.
+
+1. `calls.length >= CALLS`. Expect "eight tools of one answer" to fail.
+2. Move the check of `calls.length` into the loop over the calls, after `callTool`, as a count. Expect the same test to fail, because tools ran.
+3. In `conversations.ts`, for the moment only, drop the filter on the user in `conversationOf`. Expect the test of "a conversation of somebody else" to fail: `other` reaches it now.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add 'src/modules/assistant/chat.ts' 'src/modules/assistant/chat.test.ts'
+git commit -m "fix: at most eight tools in one answer (#49)"
+```
+
+### Task 10: The documents
+
+**Files:**
+- Modify: `docs/development.md`
+- Modify: `docs/circuit/sectors/access.md`
+
+**Interfaces:**
+- Depends: 3
+- Model: cheapest
+- Consumes: nothing.
+- Produces: nothing that code uses.
+
+From review #1 and amendment 3: lines of this branch that run over 120 characters are wrapped, and the sector `access` names the exceptions that exist. No rule changes.
+
+- [ ] **Step 1: See the long lines**
+
+```bash
+git diff origin/main -- docs/development.md | grep '^+' | awk 'length > 121'
+```
+
+Expected: at least one line of this branch.
+
+- [ ] **Step 2: Take the text over**
+
+Patch `docs/development.md`:
+
+````diff
+diff --git a/docs/development.md b/docs/development.md
+index 1783051..cff9c2c 100644
+--- a/docs/development.md
++++ b/docs/development.md
+@@ -15,9 +15,10 @@ nothing and say nothing.
+    ```
+ 
+    Fill in `DB_PORT`, a free port on your machine, `POSTGRES_PASSWORD`, letters and digits only
+-   (`openssl rand -hex 16`), `SECRET_KEY`, which encrypts the authenticator keys, the households' OpenRouter keys and the
+-   conversations with the assistant and seals the histories of assets (`openssl rand -hex 32`), and `FILES_DIR`, the
+-   folder for the files users add, an absolute path outside every checkout. With `XDG_CONFIG_HOME` set, the file is `$XDG_CONFIG_HOME/treasury/dev.env`.
++   (`openssl rand -hex 16`), `SECRET_KEY`, which encrypts the authenticator keys, the households' OpenRouter keys and
++   the conversations with the assistant and seals the histories of assets (`openssl rand -hex 32`), and `FILES_DIR`, the
++   folder for the files users add, an absolute path outside every checkout. With `XDG_CONFIG_HOME` set, the file is
++   `$XDG_CONFIG_HOME/treasury/dev.env`.
+ 2. `bash scripts/db-up.sh` starts the development database.
+ 3. `npm run check` installs the libraries and runs every check.
+ 4. `npm run db:migrate` brings the development database up to date.
+@@ -85,8 +86,8 @@ How to run treasury for real is in [operations.md](operations.md).
+   form and with a time zone. A part that deletes such a record calls `removeFilesOf` in the same transaction, and after
+   the commit it calls what that returned, which takes the files off the disk.
+ - A tool of the assistant, in `src/modules/assistant/tools.ts`, asks what its page asks, reads through the functions of
+-  that page, and names one by one the fields that it sends, because they leave the server. The spec that adds a tool lists
+-  them, and the tool's test compares its whole result.
++  that page, and names one by one the fields that it sends, because they leave the server. The spec that adds a tool
++  lists them, and the tool's test compares its whole result.
+ - `src/db/client.ts` is the one database client. It works on the server only.
+ - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not
+   copied. `src/components/catalyst/` holds the UI kit; its `README.md` says when a file there may be edited.
+````
+
+Patch `docs/circuit/sectors/access.md`:
+
+````diff
+diff --git a/docs/circuit/sectors/access.md b/docs/circuit/sectors/access.md
+index 69dbfa1..196b0f2 100644
+--- a/docs/circuit/sectors/access.md
++++ b/docs/circuit/sectors/access.md
+@@ -24,7 +24,7 @@ Users, sign-in, households, taxpayers, and who may do what.
+ 
+ ## How it is built
+ 
+-- Every other part asks the permission check in `src/modules/access/check.ts` and never decides access itself. One exception: only the owner of a cash account says whether it is private, which `books` compares itself, because no grant can give that away. Every page under the sidebar calls `requireUser` first, because a layout is not rendered again between pages. (#5, #11)
++- Every other part asks the permission check in `src/modules/access/check.ts` and never decides access itself, with three exceptions that compare the signed-in user themselves: in `books` only the owner of a cash account says whether it is private, because no grant can give that away; `runningOut` of `documents` counts the papers a user is reminded of, those of their household and of the taxpayers they keep; and in `assistant` a conversation is its user's alone, because no role and no grant opens it. Every page under the sidebar calls `requireUser` first, because a layout is not rendered again between pages. (#5, #11, #49)
+ - The authenticators' keys are encrypted with `SECRET_KEY`, which lies in the settings and not in the database, so a database without the settings has no working authenticator. The histories of assets are sealed with a key made from it, and the households' keys of the assistant and its conversations are sealed with it. (#11, #19, #48, #49)
+ - Each part declares its actions, `<part>.<kind>.<verb>`, in `access_actions` by its own migration, with the scope `taxpayer` or `household`. An action that can be given has its title and its label in the three languages. (#11, #12)
+ - A record kept under a taxpayer stores the taxpayer, never the household, so it moves with the taxpayer. (#11)
+````
+
+- [ ] **Step 3: Run the checks**
+
+The command of step 1 prints nothing now. Then:
+
+```bash
+npx prettier --check docs/development.md
+python3 "$CIRCUIT" check   # the dispatch gives the path of circuit.py
+```
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add docs/development.md docs/circuit/sectors/access.md
+git commit -m "docs: the exceptions of the access check, and shorter lines (#49)"
 ```
