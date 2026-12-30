@@ -131,6 +131,21 @@ export interface BooksLines {
   version_id: string
 }
 
+export interface Documents {
+  added_by: string
+  created_at: Generated<Timestamp>
+  expires_on: Timestamp | null
+  household_id: string | null
+  id: Generated<string>
+  is_old: Generated<boolean>
+  issued_on: Timestamp | null
+  kind: string
+  name: string | null
+  notes: string | null
+  number: string | null
+  taxpayer_id: string | null
+}
+
 export interface Files {
   created_at: Generated<Timestamp>
   id: string
@@ -210,6 +225,7 @@ export interface DB {
   books_entry_versions: BooksEntryVersions
   books_ledgers: BooksLedgers
   books_lines: BooksLines
+  documents: Documents
   files: Files
   households: Households
   schema_migrations: SchemaMigrations

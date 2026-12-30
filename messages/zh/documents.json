@@ -1,0 +1,52 @@
+{
+  "title": "证件",
+  "ofHousehold": "家庭证件",
+  "none": "尚无证件。",
+  "noRecord": "如需在此保存您本人的证件，请先在家庭页面将自己添加为纳税人。如果您的记录已由他人管理，请让对方移交给您。",
+  "add": "添加证件",
+  "field": {
+    "kind": "类型",
+    "name": "名称",
+    "number": "号码",
+    "issuedOn": "签发日期",
+    "expiresOn": "有效期至",
+    "notes": "备注",
+    "old": "旧证件，无需提醒"
+  },
+  "old": "旧",
+  "runsOut": "将于 {date} 到期",
+  "ranOut": "已于 {date} 到期",
+  "notice": "有 {count} 份证件即将到期或已过期。",
+  "save": "保存",
+  "remove": "删除证件",
+  "removeSure": "将删除该证件及其文件，且无法撤销。",
+  "invalid": "填写无效：{field}。",
+  "kind": {
+    "identity_card": "身份证",
+    "birth_certificate": "出生证明",
+    "household_register": "户口簿",
+    "passport": "护照",
+    "driving_licence": "驾驶证",
+    "tax_card": "税号卡",
+    "marriage_certificate": "结婚证",
+    "diploma": "学历证书",
+    "insurance": "保险单",
+    "residence_permit": "居留许可",
+    "other": "其他"
+  },
+  "actions": {
+    "personal": {
+      "title": "个人证件",
+      "view": "查看证件",
+      "create": "添加证件",
+      "edit": "修改证件",
+      "delete": "删除证件"
+    },
+    "household": {
+      "title": "家庭证件",
+      "view": "查看证件",
+      "edit": "修改证件",
+      "delete": "删除证件"
+    }
+  }
+}
