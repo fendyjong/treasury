@@ -10,10 +10,12 @@ export default async function AppLayout({ children, notices }: Props) {
   const t = await getTranslations('common')
   // A layout protects nothing: it is not rendered again between pages. Every page calls `requireUser` itself.
   const user = await currentUser()
+  // The page redirects, but the answer to a redirect carries what the layout rendered.
+  if (!user) return children
 
   return (
     <AppShell
-      account={user && <SignedInAs name={user.displayName} />}
+      account={<SignedInAs name={user.displayName} />}
       entries={[
         { href: '/', label: t('nav.home') },
         { href: '/households', label: t('nav.households') },

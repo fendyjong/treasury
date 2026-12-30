@@ -69,3 +69,21 @@ test('an unknown address is not found inside the menu for somebody signed in', a
   await expect(page.getByText('This page could not be found.')).toBeVisible()
   await expect(entries(page)).toHaveCount(7)
 })
+
+test('somebody signed out is sent nothing of the menu', async ({ browser, request }) => {
+  const page = await browser.newPage()
+  for (const address of ['/', '/books', '/nothing-here']) {
+    const answer = await request.get(address, { maxRedirects: 0 })
+    expect.soft(await answer.text()).not.toContain('/households')
+
+    // What the browser asks for at a move by a link.
+    const data = await request.get(`${address}?_rsc`, { maxRedirects: 0, headers: { RSC: '1' } })
+    const body = await data.text()
+    expect.soft(body).not.toBe('')
+    expect.soft(body).not.toContain('/households')
+
+    await page.goto(address)
+    await expect(page).toHaveURL('/sign-in')
+  }
+  await page.close()
+})
