@@ -13,9 +13,10 @@ Each taxpayer's accounts and entries, and the reports made from them.
 ## Rulings
 
 - When the owner of an account is not the taxpayer's keeper, both must give access before someone outside the household can keep that account's books: the owner opens the account, the keeper or an admin the rest of the taxpayer's books. Inside the household an admin and a member who manages keep every account that is not private. (ruled 2026-12-24, #5; 2026-12-30, #63)
-- All bookkeeping is done through one free-form manual journal form. There are no other entry screens. (ruled 2026-12-24, #5)
+- All bookkeeping is done through one free-form manual journal form. There are no other entry screens. Only a closing makes entries by itself. (ruled 2026-12-24, #5; 2026-12-30, #94)
 - Each taxpayer's books have one currency, set when they are opened. (ruled 2026-12-24, #5)
-- An entry can be changed or cancelled at any time, and every earlier version is kept and shown. Months are not closed. (ruled 2026-12-24, #5)
+- In books that are open, an entry can be changed or cancelled at any time, but for one that a closing made, and every earlier version is kept and shown. Months are not closed. (ruled 2026-12-24, #5, #17; 2026-12-30, #21, #94)
+- Books close only when they are combined into another taxpayer's, and only on a 31 December. Nothing is booked in them any more, their reports stay as they are and so does the access to them; what they hold goes into the other books as one entry, each balance to an account of the same kind that a person picks. (ruled 2026-12-24, #17; 2026-12-30, #21, #94)
 - The cash-flow report is made the direct way: movements on cash accounts, grouped by the other side of the entry. (ruled 2026-12-24, #5)
 - The lines of the journal form are a table with a header row and a row of totals, with its fields in the cells; no other form takes that look. (ruled 2026-12-30, #43)
 - The home page is a dashboard of one taxpayer's books at a time, picked at the top, with only what the signed-in user may see: cash and bank, income, expenses and result; income and expenses by month; the cash and bank balances; expenses by account; quick links; the latest entries. Every figure stands beside last year's. (ruled 2026-12-30, #45)
@@ -27,7 +28,9 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - An amount is never a floating-point number: `numeric` in the database, text in the code. Two exceptions: an assessed value, which is never booked, is text in the database too, inside the asset's record; and in a spreadsheet file an amount is a number when it comes out exactly the same, and otherwise text. (#5, #8, #19)
 - The database itself refuses to change or delete a version or a line. (#5)
 - The journal and the reports are made from visible entries only, so what a user sees always balances; a report says how many were left out. The ledger of a cash account shows every line on it to whoever may view the account. (#5)
-- Posting, changing or cancelling needs `books.account.post` on every account of the new and the current version. (#5)
+- Posting, changing or cancelling needs `books.account.post` on every account of the new and the current version. A closing asks for its agreement instead. (#5, #94)
+- A closing makes an entry of 1 January in both books, marked `books_entries.carried`. It takes out assets, debts, equity and the result so far, never income or expenses, and the months of the tax report leave it out. (#94)
+- Whether books are closed is answered by `lockBooks`, and whoever changes entries or accounts looks at it before writing. (#94)
 - A cash account whose owner is not the keeper starts as private, because the roles of the household and the grants of its keeper and admins would open any other. (#5)
 - "Today" is the date in the country of the taxpayer's household. A country added to `countries.ts` also needs its zone and currency in `today.ts`. (#5)
 - The permission check uses its own connection, so it is asked before a lock is taken, never while one is held. (#5)
