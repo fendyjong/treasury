@@ -1,0 +1,138 @@
+{
+  "title": "账簿",
+  "notOpened": "账簿尚未开立。",
+  "open": {
+    "title": "开立账簿",
+    "currency": "币种",
+    "currencyInvalid": "未知币种。",
+    "submit": "开立"
+  },
+  "hidden": "有 {count} 笔分录因涉及您无权查看的科目而未显示。",
+  "journal": {
+    "title": "日记账",
+    "new": "新建分录",
+    "empty": "暂无分录。",
+    "from": "起始日期",
+    "to": "截止日期"
+  },
+  "list": {
+    "empty": "暂无可显示的账簿。",
+    "previous": "上一页",
+    "next": "下一页",
+    "show": "显示"
+  },
+  "entry": {
+    "number": "编号",
+    "date": "日期",
+    "description": "摘要",
+    "account": "科目",
+    "debit": "借方",
+    "credit": "贷方",
+    "memo": "备注",
+    "addLine": "添加行",
+    "removeLine": "删除行",
+    "total": "合计",
+    "difference": "差额",
+    "cancel": "作废分录",
+    "cancelled": "已作废",
+    "restore": "恢复并保存",
+    "versionHidden": "此版本涉及您无权查看的科目。",
+    "memoLength": "备注最多 200 个字符。",
+    "timeline": "历史记录",
+    "version": "版本 {version}，{name}，{when}",
+    "dateInvalid": "日期无效。",
+    "descriptionLength": "摘要长度须为 1 至 500 个字符。",
+    "lineCount": "分录须有 2 至 100 行。",
+    "lineInvalid": "每行须有科目及借方或贷方之一的金额。",
+    "amountInvalid": "金额无效。请勿使用千位分隔符，最多两位小数，例如 1500000 或 1500000.50。",
+    "unbalanced": "借贷不平衡。",
+    "stale": "该分录已被他人修改，请刷新页面。"
+  },
+  "save": "保存",
+  "accounts": {
+    "title": "会计科目表",
+    "add": "添加科目",
+    "code": "代码",
+    "name": "名称",
+    "type": "类型",
+    "isCash": "现金或银行",
+    "flow": "现金流类别",
+    "private": "私密",
+    "privateHint": "若不设为私密，所有有权访问此账簿的人都能看到。",
+    "owner": "所有人",
+    "remove": "删除",
+    "unarchive": "重新启用",
+    "archived": "已归档",
+    "balance": "余额",
+    "codeTaken": "代码已被使用。",
+    "invalid": "代码或名称无效。"
+  },
+  "account": {
+    "archived": "已归档的科目不能使用。"
+  },
+  "type": {
+    "asset": "资产",
+    "liability": "负债",
+    "equity": "权益",
+    "income": "收入",
+    "expense": "费用"
+  },
+  "flow": {
+    "operating": "经营活动",
+    "investing": "投资活动",
+    "financing": "筹资活动"
+  },
+  "report": {
+    "balanceSheet": "资产负债表",
+    "profitLoss": "损益表",
+    "cashFlow": "现金流量表",
+    "household": "家庭合并",
+    "choose": "报表",
+    "asOf": "截至",
+    "result": "结果",
+    "resultSoFar": "本期累计结果",
+    "cashStart": "期初现金",
+    "cashEnd": "期末现金",
+    "netChange": "净变动",
+    "total": "合计"
+  },
+  "chart": {
+    "cash": "现金",
+    "bank": "银行存款",
+    "receivables": "应收款",
+    "fixedAssets": "固定资产",
+    "investments": "投资",
+    "payables": "应付款",
+    "loans": "借款",
+    "equity": "权益",
+    "income": "收入",
+    "otherIncome": "其他收入",
+    "expenses": "费用",
+    "taxes": "税费"
+  },
+  "actions": {
+    "ledger": {
+      "title": "账簿",
+      "open": "开立账簿"
+    },
+    "entry": {
+      "title": "分录",
+      "view": "查看分录",
+      "create": "新建分录",
+      "edit": "修改分录",
+      "delete": "作废分录"
+    },
+    "report": {
+      "title": "报表",
+      "view": "查看报表"
+    },
+    "account": {
+      "title": "科目",
+      "view": "查看科目",
+      "post": "向科目记账",
+      "edit": "修改科目",
+      "create": "添加科目",
+      "delete": "删除科目"
+    }
+  }
+}
