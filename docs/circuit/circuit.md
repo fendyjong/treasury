@@ -34,6 +34,7 @@ Rulings that hold across every sector. One line each, ending with the issue that
 
 - Treasury keeps one set of books per taxpayer, with a combined household view on top. It does not keep one set of books for the whole household. (ruled 2026-12-23, #1)
 - Treasury has a cash-flow report: "for cash flow add it in." (ruled 2026-12-23, #1)
+- The books kept in the old accounting program are not imported: each taxpayer's accounts and one opening entry are typed in the screens of the books. (ruled 2026-12-30, #33)
 - The repository is public. No real figure, person's name, account number, scan or backup from the household's books goes into the repository, issues, specs, pull requests, test data or CI logs. Examples are invented. Real data lives only in the running system, in its encrypted backups, and in local files outside the checkout. (ruled 2026-12-23, #1; 2026-12-24, #13)
 - Everything is stored in the homelab. Data leaves it in two ways only: an encrypted backup kept with a cloud company, which cannot read it, and what a user's request to the AI agent needs, which is sent to an outside AI service. (ruled 2026-12-24, #1, #13)
 - Treasury is reached on a private network only, never from the internet. (ruled 2026-12-23, #1)
@@ -55,4 +56,3 @@ Rulings that hold across every sector. One line each, ending with the issue that
 | [`operations`](sectors/operations.md) | Installing, the private network, updates, backups and restoring |
 | [`access`](sectors/access.md) | Users, sign-in, households, taxpayers, and who may do what |
 | [`files`](sectors/files.md) | Files attached to records: storage, viewing, and who sees them |
-| [`import`](sectors/import.md) | Bringing in the books kept in the old accounting program |
