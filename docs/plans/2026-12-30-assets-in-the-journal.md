@@ -4498,13 +4498,17 @@ Run the command of step 1. Expected: PASS.
 
 - [ ] **Step 3: The line that changes nothing**
 
-In `asset-list.ts`, remove `Number(!record) - Number(!other) ||` from `byGroup`, and give it this comment:
+In `asset-list.ts`, `byGroup` with its comment becomes:
 
 ```ts
 /** Without a group last. The assets come by name already, and those that cannot be read, which have no group, last. */
+const byGroup = ({ record }: ListRow, { record: other }: ListRow) =>
+  Number(!record?.group) - Number(!other?.group) || (record?.group ?? '').localeCompare(other?.group ?? '')
 ```
 
-Run the command of step 1. Expected: PASS, the test `rows come by group, without one later, and what cannot be read last` too.
+Run the command of step 1. Expected: PASS, the test `rows come by group, without one later, and what cannot be read last` too. Commit now, before the first break:
+
+`git add src && git commit -m "fix: the right to assets is asked for what no line gave to one (#19)"`
 
 - [ ] **Step 4: The order of two lines of one entry**
 
@@ -4522,7 +4526,7 @@ test('two lines of one entry on one asset stand in the order of the entry', asyn
 })
 ```
 
-Expected: PASS. Then break it: `.orderBy('l.position', 'desc')` in `assetLines` makes it FAIL. Undo.
+Run: `npm test -- src/modules/assets/amounts.test.ts`. Expected: PASS. Then break it: `.orderBy('l.position', 'desc')` in `assetLines` makes it FAIL. Undo.
 
 - [ ] **Step 5: Restoring keeps the asset**
 
@@ -4535,7 +4539,7 @@ In `entry-assets.test.ts`, test `cancelling and restoring keep the asset`, add a
   expect(await kept(entry)).toEqual([asset, null])
 ```
 
-Expected: PASS. Then break it: in `storeVersion` of `src/modules/books/entries.ts`, store no asset for any line, see this test FAIL on its last line, and undo; that file is not yours to change, so `git diff --stat` must not name it afterwards. When the break makes the first half of the test fail already, use one that touches only `saveEntry`: let it ignore `position` when it looks for the asset of a line.
+Run: `npm test -- src/modules/books/entry-assets.test.ts`. Expected: PASS. Then break it: let `saveEntry` in `src/modules/books/entries.ts` ignore `position` when it looks for the asset of a line; this test FAILS on its last line. Undo; that file is not yours to change.
 
 - [ ] **Step 6: The note of hidden entries without the right to reports**
 
@@ -4554,10 +4558,10 @@ and give `expect(count(html, NO_AMOUNTS)).toBe(1)` this form:
   expect([count(html, NO_AMOUNTS), count(html, HIDDEN)]).toEqual([1, 1])
 ```
 
-Expected: PASS. Then break it: the asset page without the note under the payments makes it FAIL. Undo; the page is not yours to change.
+Run: `npm test -- "src/app/(app)/assets"`. Expected: PASS. Then break it: the asset page without the note under the payments makes it FAIL. Undo; the page is not yours to change.
 
 - [ ] **Step 7: Everything, then commit**
 
-Run at the same time: `npm test -- src/modules/assets src/modules/books "src/app/(app)"`, `npx next typegen && npx tsc --noEmit`, `npm run lint`. Expected: all pass, and `git status` names only the six files.
+Run at the same time: `npm test -- src/modules/assets src/modules/books "src/app/(app)"`, `npx next typegen && npx tsc --noEmit`, `npm run lint`. Expected: all pass, and the commits of this task touch only the six files.
 
-`git add src && git commit -m "fix: what the first review of the assets left open (#19)"`
+`git add src && git commit -m "test: what the first review of the assets found untested (#19)"`
