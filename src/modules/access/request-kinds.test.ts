@@ -3,7 +3,7 @@ import { resetDatabase } from '@/db/test-reset'
 import { sql } from 'kysely'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
-import { AccessDenied } from './check'
+import { AccessDenied, currentUser } from './check'
 import {
   makeSetupCode,
   newUsers,
@@ -15,10 +15,12 @@ import {
   startHousehold,
 } from './request-kinds'
 import { answer, object, openRequests, settle, type Proposed } from './requests'
+import { hashSetupCode, newSetupCode, setupCodeExpiry } from './setup-code'
 import { finishSetup } from './sign-in'
 import { nameSuccessor } from './succession'
 import {
   addAbleUser,
+  addAdminWhoIsAway,
   addHousehold,
   addTaxpayerOf,
   addUser,
@@ -26,6 +28,7 @@ import {
   newBrowser,
   passDays,
   signInAs,
+  withoutAbleAdmin,
 } from './test-support'
 import { codeAt, newKey, stepAt, toBase32 } from './totp'
 
@@ -76,8 +79,6 @@ const events = async () =>
       .orderBy('id')
       .execute()
   ).map(({ kind, actor, subject, detail }) => [kind, actor, subject, detail])
-/** From now on every step in the households that exist goes by approval. */
-const withoutAdmin = () => db.updateTable('users').set({ role: 'manager' }).execute()
 const setRoleOf = (id: string, role: string) => db.updateTable('users').set({ role }).where('id', '=', id).execute()
 const switchedOff = async (id: string) => (await user(id))!.switched_off_at !== null
 /** Every person asked approves the only open request, and its 14 days pass. */
@@ -106,8 +107,8 @@ const finish = (username: string, setupCode: string) => {
   return finishSetup(null, form)
 }
 
-test('without an admin a user alone adds another at once, and with a second one it waits', async () => {
-  await withoutAdmin()
+test('without an admin who can act a user alone adds another at once, and with a second one it waits', async () => {
+  await withoutAbleAdmin()
   expect(await proposeUser(' Siti Contoh ', ' SITI ')).toEqual(atOnce)
   const siti = await named('siti')
   expect(siti).toMatchObject({ display_name: 'Siti Contoh', household_id: household, added_by: budi, role: 'reader' })
@@ -115,7 +116,7 @@ test('without an admin a user alone adds another at once, and with a second one 
 
   // Siti has not set up, so she cannot be asked yet.
   expect(await proposeUser('Joko Contoh', 'joko')).toEqual(atOnce)
-  await db.updateTable('users').set({ password_hash: 'set' }).execute()
+  await db.updateTable('users').set({ password_hash: 'set' }).where('added_by', 'is not', null).execute()
   expect(await proposeUser('Wati Contoh', 'wati')).toEqual(waits)
   expect(await asked()).toEqual([siti.id, (await named('joko')).id].sort())
   await everybodyApproves()
@@ -131,7 +132,7 @@ test('a user is not added with a bad or a taken name, and nothing is stored', as
 
 test('adding a user lapses when the proposer has moved away', async () => {
   const siti = await addAbleUser(household)
-  await withoutAdmin()
+  await withoutAbleAdmin()
   await proposeUser('Joko Contoh', 'joko')
   await db
     .updateTable('users')
@@ -165,6 +166,18 @@ test('the code of the one who added a user finishes the setup, a second one repl
   await signInAs(budi)
   expect(await newUsers()).toEqual([])
   await expect(makeSetupCode(id)).rejects.toThrow(AccessDenied)
+})
+
+test('a newcomer who sets up in a household without an admin becomes its admin', async () => {
+  const empty = await addHousehold()
+  await addAbleUser(empty, { switched_off_at: new Date() })
+  const code = newSetupCode()
+  const setup = { setup_code_hash: hashSetupCode(code), setup_code_expires_at: setupCodeExpiry() }
+  const ari = await addUser(empty, { username: 'ari', role: 'reader', ...setup })
+  await currentUser()
+  expect((await user(ari))!.role).toBe('reader')
+  await expect(finish('ari', code)).rejects.toThrow('redirect to /')
+  expect(await currentUser()).toMatchObject({ id: ari, role: 'admin' })
 })
 
 test('who may propose to switch a user off: a related person or the successor they named', async () => {
@@ -247,17 +260,17 @@ test('the only able user left in a household switches a former admin on alone', 
   expect(await switchedOff(siti)).toBe(false)
 })
 
-test('without an admin adding a user asks the users of the household and nobody related to it', async () => {
+test('without an admin who can act adding a user asks the users of the household and nobody related to it', async () => {
   const joko = await addAbleUser(household)
   await addAbleUser(await addHousehold(household))
-  await withoutAdmin()
+  await withoutAbleAdmin()
   expect(await proposeUser('Ari Contoh', 'ari')).toEqual(waits)
   expect(await asked()).toEqual([joko])
 })
 
 test('a user who never set up and has a record goes off, on again, and gets the code of the new proposer', async () => {
   const joko = await addAbleUser(household)
-  await withoutAdmin()
+  await withoutAbleAdmin()
   await proposeUser('Siti Contoh', 'siti')
   await everybodyApproves()
   const { id } = await named('siti')
@@ -326,7 +339,7 @@ test('an admin alone closes an older request that waits for approvals, whoever m
   await addTaxpayerOf(siti, household)
   // Siti is an admin, so it waits, and then is none any more; nobody can act alone when Joko adds Ari.
   expect(await proposeSwitch('siti', 'off')).toEqual(waits)
-  await withoutAdmin()
+  await withoutAbleAdmin()
   await signInAs(joko)
   expect(await proposeUser('Ari Contoh', 'ari')).toEqual(waits)
   await setRoleOf(budi, 'admin')
@@ -421,8 +434,9 @@ test('where an admin can act nobody else adds a user or switches a member off or
 
 test.each([
   ['has no password', { password_hash: null }],
-  ['is switched off', { switched_off_at: new Date() }],
+  ['is switched off while the other cannot sign in', { switched_off_at: new Date() }],
 ])('an admin who %s leaves the household to approvals', async (_, changes) => {
+  await addAdminWhoIsAway(household)
   const joko = await addAbleUser(household, { role: 'manager' })
   await addAbleUser(household, { username: 'siti', role: 'manager' })
   await db.updateTable('users').set(changes).where('id', '=', budi).execute()
@@ -628,7 +642,8 @@ describe('joining a household that has admins', () => {
     await answer((await joining()).id, 'approve')
     expect((await joining()).outcome).toBeNull()
     expect((await user(budi))!.household_id).toBe(household)
-    // The admin of another household by now, so not an admin of this one.
+    // The admin of another household by now, so not an admin of this one. Nobody here becomes one instead.
+    await addAdminWhoIsAway(there)
     await db.updateTable('users').set({ household_id: household }).where('id', '=', wati).execute()
     await signInAs(wati)
     await answer((await joining()).id, 'approve')

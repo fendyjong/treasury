@@ -4,9 +4,17 @@ import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { AccessDenied } from './check'
-import { setRole } from './roles'
-import { addAbleUser, addHousehold, addUser, connectionsWait, newBrowser, signInAs } from './test-support'
+import { AccessDenied, currentUser } from './check'
+import { fillAdmins, setRole } from './roles'
+import {
+  addAbleUser,
+  addAdminWhoIsAway,
+  addHousehold,
+  addUser,
+  connectionsWait,
+  newBrowser,
+  signInAs,
+} from './test-support'
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
@@ -65,7 +73,9 @@ test('nobody else sets a role, not even their own', async () => {
 
 test('another admin, a user of another household, an unknown role and an id that is none are denied', async () => {
   const other = await addAbleUser(household)
-  const stranger = await addAbleUser(await addHousehold(), { role: 'reader' })
+  const elsewhere = await addHousehold()
+  await addAdminWhoIsAway(elsewhere)
+  const stranger = await addAbleUser(elsewhere, { role: 'reader' })
   for (const [user, role] of [
     [other, 'reader'],
     [other, 'admin'],
@@ -123,6 +133,184 @@ test('of two admins who give up the role at once, one stays', async () => {
   })
   expect(await calls.both).toMatchObject([{ status: 'fulfilled' }, { status: 'rejected', reason: lastAdmin }])
   expect([await roleOf(budi), await roleOf(siti)]).toEqual(['reader', 'admin'])
+})
+
+describe('a household without an admin', () => {
+  const day = (days: number) => new Date(Date.UTC(2026, 0, days))
+  const role = 'reader'
+  let rumah: string
+  let ani: string
+  let bima: string
+  let citra: string
+  beforeEach(async () => {
+    rumah = await addHousehold()
+    // Not in the order of their days, which counts.
+    citra = await addAbleUser(rumah, { role, created_at: day(3) })
+    ani = await addAbleUser(rumah, { role, created_at: day(1) })
+    bima = await addAbleUser(rumah, { role: 'manager', created_at: day(2) })
+  })
+  const adminsOf = async (of: string) =>
+    (
+      await db.selectFrom('users').select('id').where('household_id', '=', of).where('role', '=', 'admin').execute()
+    ).map(({ id }) => id)
+  const set = (id: string, values: object) => db.updateTable('users').set(values).where('id', '=', id).execute()
+  const madeAdmin = (subject: string, of = rumah) => ({
+    kind: 'role_set',
+    actor: null,
+    subject,
+    detail: { household: of, role: 'admin', longest: true },
+  })
+  const moved = (user: string, at: Date) =>
+    db.insertInto('access_events').values({ kind: 'user_moved', subject_user_id: user, at }).execute()
+
+  test('gets the one who has been in it longest, once, and no other household changes', async () => {
+    await fillAdmins()
+    await fillAdmins()
+    expect(await adminsOf(rumah)).toEqual([ani])
+    expect(await roleOf(siti)).toBe('reader')
+    expect(await events()).toEqual([madeAdmin(ani)])
+  })
+
+  test('counts from the last move into it, and of equal times takes the older user, then the lower id', async () => {
+    await moved(ani, day(1))
+    await moved(ani, day(9))
+    await fillAdmins()
+    expect(await adminsOf(rumah)).toEqual([bima])
+
+    await set(bima, { role })
+    await moved(bima, day(9))
+    await moved(citra, day(9))
+    await fillAdmins()
+    expect(await adminsOf(rumah)).toEqual([ani])
+
+    await set(ani, { role })
+    await db
+      .updateTable('users')
+      .set({ created_at: day(1) })
+      .where('household_id', '=', rumah)
+      .execute()
+    await fillAdmins()
+    expect(await adminsOf(rumah)).toEqual([[ani, bima, citra].sort()[0]])
+  })
+
+  test('passes over who is switched off and who has no password, and without an able user stays as it is', async () => {
+    await set(ani, { switched_off_at: new Date() })
+    await set(bima, { password_hash: null })
+    await fillAdmins()
+    expect(await adminsOf(rumah)).toEqual([citra])
+
+    await set(citra, { role, switched_off_at: new Date() })
+    await fillAdmins()
+    expect(await adminsOf(rumah)).toEqual([])
+    expect(await events()).toEqual([madeAdmin(citra)])
+  })
+
+  test('is none while an admin is there who cannot sign in, or who has never set up and has a valid code', async () => {
+    const away = await addAdminWhoIsAway(rumah)
+    await fillAdmins()
+    // Added by somebody, so they have never set up. The code of the admin above was never asked about.
+    const code = { setup_code_hash: Buffer.from('code'), setup_code_expires_at: new Date(Date.now() + 60_000) }
+    await set(away, { added_by: ani, ...code })
+    await fillAdmins()
+    expect(await adminsOf(rumah)).toEqual([away])
+    expect(await events()).toEqual([])
+  })
+
+  test.each([
+    ['is switched off', { switched_off_at: new Date() }],
+    ['has never set up and has a code that ran out', { setup_code_expires_at: new Date(Date.now() - 1000) }],
+    ['has never set up and whose code was taken away', { setup_code_expires_at: null }],
+  ])('is one whose only admin %s', async (_, values) => {
+    await addUser(rumah, { added_by: ani, setup_code_expires_at: new Date(Date.now() + 60_000), ...values })
+    await fillAdmins()
+    expect(await roleOf(ani)).toBe('admin')
+    expect(await events()).toEqual([madeAdmin(ani)])
+  })
+
+  test('two readings at the same moment make one admin and one event', async () => {
+    // The events are held, so the first has not committed when the second starts.
+    const calls = await db.transaction().execute(async (trx) => {
+      await sql`lock table access_events in share mode`.execute(trx)
+      const first = fillAdmins()
+      await connectionsWait(1)
+      const both = Promise.all([first, fillAdmins()])
+      await connectionsWait(2)
+      return { both }
+    })
+    await calls.both
+    expect(await adminsOf(rumah)).toEqual([ani])
+    expect(await events()).toEqual([madeAdmin(ani)])
+  })
+
+  test.each([
+    ['is switched off', async () => ({ switched_off_at: new Date() })],
+    ['moves away', async () => ({ household_id: household })],
+  ])('when the one it would get %s at that moment, the next reading takes the next one', async (_, values) => {
+    let filling
+    await db.transaction().execute(async (trx) => {
+      await trx
+        .updateTable('users')
+        .set(await values())
+        .where('id', '=', ani)
+        .execute()
+      filling = fillAdmins()
+      await connectionsWait(1)
+    })
+    await filling
+    expect(await events()).toEqual([])
+    await fillAdmins()
+    expect(await adminsOf(rumah)).toEqual([bima])
+    expect(await roleOf(ani)).toBe('reader')
+  })
+
+  test('gets nobody else when somebody is made its admin at that moment', async () => {
+    let filling
+    await db.transaction().execute(async (trx) => {
+      await trx.selectFrom('households').select('id').where('id', '=', rumah).forNoKeyUpdate().execute()
+      await trx.updateTable('users').set({ role: 'admin' }).where('id', '=', bima).execute()
+      filling = fillAdmins()
+      await connectionsWait(1)
+    })
+    await filling
+    expect(await adminsOf(rumah)).toEqual([bima])
+    expect(await events()).toEqual([])
+  })
+
+  test('is not one while its admin is only just leaving it', async () => {
+    const leaving = await addAbleUser(rumah)
+    await db.transaction().execute(async (trx) => {
+      await trx.updateTable('users').set({ household_id: household }).where('id', '=', leaving).execute()
+      await fillAdmins()
+    })
+    expect(await adminsOf(rumah)).toEqual([])
+    await fillAdmins()
+    expect(await adminsOf(rumah)).toEqual([ani])
+  })
+
+  test('a failure is logged and stops neither another household nor the signed-in user', async () => {
+    const other = await addHousehold()
+    const dewi = await addAbleUser(other, { role })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const block = sql.raw(`alter table users add constraint test_fails check (id <> '${ani}' or role <> 'admin')`)
+    await block.execute(db)
+    try {
+      expect(await currentUser()).toMatchObject({ id: budi })
+      expect([await adminsOf(rumah), await adminsOf(other)]).toEqual([[], [dewi]])
+      expect(log.mock.calls.flat().join(' ')).toContain(rumah)
+      await sql`alter table access_events rename to test_events`.execute(db)
+      try {
+        expect(await currentUser()).toMatchObject({ id: budi })
+      } finally {
+        await sql`alter table test_events rename to access_events`.execute(db)
+      }
+      expect(log.mock.calls.flat().join(' ')).toContain('looking for households without an admin')
+    } finally {
+      await sql`alter table users drop constraint test_fails`.execute(db)
+      log.mockRestore()
+    }
+    await fillAdmins()
+    expect(await adminsOf(rumah)).toEqual([ani])
+  })
 })
 
 describe('the roles of the users that exist when the update comes', () => {

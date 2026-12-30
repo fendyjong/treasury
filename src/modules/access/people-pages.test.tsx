@@ -21,7 +21,16 @@ import {
 import { answer, object, settle } from './requests'
 import { setRole } from './roles'
 import { handOver, nameSuccessor } from './succession'
-import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, passDays, signInAs } from './test-support'
+import {
+  addAbleUser,
+  addHousehold,
+  addTaxpayerOf,
+  addUser,
+  newBrowser,
+  passDays,
+  signInAs,
+  withoutAbleAdmin,
+} from './test-support'
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
@@ -71,8 +80,6 @@ function listed(page: string, name: string) {
   expect(page).toContain(label)
   return page.split(label)[1].split('</section>')[0]
 }
-/** From now on every step in the households that exist goes by approval. */
-const withoutAdmin = () => db.updateTable('users').set({ role: 'manager' }).execute()
 const DAY = 24 * 60 * 60 * 1000
 const dayIn = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10)
 
@@ -253,7 +260,7 @@ test('without anybody to ask, and after 14 days of silence, it tells the 60th da
 })
 
 test('a request that time will not carry out promises no day when nobody is left to answer', async () => {
-  await withoutAdmin()
+  await withoutAbleAdmin()
   await proposeUser('Ari Contoh', 'ari')
   await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
   const page = await html(RequestsPage())
@@ -304,7 +311,7 @@ test('switching on again names the household for the people asked', async () => 
 })
 
 test('an answered request leaves the list and the count, and a new user gets a button for the code', async () => {
-  await withoutAdmin()
+  await withoutAbleAdmin()
   await proposeUser('Ari Contoh', 'ari')
   const asked = await requestsAs(siti)
   expect(asked).toContain('Budi Contoh wants to add Ari Contoh (ari) to Rumah Contoh.')
@@ -329,7 +336,7 @@ test('the bars: each when it has something to say, the one about being switched 
   expect(await html(Notices())).toContain('You have no successor.')
   await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', siti).execute()
 
-  await withoutAdmin()
+  await withoutAbleAdmin()
   await signInAs(siti)
   await proposeSwitch('budi', 'off')
   await proposeUser('Ari Contoh', 'ari')

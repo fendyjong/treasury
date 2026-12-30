@@ -3,12 +3,13 @@ import { resetDatabase } from '@/db/test-reset'
 import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
-import { AccessDenied, can } from './check'
+import { AccessDenied, can, currentUser } from './check'
 import { proposeSwitch } from './request-kinds'
 import { answer, settle } from './requests'
 import { handOver, nameSuccessor } from './succession'
 import {
   addAbleUser,
+  addAdminWhoIsAway,
   addGrant,
   addHousehold,
   addTaxpayerOf,
@@ -197,6 +198,38 @@ describe('when the only admin of a household is switched off', () => {
     }
   )
 
+  test('the heir becomes one also when the only admin could not sign in at the end', async () => {
+    await setSuccessor(siti, ari)
+    await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
+    await sitiIsSwitchedOff()
+    expect([await role(ari), await role(budi)]).toEqual(['admin', 'manager'])
+    expect(await events('role_set')).toEqual([{ actor: null, subject: ari, detail: after() }])
+  })
+
+  test('nobody becomes one while another admin is there whose sign-in is being set up again too', async () => {
+    await setSuccessor(siti, ari)
+    await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
+    const away = await addAdminWhoIsAway(household)
+    await sitiIsSwitchedOff()
+    await signInAs(budi)
+    expect(await currentUser()).toMatchObject({ id: budi, role: 'manager' })
+    expect(await user(siti)).toBeUndefined()
+    expect([await role(ari), await role(away)]).toEqual(['reader', 'admin'])
+    expect(await events('role_set')).toEqual([])
+  })
+
+  test('the heir and not the one longest there becomes one when the other admin has never set up', async () => {
+    await setSuccessor(siti, ari)
+    await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
+    const code = { setup_code_hash: Buffer.from('code'), setup_code_expires_at: new Date(Date.now() + 60_000) }
+    await addUser(household, { added_by: budi, ...code })
+    await sitiIsSwitchedOff()
+    await signInAs(budi)
+    expect(await currentUser()).toMatchObject({ id: budi, role: 'manager' })
+    expect(await role(ari)).toBe('admin')
+    expect(await events('role_set')).toEqual([{ actor: null, subject: ari, detail: after() }])
+  })
+
   test('the heir is the first able user along the chain', async () => {
     const gone = await addAbleUser(elsewhere, { switched_off_at: new Date(), successor_user_id: ari })
     await setSuccessor(siti, gone)
@@ -205,7 +238,7 @@ describe('when the only admin of a household is switched off', () => {
   })
 
   test.each(['of another household', 'none'])(
-    'an heir %s leaves the household without an admin, and nothing fails',
+    'with an heir %s the one longest in each household without an admin becomes one',
     async (heir) => {
       const shop = await addTaxpayerOf(siti, household)
       if (heir !== 'none') await setSuccessor(siti, jauh)
@@ -213,8 +246,13 @@ describe('when the only admin of a household is switched off', () => {
       await sitiIsSwitchedOff()
       expect((await user(siti))!.switched_off_at).not.toBeNull()
       expect(await keeperOf(shop)).toBe(heir === 'none' ? siti : jauh)
-      expect([await role(ari), await role(budi), await role(jauh)]).toEqual(['reader', 'manager', 'reader'])
-      expect(await events('role_set')).toEqual([])
+      expect([await role(ari), await role(budi), await role(jauh)]).toEqual(['reader', 'admin', 'admin'])
+      const detail = { role: 'admin', longest: true }
+      // The other household had no admin from the start.
+      expect(await events('role_set')).toEqual([
+        { actor: null, subject: jauh, detail: { household: elsewhere, ...detail } },
+        { actor: null, subject: budi, detail: { household, ...detail } },
+      ])
     }
   )
 
