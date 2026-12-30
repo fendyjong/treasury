@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { createUser, setUpAndSignIn } from './helpers'
+import { createUser, setUpAndSignIn, signIn } from './helpers'
 
 test.setTimeout(180_000)
 
@@ -86,4 +86,34 @@ test('somebody signed out is sent nothing of the menu', async ({ browser, reques
     await expect(page).toHaveURL('/sign-in')
   }
   await page.close()
+})
+
+test('the menu is there after Back in a tab that was signed out and is signed in from another one', async ({
+  browser,
+}) => {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  const user = await createUser()
+  const own = { ...user, ...(await setUpAndSignIn(page, user)) }
+  await entries(page).filter({ hasText: 'Rumah tangga' }).click()
+  await expect(page).toHaveURL('/households')
+  await entries(page).filter({ hasText: 'Pembukuan' }).click()
+  await expect(page).toHaveURL('/books')
+
+  await page.getByRole('button', { name: 'Keluar' }).click()
+  await expect(page).toHaveURL('/sign-in')
+  // What the browser keeps of this answer is used again below.
+  await page.goBack()
+  await expect(page).toHaveURL('/sign-in')
+  await expect(page.locator('input[name=username]')).toBeVisible()
+
+  const other = await context.newPage()
+  await other.goto('/sign-in')
+  await signIn(other, own)
+  await expect(other).toHaveURL('/')
+
+  await page.goBack()
+  await expect(entries(page)).toHaveCount(7)
+  await expect(page.getByRole('button', { name: 'Keluar' })).toBeVisible()
+  await context.close()
 })
