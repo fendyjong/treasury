@@ -5,12 +5,13 @@ import { Text, TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
 import { GrantForm } from '@/components/ui/grant-form'
 import { GrantList } from '@/components/ui/grant-list'
-import { Hidden, NotOpened } from '@/components/ui/notes'
+import { Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
+import { StatBoxes } from '@/components/ui/stat-boxes'
 import { can, requireUser } from '@/modules/access/check'
 import { grantFormData } from '@/modules/access/grant-form-data'
 import { grantsOf, mayGive } from '@/modules/access/grants'
-import { accountOf, ledgerOf, recordOf } from '@/modules/books/accounts'
+import { accountOf, ledgerOf, ledgerTotals, recordOf } from '@/modules/books/accounts'
 import {
   changeAccount,
   giveAccountAccess,
@@ -19,6 +20,7 @@ import {
   takeBackAccountGrant,
   unarchiveAccount,
 } from '@/modules/books/actions'
+import { percentFormat, periodBefore, statOf } from '@/modules/books/compare'
 import { ChangeAccountForm } from '@/modules/books/components/account-form'
 import { pageOf, Pager, PeriodForm, type Address } from '@/modules/books/components/period-form'
 import { PrivateForm } from '@/modules/books/components/private-form'
@@ -66,7 +68,22 @@ export default async function AccountPage({ params, searchParams }: Props) {
   const page = pageOf(address)
   const { lines, more } = await ledgerOf(account, period, page)
   const maySeeEntries = await can('books.entry.view', { taxpayer })
-  const show = amountFormat(await getLocale(), books.currency)
+  const locale = await getLocale()
+  const show = amountFormat(locale, books.currency)
+  const percent = percentFormat(locale)
+  const totals = await ledgerTotals(account, period)
+  const lastPeriod = periodBefore(period)
+  const last = lastPeriod && (await ledgerTotals(account, lastPeriod))
+  const stats =
+    totals &&
+    (
+      [
+        ['stat.balanceStart', 'start'],
+        ['stat.added', 'added'],
+        ['stat.takenOff', 'takenOff'],
+        ['stat.balanceEnd', 'end'],
+      ] as const
+    ).map(([label, key]) => statOf({ label: t(label), now: totals[key], before: last?.[key] }, show, percent))
   const { code, name, type, is_cash, flow, owner_user_id, archived_at } = account
   const archived = archived_at !== null
 
@@ -81,6 +98,10 @@ export default async function AccountPage({ params, searchParams }: Props) {
 
         <section className="space-y-6">
           <PeriodForm {...period} />
+          {stats && <StatBoxes stats={stats} />}
+          {!is_cash && lastPeriod && (
+            <HiddenBefore count={await hiddenCount({ taxpayer, account: id, to: lastPeriod.to })} />
+          )}
           {/* Its balance rests on everything before, so what is hidden is counted from the beginning. */}
           {!is_cash && <Hidden count={await hiddenCount({ taxpayer, account: id, to: period.to })} />}
           {lines.length === 0 && <Text>{t('journal.empty')}</Text>}

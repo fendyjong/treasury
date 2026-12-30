@@ -33,21 +33,37 @@ export type EntryFields = {
 }
 export type Saved = { ok: true; entry: string } | { ok: false; error: string }
 
-/** The visible entries of a taxpayer, newest first; none for a user who may not see entries. */
-export async function journalOf(taxpayer: string, { from, to }: Period, page: number) {
-  if (!(await can('books.entry.view', { taxpayer }))) return { entries: [], more: false }
-  let visible = currentEntries(taxpayer).where(isVisible(await viewableAccounts(taxpayer)))
+/** In a period, the entries of a taxpayer that touch no account but the ones given. */
+function entriesIn(taxpayer: string, accounts: Account[], { from, to }: Period) {
+  let visible = currentEntries(taxpayer).where(isVisible(accounts))
   if (from) visible = visible.where('v.entry_date', '>=', sql<Date>`${from}::date`)
   if (to) visible = visible.where('v.entry_date', '<=', sql<Date>`${to}::date`)
-  const entries = await visible
+  return visible
+}
+
+const entryTotal = sql<string>`(select sum(debit) from books_lines where version_id = v.id)`
+
+/** The visible entries of a taxpayer, newest first; none for a user who may not see entries. */
+export async function journalOf(taxpayer: string, period: Period, page: number) {
+  if (!(await can('books.entry.view', { taxpayer }))) return { entries: [], more: false }
+  const entries = await entriesIn(taxpayer, await viewableAccounts(taxpayer), period)
     .select(['e.id', 'e.number', 'v.description', 'v.cancelled', sql<string>`v.entry_date::text`.as('date')])
-    .select(sql<string>`(select sum(debit) from books_lines where version_id = v.id)`.as('total'))
+    .select(entryTotal.as('total'))
     .orderBy('v.entry_date', 'desc')
     .orderBy('e.number', 'desc')
     .limit(ENTRIES_PER_PAGE + 1)
     .offset((page - 1) * ENTRIES_PER_PAGE)
     .execute()
   return { entries: entries.slice(0, ENTRIES_PER_PAGE), more: entries.length > ENTRIES_PER_PAGE }
+}
+
+/** The number and the sum of the entries on all pages that are not cancelled; null for a user who may not see entries. */
+export async function journalTotals(taxpayer: string, period: Period) {
+  if (!(await can('books.entry.view', { taxpayer }))) return null
+  return entriesIn(taxpayer, await viewableAccounts(taxpayer), period)
+    .where('v.cancelled', '=', false)
+    .select([sql<number>`count(*)::int`.as('count'), sql<string>`coalesce(sum(${entryTotal}), 0.00)`.as('total')])
+    .executeTakeFirstOrThrow()
 }
 
 const mayPost = (accounts: Account[]) => filterAllowed('books.account.post', accounts, resourceOf)

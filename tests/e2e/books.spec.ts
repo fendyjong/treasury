@@ -70,6 +70,56 @@ test('a user opens books, saves an entry, changes it and finds it on the balance
   await page.goto(`${its.replace(/\/entries.*/, '')}/reports/balance-sheet?asOf=2026-12-31`)
   await expect(page.getByRole('region', { name: 'Aset' })).toContainText('2.000.000,00')
   await expect(page.getByRole('region', { name: 'Modal' })).toContainText('Hasil berjalan')
+
+  // Amounts as long as a household has them, so that a box too narrow for its figure shows. With the 2.000.000 of above
+  // this year has 1.286.000.000, a quarter more than the year before.
+  const books = its.replace(/\/entries.*/, '')
+  for (const [day, amount] of [
+    ['2025-03-01', '1028800000'],
+    ['2026-04-01', '1284000000'],
+  ]) {
+    await page.goto(`${books}/entries/new`)
+    await entry.getByLabel('Tanggal').fill(day)
+    await entry.getByLabel('Keterangan').fill('Penjualan besar')
+    await line(0).getByLabel('Akun').selectOption({ label: '1000 Kas' })
+    await line(0).getByLabel('Debit').fill(amount)
+    await line(1).getByLabel('Akun').selectOption({ label: '4000 Pendapatan' })
+    await line(1).getByLabel('Kredit').fill(amount)
+    await entry.getByRole('button', { name: 'Simpan' }).click()
+    await expect(page).toHaveURL(/\/entries\/[0-9a-f-]{36}$/)
+  }
+
+  const profitLoss = (year: number) => `${books}/reports/profit-loss?from=${year}-01-01&to=${year}-12-31`
+  await page.goto(profitLoss(2026))
+  const boxes = page.locator('dl > div')
+  await expect(boxes).toHaveCount(3)
+  await expect(boxes.nth(2)).toContainText('Hasil')
+  await expect(boxes.nth(2)).toContainText('1.286.000.000,00')
+  await expect(boxes.nth(2)).toContainText(/Tahun lalu Rp\s1\.028\.800\.000,00 · \+25,0% lebih baik/)
+
+  /** How many boxes stand in the first row, after a look that nothing is too wide and no figure takes a second line. */
+  const inFirstRow = async (width: number) => {
+    await page.setViewportSize({ width, height: 800 })
+    const seen = await page.evaluate(() => {
+      const fits = (one: Element) => one.scrollWidth <= one.clientWidth
+      const isOneLine = (one: Element) => one.clientHeight <= parseFloat(getComputedStyle(one).lineHeight) + 1
+      return {
+        page: fits(document.documentElement),
+        boxes: [...document.querySelectorAll('dl, dl > div')].every(fits),
+        figures: [...document.querySelectorAll('dl dt + dd')].every(isOneLine),
+        tops: [...document.querySelectorAll('dl > div')].map((one) => one.getBoundingClientRect().top),
+      }
+    })
+    expect(seen).toMatchObject({ page: true, boxes: true, figures: true })
+    return seen.tops.filter((top) => top === seen.tops[0]).length
+  }
+  expect(await inFirstRow(375)).toBe(1)
+  expect(await inFirstRow(1024)).toBe(2)
+  // By the font of the machine these amounts leave place for two or for three; short ones always for three.
+  expect(await inFirstRow(1440)).toBeGreaterThan(1)
+  await page.goto(profitLoss(2020))
+  await expect(boxes).toHaveCount(3)
+  expect(await inFirstRow(1440)).toBe(3)
 })
 
 test('a user adds an account, makes it private and gives access to it', async ({ page }) => {
