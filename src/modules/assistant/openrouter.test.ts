@@ -100,6 +100,10 @@ test('the list is what OpenRouter answers, or null when it is not of the known f
     answer(200, { data: {} }),
     answer(200, { data: [endpoint, without] }),
     answer(200, { data: [{ ...endpoint, pricing: null }] }),
+    answer(200, { data: [{ ...endpoint, pricing: { prompt: 'gratis', completion: '0.2' } }] }),
+    answer(200, { data: [{ ...endpoint, pricing: { prompt: '0.1', completion: '' } }] }),
+    answer(200, { data: [{ ...endpoint, tag: '' }] }),
+    answer(200, { data: [{ ...endpoint, model_id: ' ' }] }),
     answer(200, { data: [null] }),
   ]
   for (const one of wrong) {
@@ -108,13 +112,13 @@ test('the list is what OpenRouter answers, or null when it is not of the known f
   }
 })
 
-test('a question goes to the fitting endpoints only, whatever its body says', async () => {
+test('a question goes to the fitting endpoints only, with the known fields of its body only', async () => {
   const said = { id: 'x', choices: [], usage: { cost: 0.01 } }
   fetched.mockResolvedValue(answer(200, said))
   const provider = { only: ['lain'], zdr: false, data_collection: 'allow', allow_fallbacks: true, order: ['lain'] }
-  expect(
-    await ask(KEY, 'contoh/satu', { ...question, model: 'contoh/lain', models: ['contoh/lain'], provider })
-  ).toEqual({ ok: said })
+  const known = { ...question, tools: [{ type: 'function' as const, function: { name: 'cari' } }], tool_choice: 'auto' }
+  const others = { model: 'contoh/lain', models: ['contoh/lain'], provider, plugins: [{ id: 'web' }], user: 'budi' }
+  expect(await ask(KEY, 'contoh/satu', { ...known, ...others })).toEqual({ ok: said })
 
   expect(fitting).toHaveBeenCalledWith(KEY, 'contoh/satu')
   const [address, init] = fetched.mock.calls[0]
@@ -122,7 +126,7 @@ test('a question goes to the fitting endpoints only, whatever its body says', as
   expect(init).toMatchObject({ method: 'POST', cache: 'no-store', redirect: 'error' })
   expect(init!.headers).toEqual({ Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' })
   expect(JSON.parse(init!.body as string)).toEqual({
-    ...question,
+    ...known,
     model: 'contoh/satu',
     provider: { only: ['satu', 'dua/cepat'], zdr: true, data_collection: 'deny', allow_fallbacks: false },
   })
@@ -143,6 +147,9 @@ test.each([
   [404, {}, 'noProvider'],
   [500, {}, 'failed'],
   [200, 'no JSON', 'failed'],
+  [200, [], 'failed'],
+  [200, '"x"', 'failed'],
+  [200, 5, 'failed'],
   [200, { error: { code: 502, message: KEY } }, 'failed'],
 ])('a question that is answered with %i %j is %s', async (status, body, error) => {
   fetched.mockResolvedValue(answer(status, body))

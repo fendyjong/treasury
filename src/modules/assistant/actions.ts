@@ -32,6 +32,8 @@ export async function saveKey(_: Answer | null, form: FormData): Promise<Answer>
     const user = await editor()
     const key = text(form, 'key').trim()
     if (!key) return { ok: false, error: 'key.empty' }
+    // No request could carry it, and that would look like an OpenRouter that does not answer.
+    if (!/^[\x20-\x7e]+$/.test(key)) return { ok: false, error: 'key.invalid' }
     const checked = await checkKey(key)
     if (checked !== 'ok') return { ok: false, error: `key.${checked}` }
     await storeKey(user, key)
