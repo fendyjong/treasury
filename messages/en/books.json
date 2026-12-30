@@ -140,5 +140,22 @@
     "asset": "Asset",
     "noAsset": "No asset",
     "newAsset": "A new asset"
+  },
+  "stat": {
+    "before": "Last year {amount}",
+    "better": "better",
+    "worse": "worse",
+    "hiddenBefore": "{count, plural, one {# entry} other {# entries}} of last year's period {count, plural, one {is} other {are}} not shown because of an account you may not see.",
+    "owned": "Owned",
+    "owed": "Owed",
+    "netWorth": "Net worth",
+    "entries": "Entries",
+    "entered": "Total entered",
+    "balanceStart": "Balance at the start",
+    "added": "Added",
+    "takenOff": "Taken off",
+    "balanceEnd": "Balance at the end",
+    "assets": "Assets",
+    "atCost": "At cost"
   }
 }
