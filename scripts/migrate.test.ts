@@ -10,7 +10,6 @@ let address: string
 let folder: string
 const addresses: string[] = []
 
-// On a slow disk creating and dropping a database can outlast the limit of a hook.
 beforeEach(async () => {
   folder = await mkdtemp(path.join(tmpdir(), 'treasury-migrations-'))
   address = await createDatabase('treasury_test')
