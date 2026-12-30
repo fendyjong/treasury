@@ -68,5 +68,14 @@
     "allTime": "全部时间",
     "from": "自 {from} 起",
     "until": "截至 {to}"
+  },
+  "proposal": {
+    "entry": "{date} 的分录：{description}",
+    "entryNoDate": "分录：{description}",
+    "noDescription": "无摘要",
+    "document": "文件：{name}",
+    "incomplete": "部分字段留空。",
+    "open": "检查并保存",
+    "notice": "由助手填写。保存前请检查每个字段。再次打开该链接会再次填入相同的表单。"
   }
 }

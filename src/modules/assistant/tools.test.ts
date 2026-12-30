@@ -67,7 +67,7 @@ async function twoEntries() {
   return { open, closed: saved.entry }
 }
 
-test('the model is told of eight tools, each with its input and no more', () => {
+test('the model is told of eight tools that read and two that propose, each with its input and no more', () => {
   expect(
     toolList.map(({ type, function: { name, description, parameters } }) => {
       expect([type, parameters.type, parameters.additionalProperties]).toEqual(['function', 'object', false])
@@ -83,7 +83,19 @@ test('the model is told of eight tools, each with its input and no more', () => 
     ['report', ['taxpayer', 'report', 'asOf', 'from', 'to'], ['taxpayer', 'report']],
     ['asset_list', ['taxpayer', 'year'], ['taxpayer', 'year']],
     ['list_documents', [], []],
+    // They fill a form in and store nothing. A tool that stores something has no place here.
+    ['propose_entry', ['taxpayer', 'lines', 'date', 'description'], ['taxpayer', 'lines']],
+    [
+      'propose_document',
+      ['kind', 'taxpayer', 'household', 'name', 'number', 'issued_on', 'expires_on', 'notes', 'old'],
+      ['kind'],
+    ],
   ])
+  const { properties } = toolList.find((tool) => tool.function.name === 'propose_document')!.function.parameters
+  expect(properties).toMatchObject({
+    kind: { description: 'What the document is.', enum: expect.arrayContaining(['passport']) },
+    number: { description: 'The number on the document, at most 100 characters.' },
+  })
 })
 
 test('an unknown tool and an input that breaks a rule are wrong input, and nothing is read', async () => {
@@ -110,6 +122,13 @@ test('an unknown tool and an input that breaks a rule are wrong input, and nothi
     ...['balance-sheet', 'profit-loss', 'cash-flow'].flatMap((report): [string, object][] => [
       ['report', { taxpayer, report, from: '2025-01-01' }],
       ['report', { taxpayer, report, to: '2025-06-30' }],
+    ]),
+    // A day that the report does not use.
+    ['report', { taxpayer, report: 'balance-sheet', from: '2025-01-01', to: '2025-06-30' }],
+    ['report', { taxpayer, report: 'balance-sheet', asOf: '2025-06-30', from: '2025-01-01', to: '2025-06-30' }],
+    ...['profit-loss', 'cash-flow'].flatMap((report): [string, object][] => [
+      ['report', { taxpayer, report, asOf: '2025-06-30' }],
+      ['report', { taxpayer, report, asOf: '2025-06-30', from: '2025-01-01', to: '2025-06-30' }],
     ]),
     ['asset_list', { taxpayer, year: '1899' }],
   ]
