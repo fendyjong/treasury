@@ -237,8 +237,8 @@ export default async function HomePage({ searchParams }: Props) {
   ].filter((link) => link !== false)
   const seesEntries = await can('books.entry.view', { taxpayer })
   const latest = (await journalOf(taxpayer, {}, 1)).entries.slice(0, 5)
-  // With the dashboard the note stands above the charts.
-  const hidden = seesEntries && !dashboard ? await hiddenCount({ taxpayer }) : 0
+  // With the dashboard the note stands above the charts, but it counts only up to the end of the period.
+  const hidden = seesEntries && (!dashboard || latest.length === 0) ? await hiddenCount({ taxpayer }) : 0
 
   return (
     <>
@@ -302,9 +302,8 @@ export default async function HomePage({ searchParams }: Props) {
                 <Hidden count={hidden} />
               </div>
             )}
-            {latest.length === 0 ? (
-              <Text className="mt-4">{tBooks('journal.empty')}</Text>
-            ) : (
+            {latest.length === 0 && hidden === 0 && <Text className="mt-4">{tBooks('journal.empty')}</Text>}
+            {latest.length > 0 && (
               <div className="mt-2">
                 <EntriesTable taxpayer={taxpayer} entries={latest} show={show} />
               </div>
