@@ -1,9 +1,9 @@
 import { db } from '@/db/client'
 import type { DB } from '@/db/types'
 import { can, requireUser } from '@/modules/access/check'
-import { grantsToMe } from '@/modules/access/grants'
 import { keyFor } from '@/modules/access/secret-box'
 import { cleanText } from '@/modules/access/username'
+import { taxpayersInReach } from '@/modules/books/ledger'
 import { parseAmount } from '@/modules/books/money'
 import { isDay, settingsOf, today } from '@/modules/books/today'
 import { isId } from '@/modules/books/visible'
@@ -266,29 +266,10 @@ const mayView = async (taxpayer: string) => isId(taxpayer) && can('assets.asset.
 /** What the pages need to know of a taxpayer; null for a user who may not view its assets. */
 export const ownerOf = async (taxpayer: string) => ((await mayView(taxpayer)) ? householdOf(taxpayer) : null)
 
-/** Every taxpayer whose assets the signed-in user may view, looked for where `/books` looks. */
+/** Every taxpayer whose assets the signed-in user may view. */
 export async function ownersToView() {
-  const { id, householdId } = await requireUser()
-  const given = (await grantsToMe()).map(({ taxpayer }) => taxpayer.id)
-  const taxpayers = await db
-    .selectFrom('taxpayers')
-    .select('id')
-    .where((where) =>
-      where.or([
-        where('household_id', '=', householdId),
-        where('keeper_user_id', '=', id),
-        where(
-          'id',
-          'in',
-          where.selectFrom('books_accounts').select('books_accounts.taxpayer_id').where('owner_user_id', '=', id)
-        ),
-        ...(given.length > 0 ? [where('id', 'in', given)] : []),
-      ])
-    )
-    .orderBy('name')
-    .orderBy('id')
-    .execute()
-  const owners = await Promise.all(taxpayers.map(async ({ id }) => ({ id, owner: await ownerOf(id) })))
+  const taxpayers = await taxpayersInReach()
+  const owners = await Promise.all(taxpayers.map(async (id) => ({ id, owner: await ownerOf(id) })))
   return owners.flatMap(({ id, owner }) => (owner ? [{ id, ...owner }] : []))
 }
 
@@ -330,7 +311,7 @@ export async function assetOf(taxpayer: string, id: string) {
         version,
         savedBy,
         at: saved_at,
-        record: records.get(version)!,
+        record: records.get(version) ?? null,
         before: records.get(version - 1) ?? null,
       }))
       .reverse(),

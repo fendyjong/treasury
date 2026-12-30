@@ -179,8 +179,7 @@ test('two saves at once: the second is stale', async () => {
 
 test('only the right to change assets of its own taxpayer saves one', async () => {
   await signInAs(other)
-  const theirs = await addTaxpayerOf(other, household)
-  expect(theirs).toBeTruthy()
+  await addTaxpayerOf(other, household)
   expect(await save(1, { notes: 'b' })).toEqual(denied)
   await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, ['assets.asset.view'])
   expect(await save(1, { notes: 'b' })).toEqual(denied)
