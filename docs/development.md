@@ -63,18 +63,22 @@ How to run treasury for real is in [operations.md](operations.md).
   part declares its actions in `access_actions`, by its own migration.
 - What a user may do in their own household goes by their role, `admin`, `manager` or `reader`, in
   `src/modules/access/decide.ts`. Under a taxpayer it goes by the action's name: one that ends in `.view` is for every
-  user of the household, any other for those who manage and for admins, so a new part names its actions that way. An
-  action about the household itself is listed there with its roles. Outside their household a user has what grants give.
+  user of the household, any other for those who manage and for admins, so a new part names its actions that way. Three
+  things are apart: a record that is private to its owner is open to no role, a person's own documents
+  (`documents.personal.*`) are only seen, and only by an admin, and `access.taxpayer.edit` is an admin's. An action
+  about the household itself is listed there with its roles. Outside their household a user has what grants give.
+- A taxpayer's keeper and the admins of its household give access to it, an admin to a record of the household, the owner
+  to a private record, and the keeper alone to personal documents: `mayGive` and `offeredActions` say so.
 - An action with the scope `taxpayer` can be given to another user, and so can one with the scope `household` that is about
   one record of a household. Each needs its texts in the part's screen text: `actions.<word>.title`, the heading of its
   kind, and `actions.<word>.<verb>`, where `<word>` is the action's second word: `account` for `books.account.post`. A
   test names a missing one. The `kind` of a record in the functions below is the first two words, `books.account`.
 - A record's own screen lets a user give access to that record when `mayGive` of `src/modules/access/grants.ts` is true:
-  `GrantForm`, filled from `grantFormData(record)`, and `GrantList`, filled from `grantsOf`, which shows each grant with
-  `GrantLines` and a `TakeBackButton`, whose `label` says whose access it ends. The part's own server actions load the
-  record and pass it to `giveAccess` and `takeBack`. `mayGive`, `giveAccess` and `grantsOf` also get the taxpayer stored
-  on the record, or `{ household }` for a record of a household; `takeBack` gets the grant's id instead. A part that
-  deletes a record calls `removeRecordGrants` in the same transaction.
+  `GrantForm`, filled from `grantFormData(of, record)`, and `GrantList`, filled from `grantsOf`, which shows each grant
+  with `GrantLines` and a `TakeBackButton`, whose `label` says whose access it ends. The part's own server actions load
+  the record and pass it to `giveAccess` and `takeBack`. `mayGive`, `grantFormData`, `giveAccess` and `grantsOf` also get
+  the taxpayer stored on the record, or `{ household }` for a record of a household; `takeBack` gets the grant's id
+  instead. A part that deletes a record calls `removeRecordGrants` in the same transaction.
 - A part whose records have files adds a line to `src/modules/files/owners.ts`: its record kind, and who may see and who
   may change such a record. The object comes from the part's own module, from a file that does not import
   `src/modules/files/files.ts`. The page shows `FileList` with `filesOf`, `uploadFile` and `deleteFile`, outside any other

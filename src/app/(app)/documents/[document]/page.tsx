@@ -28,7 +28,7 @@ async function Access({ document }: { document: Document }) {
   if (!(await mayGive(of, record))) return null
   const t = await getTranslations('access.grants')
   const grants = await grantsOf(of, record)
-  const { users, groups } = await grantFormData(record)
+  const { users, groups } = await grantFormData(of, record)
   const hidden = { document: document.id }
 
   return (

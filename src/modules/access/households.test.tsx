@@ -124,15 +124,15 @@ test('each rename form carries the name of its taxpayer', async () => {
     expect(html).toMatch(new RegExp(`<form[^>]* aria-label="${name}"`))
 })
 
-test('links to the access page of each taxpayer the user keeps', async () => {
+test('links to the access page of each taxpayer whose access the user gives', async () => {
   const own = await addTaxpayerOf(budi, household, 'Toko Contoh')
   const other = await addTaxpayerOf(siti, household, 'Warung Contoh')
-  await addGrant({ to_user_id: budi, given_by: siti, taxpayer_id: other }, ['access.taxpayer.view'])
-  const html = await page()
-  expect(html).toMatch(
-    new RegExp(`<a[^>]* aria-label="Access: Toko Contoh"[^>]* href="/households/taxpayers/${own}/access"`)
-  )
-  expect(html).not.toContain(`/households/taxpayers/${other}/access`)
+  const links = async () =>
+    [...(await page()).matchAll(/href="\/households\/taxpayers\/([^"]*)\/access"/g)].map(([, id]) => id)
+  expect(await links()).toEqual([own, other])
+  expect(await page()).toMatch(/<a[^>]* aria-label="Access: Toko Contoh"/)
+  await signInAs(siti)
+  expect(await links()).toEqual([other])
 })
 
 test('a user of the household who may only view a taxpayer sees it without the form to rename it', async () => {

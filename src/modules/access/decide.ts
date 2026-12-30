@@ -63,7 +63,10 @@ const liveGrants = cache((user: string) =>
     .execute()
 )
 
-/** The rule: a user acts on what is their own, on what their role gives them in their household, and on what a live grant gives. */
+/**
+ * The rule: a user acts on what is their own, on what their role gives them in their household, and on what a live
+ * grant gives.
+ */
 export async function decide(user: User, action: string, resource: Resource): Promise<boolean> {
   if ('household' in resource) {
     const { household, id } = resource
