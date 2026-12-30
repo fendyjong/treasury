@@ -3,6 +3,7 @@ import { loadMessages } from '@/i18n/messages'
 import { seal } from '@/modules/access/secret-box'
 import { addGrant, signInAs } from '@/modules/access/test-support'
 import { append, type Message } from '@/modules/assistant/conversations'
+import type { Proposal } from '@/modules/assistant/proposals'
 import type { Read } from '@/modules/assistant/tools'
 import { accountId, openBooksOfKeeper } from '@/modules/books/test-support'
 import { NextIntlClientProvider } from 'next-intl'
@@ -108,6 +109,42 @@ test('under an answer stands what was read for it, with the names of now', async
         'the list of documents',
       ].join('; ')
   )
+})
+
+test('under an answer stands each proposal, with a link to its form', async () => {
+  const entry = { form: 'entry' as const, taxpayer, lines: [], empty: false }
+  const paper = { form: 'document' as const, number: 'X 123', issuedOn: '', expiresOn: '', notes: '', old: false }
+  const proposals: Proposal[] = [
+    { ...entry, date: '2026-03-01', description: '<b>Asuransi</b> {date}' },
+    { ...entry, date: '', description: '', empty: true },
+    { ...paper, taxpayer, kind: 'passport', name: 'Paspor Budi', empty: false },
+    { ...paper, household, kind: 'diploma', name: '', empty: false },
+  ]
+  const [question] = answered('Ya.')
+  const id = await start([...answered('Dulu.'), question, { role: 'assistant', content: 'Ya.', read: [], proposals }])
+  const html = await render(id)
+  // The title and the note stand each in a place of its own, and a long word does not widen the page.
+  const lines = [
+    ...html.matchAll(
+      /<p data-slot="text" class="[^"]*break-words[^"]*">((?:<span class="block">[^<]*<\/span>)+)<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a><\/p>/g
+    ),
+  ]
+  const parts = (spans: string) => [...spans.matchAll(/>([^<]+)</g)].map(([, text]) => text).join(' | ')
+  expect(lines.map(([, spans, href, link]) => [parts(spans), href.replaceAll('&amp;', '&'), link])).toEqual([
+    [
+      'Journal entry of 2026-03-01: &lt;b&gt;Asuransi&lt;/b&gt; {date}',
+      `/books/${taxpayer}/entries/new?proposal=${id}.3.0`,
+      'Check and save',
+    ],
+    [
+      'Journal entry: without a description | Some fields were left empty.',
+      `/books/${taxpayer}/entries/new?proposal=${id}.3.1`,
+      'Check and save',
+    ],
+    ['Document: Paspor Budi', `/documents/new?taxpayer=${taxpayer}&proposal=${id}.3.2`, 'Check and save'],
+    ['Document: Diploma', `/documents/new?household=${household}&proposal=${id}.3.3`, 'Check and save'],
+  ])
+  expect(html).not.toContain('X 123')
 })
 
 test('what the user can no longer see is not named, and the answer stays', async () => {
