@@ -1194,6 +1194,8 @@ Make each break, run the task's test, quote the failure, and put the file back.
 7. In `inputOf` let unknown names through (drop `names.includes(name) &&`; an unknown name then has no `fits`, so write `(inputs[name as Name]?.fits(value) ?? true)`). Expect the test of wrong inputs to fail.
 8. In `inputOf` return `input` whatever `from` and `to` are. Expect the test of wrong inputs to fail.
 
+9. In `ledger` set `maySeeEntries` to `true`. The test files above do not notice it, so add one test to `tools.test.ts`: a user with `books.account.view` for the whole taxpayer and without `books.entry.view` gets the lines of the ledger without `entry`. Expect that test to fail.
+
 - [ ] **Step 4: Commit**
 
 ```bash
