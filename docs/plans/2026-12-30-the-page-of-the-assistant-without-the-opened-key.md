@@ -14,7 +14,7 @@
 ## Global Constraints
 
 - Spec check: 0 mismatches the code settles, 1 decisions, at e301d03
-- Spec decision: whether anything beyond the values that the page waits for and the pages it sends is asked of the sealed key, which the spec does not mention — decided: open
+- Spec decision: whether anything beyond the values that the page waits for and the pages it sends is asked of the sealed key, which the spec does not mention — decided: no, the spec stands; one browser test also looks for it in the answers of the page (director, 2026-12-30)
 - The repository is public: invented examples only. No real name or figure in code, tests, commits or reports. Public text calls this a hardening and says no more about the state before it.
 - No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`.
 - No test calls openrouter.ai: unit tests mock `modelsFor` and `checkKey`, and browser tests use the stand-in with its invented key.
@@ -38,6 +38,7 @@
 - Modify: `src/app/(app)/assistant/page.tsx`
 - Test: `src/modules/assistant/settings.test.ts`
 - Test: `src/app/(app)/assistant/assistant.test.tsx`
+- Test: `tests/e2e/assistant.spec.ts`
 
 **Interfaces:**
 - Depends: none
@@ -155,6 +156,20 @@ index f04942b..51d57b8 100644
      await expect(read(household)).rejects.toThrow(AccessDenied)
    // Their own, whatever a form says.
    expect(await actions.saveKey(null, formOf({ key: 'kunci orang lain', household }))).toEqual(done)
+diff --git a/tests/e2e/assistant.spec.ts b/tests/e2e/assistant.spec.ts
+index 81f4621..b0bc2d3 100644
+--- a/tests/e2e/assistant.spec.ts
++++ b/tests/e2e/assistant.spec.ts
+@@ -72,7 +72,8 @@ test('a household enters its key, picks a model, finds both again, and removes t
+ 
+   const texts = await sent()
+   expect(texts.some((text) => text.includes('rima'))).toBe(true)
+-  expect(texts.filter((text) => text.includes(KEY))).toEqual([])
++  // Neither the key nor the row that holds it sealed.
++  expect(texts.filter((text) => text.includes(KEY) || text.includes('key_sealed'))).toEqual([])
+ })
+ 
+ test('the picker follows a model that was picked elsewhere', async ({ page, context }) => {
 ````
 
 - [ ] **Step 2: See them fail**
@@ -163,7 +178,7 @@ index f04942b..51d57b8 100644
 bash scripts/with-env.sh npx vitest run 'src/app/(app)/assistant' src/modules/assistant/settings
 ```
 
-Expected: 5 failed, all in `settings.test.ts`: `settingsOf` still gives `key`, `householdModels is not a function` (three tests), and the page is found by "no page and no component asks for the opened key".
+The browser test's new line passes without the code too: it guards, and is not run here. Expected: 5 failed, all in `settings.test.ts`: `settingsOf` still gives `key`, `householdModels is not a function` (three tests), and the page is found by "no page and no component asks for the opened key".
 
 - [ ] **Step 3: Apply the code**
 
@@ -328,7 +343,7 @@ Expected: every test passes, and no command prints an error.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src
+git add src tests
 git commit -m "fix: the assistant's page reads its settings without the opened key (#76)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01XXUtsqBYuKj71qjWq9VnbD"
 ```
