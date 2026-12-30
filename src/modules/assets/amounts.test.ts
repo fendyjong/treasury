@@ -102,12 +102,15 @@ const standing = async (day = '2030-12-31') => standingAt(await linesNow(), day)
 
 test('cost counts the lines on asset accounts and payments those on expense accounts, newest first', async () => {
   await bought()
-  const first = await paid('2024-03-01', 7, { description: 'Pajak 2024' })
+  // Neither the order of typing nor the place of the line in its entry decides, but the day and then the number.
   const refund = await paid('2025-03-01', -2)
+  const first = await enterWith(taxpayer, '2024-03-01', [['1000', -7], ['5100', 7, asset]], { description: 'Pajak 2024' }) // prettier-ignore
+  const second = await paid('2024-03-01', 3)
   await enter(taxpayer, '2025-04-01', [['5100', 9], ['1000', -9]]) // prettier-ignore
   expect(await standing()).toEqual({ is: 'owned', cost: '100.00' })
   expect(paymentsAmong(await linesNow())).toMatchObject([
     { entry: refund, date: '2025-03-01', amount: '-2.00' },
+    { entry: second, date: '2024-03-01', amount: '3.00' },
     { entry: first, date: '2024-03-01', amount: '7.00', description: 'Pajak 2024', memo: null },
   ])
 })
@@ -132,6 +135,7 @@ test('a hidden purchase and a hidden sale are left out and counted', async () =>
     'assets.asset.view',
     'books.report.view',
     'books.entry.create',
+    'books.entry.delete',
     'books.account.post',
     'books.account.view',
   ]
@@ -143,6 +147,8 @@ test('a hidden purchase and a hidden sale are left out and counted', async () =>
   asset = await makeAsset(taxpayer, keeper)
   await bought('2025-02-01', 30, '1900')
   const hiddenOne = asset
+  await cancelEntry(taxpayer, await bought('2025-03-01', 30, '1900'), 1)
+  await paid('2026-01-01', 5, {}, '1900')
   asset = second
 
   expect(await standing()).toMatchObject({ is: 'owned' })
@@ -157,10 +163,11 @@ test('a hidden purchase and a hidden sale are left out and counted', async () =>
   expect(await own(second)).toEqual({ is: 'owned', cost: '100.00' })
   expect(await own(hiddenOne)).toEqual({ is: 'none' })
   expect(await hiddenAmong(taxpayer, { asset: second })).toBe(1)
-  expect(await hiddenAmong(taxpayer, { asset: hiddenOne })).toBe(1)
+  expect(await hiddenAmong(taxpayer, { asset: hiddenOne })).toBe(2)
   expect(await hiddenAmong(taxpayer, { day: '2024-12-31' })).toBe(0)
   expect(await hiddenAmong(taxpayer, { day: '2025-01-31' })).toBe(1)
   expect(await hiddenAmong(taxpayer, { day: '2025-12-31' })).toBe(2)
+  expect(await hiddenAmong(taxpayer, { day: '2026-12-31' })).toBe(3)
 })
 
 test('a hidden entry on an account for assets counts for the list, and one that has nothing to do with it does not', async () => {
@@ -192,13 +199,24 @@ test('what no line gave to an asset stands by account, without zero, cash and th
 
 test('nothing leaves for a user without the rights', async () => {
   await bought()
+  await enter(taxpayer, '2024-02-01', [['1500', 7], ['1000', -7]]) // prettier-ignore
+  const give = (user: string, action: string) =>
+    addGrant({ to_user_id: user, given_by: keeper, taxpayer_id: taxpayer }, [action])
+  const day = '2030-12-31'
   await signInAs(other)
-  const give = (action: string) => addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, [action])
-  await give('books.account.view')
+  expect(await hiddenAmong(taxpayer, { day })).toBe(0)
+  await give(other, 'books.account.view')
   expect(await assetLines(taxpayer)).toBeNull()
-  await give('assets.asset.view')
+  await give(other, 'assets.asset.view')
   expect(await assetLines(taxpayer)).toBeNull()
-  expect(await unnamedAt(taxpayer, '2030-12-31')).toEqual([])
-  await give('books.report.view')
+  await give(other, 'books.entry.view')
   expect(await assetLines(taxpayer)).toHaveLength(1)
+  expect(await unnamedAt(taxpayer, day)).toEqual([])
+  await give(other, 'books.report.view')
+  expect(await unnamedAt(taxpayer, day)).toHaveLength(1)
+
+  await signInAs(owner)
+  await give(owner, 'books.account.view')
+  await give(owner, 'books.report.view')
+  expect(await assetLines(taxpayer)).toBeNull()
 })
