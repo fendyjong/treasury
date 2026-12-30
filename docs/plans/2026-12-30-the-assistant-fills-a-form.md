@@ -13,7 +13,7 @@
 
 ## Global Constraints
 
-- Spec check: 4 mismatches the code settles, 4 decisions, at 71743b8 (`main`), with #49 at 3f3cea5; held once more when #49 is on `main`
+- Spec check: 4 mismatches the code settles, 4 decisions, at 003d735 (`main` with #49; first held at 71743b8 with #49 at 3f3cea5, which `main` has unchanged)
 - Spec mismatch: the spec says (Amendment 1) that a proposing `run` gives `{ sent: { error: 'wrong input' } }` for a wrong input it finds itself; the code has `false` for that since the sweep of #49, and `callTool` answers it with the same words (src/modules/assistant/tools.ts, the type `Tool` and `callTool`); the plan follows the code.
 - Spec mismatch: the spec says that `description`, `memo`, `name`, `number` and `notes` are cut to their lengths; the code has both actions trim a text with `cleanText` before they measure it (src/modules/books/entries.ts:165, src/modules/documents/documents.ts:185); the plan follows the code: trimmed first, with a line break counted once as `documents.ts` does, then cut, by characters as there.
 - Spec mismatch: the spec says `proposalOf(word: string | undefined)`; the code has an address give a list when a name stands there twice (`string | string[] | undefined`, src/app/(app)/documents/new/page.tsx:9); the plan follows the code: it takes any value, and a list names no proposal.
@@ -37,7 +37,7 @@
 
 **Where the four rules of a proposal are tested:** books and accounts: `proposals.test.ts`, "nothing is proposed for books …", "an account that is unknown, archived or closed …" and "a document needs a kind … which the user may add to" (Task 1). Nothing by itself: `chat.test.ts`, "… stored nowhere else" (Task 2), and the browser test (Task 5). A link for somebody else: `proposals.test.ts`, "a word gives a proposal …" (Task 1), `books.test.tsx`, "an address fills nothing in …", and `documents.test.tsx`, "an address fills no document in …" (Task 3). Amounts and days: `proposals.test.ts`, "an amount or a day arrives as it was proposed, or not at all" (Task 1).
 
-**How a task gives its code:** a line ``File `<path>`:`` is followed by the file's full content, and a line ``Patch `<path>`:`` by a diff for `git apply`. Take them over with the script the dispatch names, not by retyping; its second word is `tests` for the tests of a task alone and `code` for the rest. The code was run once as a whole on #49 at 3f3cea5: types, lint, the unit tests of the changed files and the browser tests of `assistant.spec.ts`.
+**How a task gives its code:** a line ``File `<path>`:`` is followed by the file's full content, and a line ``Patch `<path>`:`` by a diff for `git apply`. Take them over with the script the dispatch names, not by retyping; its second word is `tests` for the tests of a task alone and `code` for the rest. The code was run once as a whole on #49 as it is on `main`: types, lint, the unit tests of the changed files and the browser tests of `assistant.spec.ts`.
 
 **How a task proves its tests:** the code comes finished, so a test that passes proves nothing yet. Each task lists breaks. Make each one, run the test it names, quote the failure in one or two lines of the report, and put the file back as it was. A break that no test notices is a finding: say so.
 
