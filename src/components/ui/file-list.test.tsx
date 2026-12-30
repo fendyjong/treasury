@@ -28,6 +28,8 @@ test('shows a file with its links, its size, who added it and the day in the zon
   expect(html).toMatch(new RegExp(`<a href="/direct/files/${file.id}" target="_blank"[^>]*>nota.pdf</a>`))
   expect(html).toMatch(new RegExp(`<a href="/direct/files/${file.id}\\?download"[^>]*>Download</a>`))
   expect(html).toContain('1 kB · Budi Contoh, Dec 24, 2026')
+  // The focus can be put on the heading after a removal.
+  expect(html).toMatch(/<h2[^>]* tabindex="-1"[^>]*>Files<\/h2>/)
 })
 
 test.each([

@@ -44,9 +44,9 @@ async function Version({ version, currency, taxpayer, assets }: VersionProps) {
         <TableHead>
           <TableRow>
             <TableHeader>{t('account')}</TableHeader>
+            <TableHeader>{t('memo')}</TableHeader>
             <TableHeader className="text-right">{t('debit')}</TableHeader>
             <TableHeader className="text-right">{t('credit')}</TableHeader>
-            <TableHeader>{t('memo')}</TableHeader>
             {hasAssets && <TableHeader>{tLine('asset')}</TableHeader>}
           </TableRow>
         </TableHead>
@@ -56,9 +56,9 @@ async function Version({ version, currency, taxpayer, assets }: VersionProps) {
               <TableCell>
                 {code} {name}
               </TableCell>
+              <TableCell className="whitespace-normal">{memo}</TableCell>
               <TableCell className="text-right tabular-nums">{debit !== '0.00' && show(debit)}</TableCell>
               <TableCell className="text-right tabular-nums">{credit !== '0.00' && show(credit)}</TableCell>
-              <TableCell className="whitespace-normal">{memo}</TableCell>
               {hasAssets && (
                 <TableCell className="whitespace-normal">
                   {asset && <TextLink href={`/books/${taxpayer}/assets/${asset}`}>{assets.get(asset)}</TextLink>}
