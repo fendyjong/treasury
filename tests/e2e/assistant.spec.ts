@@ -96,3 +96,95 @@ test('the picker follows a model that was picked elsewhere', async ({ page, cont
   await page.getByRole('button', { name: 'Ganti kunci' }).click()
   await expect(model).toHaveValue('Contoh: Mawar')
 })
+
+/** The last chat request that the stand-in got. Only one test may ask: the tests run at the same time. */
+async function lastRequest() {
+  const response = await fetch(`${process.env.OPENROUTER_URL}/last`, { headers: { Authorization: `Bearer ${KEY}` } })
+  return (await response.json()) as {
+    provider: object
+    messages: { role: string; content: string | null; tool_calls?: object[] }[]
+  }
+}
+
+test('a question is answered with what the assistant read, and the conversation goes on and is deleted', async ({
+  page,
+}) => {
+  await setUpAndSignIn(page, await createUser())
+  const sent = textsSentTo(page)
+  await page.goto('/assistant')
+  const question = page.getByLabel('Pertanyaan Anda', { exact: true }).and(page.locator('textarea'))
+  await expect(page.getByText('Belum ada percakapan.')).toBeVisible()
+  await expect(question).toHaveCount(0)
+  await page.getByLabel('Kunci OpenRouter', { exact: true }).and(page.locator('input')).fill(KEY)
+  await page.getByRole('button', { name: 'Simpan kunci' }).click()
+  await page.getByRole('combobox', { name: 'Model' }).fill('awar')
+  await page.getByRole('option', { name: 'Contoh: Mawar' }).click()
+  await page.getByRole('button', { name: 'Simpan model' }).click()
+
+  // A refused question stays in the field.
+  const ask = page.getByRole('button', { name: 'Tanyakan' })
+  await question.fill('a'.repeat(4001))
+  await ask.click()
+  await expect(page.getByText('Pertanyaan paling banyak 4.000 karakter.')).toBeVisible()
+  await expect(question).toHaveValue('a'.repeat(4001))
+  await question.fill('Buku siapa saja yang ada?')
+  await ask.press('Space')
+  await expect(page).toHaveURL(/\/assistant\/[0-9a-f-]{36}$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Buku siapa saja yang ada?')
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+  const answer = 'Stand-in: {"taxpayers":[]}'
+  await expect(page.getByText(answer)).toHaveCount(1)
+  await expect(page.getByText('Dibaca: daftar wajib pajak')).toHaveCount(1)
+  await expect(question).toHaveValue('')
+
+  const first = await lastRequest()
+  expect(first.provider).toEqual({ only: ['contoh'], zdr: true, data_collection: 'deny', allow_fallbacks: false })
+  expect(first.messages.map(({ role }) => role)).toEqual(['system', 'user', 'assistant', 'tool'])
+  expect(first.messages.at(-1)!.content).toBe('{"taxpayers":[]}')
+
+  await question.fill('Dan sekarang?')
+  await ask.press('Space')
+  await expect(page.getByText(answer)).toHaveCount(2)
+  await expect(question).toHaveValue('')
+  // The focus stands at the new question, with its answer below.
+  await expect(page.getByRole('heading', { level: 2, name: 'Anda' }).last()).toBeFocused()
+  const second = await lastRequest()
+  expect(second.messages.map(({ role }) => role)).toEqual(['system', 'user', 'assistant', 'user', 'assistant', 'tool'])
+  expect(second.messages.slice(1, 4).map(({ content }) => content)).toEqual([
+    'Buku siapa saja yang ada?',
+    answer,
+    'Dan sekarang?',
+  ])
+  expect(second.messages.filter(({ tool_calls }) => tool_calls)).toHaveLength(1)
+
+  await page.getByRole('link', { name: 'Asisten' }).click()
+  await expect(page).toHaveURL(/\/assistant$/)
+  // Four calls of a cent each.
+  await expect(page.getByRole('cell', { name: '$0,04' }).first()).toBeVisible()
+  await question.fill('Satu lagi?')
+  await ask.click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Satu lagi?')
+
+  // From its own page, which goes with it.
+  const dialog = page.getByRole('dialog')
+  await page.getByRole('button', { name: 'Hapus' }).click()
+  await dialog.getByRole('button', { name: 'Hapus' }).press('Space')
+  await expect(page).toHaveURL(/\/assistant$/)
+  await expect(page.getByRole('link', { name: 'Satu lagi?' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+
+  // From the list.
+  await expect(page.getByRole('link', { name: 'Buku siapa saja yang ada?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Hapus: Buku siapa saja yang ada?' }).click()
+  await dialog.getByRole('button', { name: 'Batal' }).click()
+  await expect(dialog).toHaveCount(0)
+  await page.getByRole('button', { name: 'Hapus: Buku siapa saja yang ada?' }).click()
+  await dialog.getByRole('button', { name: 'Hapus' }).press('Space')
+  await expect(page.getByText('Belum ada percakapan.')).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+
+  const texts = await sent()
+  expect(texts.some((text) => text.includes('Stand-in:'))).toBe(true)
+  expect(texts.filter((text) => text.includes(KEY))).toEqual([])
+})
