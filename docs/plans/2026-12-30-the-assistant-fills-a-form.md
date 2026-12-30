@@ -13,15 +13,15 @@
 
 ## Global Constraints
 
-- Spec check: 5 mismatches the code settles, 3 decisions, at 71743b8 (`main`), with #49 at 3f3cea5; held once more when #49 is on `main`
+- Spec check: 4 mismatches the code settles, 4 decisions, at 71743b8 (`main`), with #49 at 3f3cea5; held once more when #49 is on `main`
 - Spec mismatch: the spec says (Amendment 1) that a proposing `run` gives `{ sent: { error: 'wrong input' } }` for a wrong input it finds itself; the code has `false` for that since the sweep of #49, and `callTool` answers it with the same words (src/modules/assistant/tools.ts, the type `Tool` and `callTool`); the plan follows the code.
-- Spec mismatch: the spec says that `description`, `memo`, `name`, `number` and `notes` are cut to their lengths; the code has both actions trim a text with `cleanText` before they measure it (src/modules/books/entries.ts:165, src/modules/documents/documents.ts:185); the plan follows the code: trimmed first, then cut, by characters as there.
+- Spec mismatch: the spec says that `description`, `memo`, `name`, `number` and `notes` are cut to their lengths; the code has both actions trim a text with `cleanText` before they measure it (src/modules/books/entries.ts:165, src/modules/documents/documents.ts:185); the plan follows the code: trimmed first, with a line break counted once as `documents.ts` does, then cut, by characters as there.
 - Spec mismatch: the spec says `proposalOf(word: string | undefined)`; the code has an address give a list when a name stands there twice (`string | string[] | undefined`, src/app/(app)/documents/new/page.tsx:9); the plan follows the code: it takes any value, and a list names no proposal.
 - Spec mismatch: the spec says a kit `Link`; the code has `TextLink`, the kit's link inside a text, wherever a link stands in a `Text` (src/components/catalyst/text.tsx:14, src/app/(app)/books/page.tsx:18); the plan follows the code.
-- Spec mismatch: the spec says nothing about a page that goes from one address to another while it is open; the code has forms that keep their first values for as long as they stand, and a page that gives `EntryForm` a `key` to start it again (src/modules/books/components/entry-form.tsx:53); the plan follows the code: both forms get the word as their `key`.
 - Spec decision: the spec has `debit` and `credit` that `parseAmount` refuses left empty and counted as left out. It refuses zero and an empty text too, and #49's tool `entry` shows the model `"0.00"` on the other side of every line, so a model that writes lines the same way would get "Some fields were left empty" on a proposal that lacks nothing. — decided: a zero, like an empty text, is not given: the field stays empty and is not counted as left out (brainstormer, from §2 and #49's tool `entry`; Amendment 2)
 - Spec decision: the spec cuts a long text and does not say whether `empty` tells of it, though §2 says that `empty` tells of anything left out. — decided: it counts as left out, and what fits stays in the field (brainstormer, from §2; Amendment 2)
 - Spec decision: Amendment 1 has `fits` check only that a line is an object of strings, which leaves open what a field does that a line does not have, such as `account` or `asset`. — decided: `wrong input`, as `inputOf` answers an unknown name, so that the model can correct itself (brainstormer, from §3 and `inputOf` of `tools.ts`; Amendment 2)
+- Spec decision: the spec says nothing about a page that goes from one address to another while it is open. Both forms keep their first values for as long as they stand, so the values of one proposal could stay under the address of another, or of none. The entry page gives `EntryForm` a `key` against that (src/modules/books/components/entry-form.tsx:53); `DocumentForm` has none. The code below gives both forms the word as their `key`; the other way is to give it to neither. Recommended: both. — decided: open
 - The assistant may only propose. Nothing is stored in `books`, `documents`, `assets` or `access` until the user has seen the form and saved it, and saving goes through the same checks as a form filled in by hand. Not edited: `saveEntry`, `saveDocument`, `DocumentForm` and every rule of saving.
 - A proposal cannot name books, accounts or documents that the user may not use; what stands in a record or in the model's answer cannot fill in or send a form by itself; a link or a changed address cannot fill in a form for somebody else; amounts and days arrive in the form exactly as proposed or not at all. Each has its test.
 - The proposing tools send the model nothing from the books: only `{"shown":true,"left_empty":<count>}` or an error.
@@ -37,7 +37,7 @@
 
 **Where the four rules of a proposal are tested:** books and accounts: `proposals.test.ts`, "nothing is proposed for books …", "an account that is unknown, archived or closed …" and "a document needs a kind … which the user may add to" (Task 1). Nothing by itself: `chat.test.ts`, "… stored nowhere else" (Task 2), and the browser test (Task 5). A link for somebody else: `proposals.test.ts`, "a word gives a proposal …" (Task 1), `books.test.tsx`, "an address fills nothing in …", and `documents.test.tsx`, "an address fills no document in …" (Task 3). Amounts and days: `proposals.test.ts`, "an amount or a day arrives as it was proposed, or not at all" (Task 1).
 
-**How a task gives its code:** a line ``File `<path>`:`` is followed by the file's full content, and a line ``Patch `<path>`:`` by a diff for `git apply`. Take them over with the script the dispatch names, not by retyping; its second word is `tests` for the tests of a task alone and `code` for the rest. The code was run once as a whole on #49's branch before the plan was written: types, lint, the unit tests of the changed files and the browser tests of `assistant.spec.ts`.
+**How a task gives its code:** a line ``File `<path>`:`` is followed by the file's full content, and a line ``Patch `<path>`:`` by a diff for `git apply`. Take them over with the script the dispatch names, not by retyping; its second word is `tests` for the tests of a task alone and `code` for the rest. The code was run once as a whole on #49 at 3f3cea5: types, lint, the unit tests of the changed files and the browser tests of `assistant.spec.ts`.
 
 **How a task proves its tests:** the code comes finished, so a test that passes proves nothing yet. Each task lists breaks. Make each one, run the test it names, quote the failure in one or two lines of the report, and put the file back as it was. A break that no test notices is a finding: say so.
 
@@ -179,6 +179,9 @@ test('a text is cut to what the form takes, by characters, and that is told', as
     sent: sent(3),
     proposal: { name: some(100), number: some(100), notes: some(1000), empty: true },
   })
+  // Saving counts a line break once, however it is written.
+  const notes = `${some(998)}\r\nx`
+  expect(await paper({ taxpayer, notes })).toMatchObject({ sent: sent(0), proposal: { notes: `${some(998)}\nx` } })
   const fitting = { description: ` ${some(500)} `, lines: [{ memo: some(200) }] }
   expect(await entry(fitting)).toMatchObject({ sent: sent(0), proposal: { description: some(500), empty: false } })
 })
@@ -297,7 +300,7 @@ Run:
 npm test -- src/modules/assistant src/i18n
 ```
 
-Expected: the file `proposals.ts` is not found, and the test of the ten tools fails.
+Expected: the file `proposals.ts` is not found, the test of the ten tools fails, and so does "a request has the tools" in `chat.test.ts`, because there are still eight.
 
 - [ ] **Step 2: Take the code over** (`code`)
 
@@ -353,9 +356,9 @@ function checker() {
       if (!kept) left += 1
       return kept || ''
     },
-    /** A text without the spaces around it, and no longer than its form takes. */
+    /** A text as saving reads it, and no longer than its form takes. */
     cut(text: string | undefined, length: number) {
-      const characters = [...cleanText(text ?? '')]
+      const characters = [...cleanText(text ?? '').replaceAll('\r\n', '\n')]
       if (characters.length > length) left += 1
       return characters.slice(0, length).join('')
     },
