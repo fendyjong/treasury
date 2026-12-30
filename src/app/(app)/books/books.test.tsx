@@ -392,14 +392,12 @@ test('the page of an entry links the asset of a line and has the files, and tell
 
   expect(await newEntry()).toContain('name="asset"')
 
-  await give(other, [
-    'books.entry.view',
-    'books.entry.create',
-    'books.entry.edit',
-    'books.account.view',
-    'books.account.post',
-  ])
+  // Who may only see the entry gets its files without the way to add one.
+  await give(other, ['books.entry.view', 'books.account.view'])
   await signInAs(other)
+  expect(await entryPage(entry)).not.toContain('Add a photo or a file')
+
+  await give(other, ['books.entry.create', 'books.entry.edit', 'books.account.post'])
   const theirs = await entryPage(entry)
   expect(theirs).toContain('name="position"')
   for (const sign of [asset, 'Tanah Contoh', 'name="asset"', '>Asset<']) expect(theirs).not.toContain(sign)
