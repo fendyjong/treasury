@@ -106,6 +106,12 @@ test('an unknown tool and an input that breaks a rule are wrong input, and nothi
     ['report', { taxpayer, report: 'balance-sheet', asOf: 'today' }],
     ['asset_list', { taxpayer }],
     ['asset_list', { taxpayer, year: 2025 }],
+    // One day alone, and a year that the list does not have: the page would take another period.
+    ...['balance-sheet', 'profit-loss', 'cash-flow'].flatMap((report): [string, object][] => [
+      ['report', { taxpayer, report, from: '2025-01-01' }],
+      ['report', { taxpayer, report, to: '2025-06-30' }],
+    ]),
+    ['asset_list', { taxpayer, year: '1899' }],
   ]
   for (const [name, input] of wrong) expect([name, input, await call(name, input)]).toEqual([name, input, WRONG])
   // Some models write nothing for a tool without input.
@@ -316,11 +322,8 @@ test('a report without dates takes today or this year, where the household is', 
     expect(read!.input).toEqual({ taxpayer, report: 'balance-sheet', ...dates })
     const { from, to } = dates
     expect(await sentBy('report', { taxpayer, report: 'profit-loss' })).toMatchObject({ from, to })
-    // A year that has not come takes the last full one.
-    expect(await call('asset_list', { taxpayer, year: '2028' })).toMatchObject({
-      sent: { year: '2026' },
-      read: { input: { taxpayer, year: '2026' } },
-    })
+    expect(await sentBy('asset_list', { taxpayer, year: '2027' })).toMatchObject({ year: '2027' })
+    expect(await call('asset_list', { taxpayer, year: '2028' })).toEqual(WRONG)
   } finally {
     vi.useRealTimers()
   }
@@ -395,8 +398,39 @@ test('list_documents never gives a number or notes', async () => {
   expect(JSON.stringify(found)).not.toContain('RAHASIA')
   await signInAs(other)
   expect(await sentBy('list_documents')).toEqual({
-    parts: [{ name: 'Rumah Contoh', of: 'household', documents: [insurance] }],
+    parts: [{ name: 'Rumah Contoh', of: 'household', documents: [] }],
   })
+})
+
+test('a user of the household reads what their role shows, and never a private account or, unless an admin, a personal paper', async () => {
+  const { open, closed } = await twoEntries()
+  await putDocument({ taxpayer }, keeper, { name: 'Paspor contoh' })
+  await putDocument({ household }, keeper, { kind: 'insurance', name: 'Polis contoh' })
+  const user = await addUser(household)
+  await signInAs(user)
+  const seen = async () => {
+    const { taxpayers } = (await sentBy('list_taxpayers')) as { taxpayers: { id: string }[] }
+    const { accounts } = (await sentBy('list_accounts', { taxpayer })) as { accounts: { code: string }[] }
+    const { entries, hidden } = (await sentBy('journal', { taxpayer })) as { entries: { id: string }[]; hidden: number }
+    expect(await call('entry', { taxpayer, entry: closed })).toEqual(NOTHING)
+    expect(await call('ledger', { taxpayer, account: await accountId(taxpayer, '1900') })).toEqual(NOTHING)
+    expect(await call('list_accounts', { taxpayer: theirs })).toEqual(NOTHING)
+    expect(accounts.map(({ code }) => code)).toContain('1000')
+    expect(accounts.map(({ code }) => code)).not.toContain('1900')
+    const papers = JSON.stringify(await call('list_documents'))
+    return {
+      books: taxpayers.map(({ id }) => id),
+      entries: [entries.map(({ id }) => id), hidden],
+      papers: ['Polis contoh', 'Paspor contoh'].filter((name) => papers.includes(name)),
+    }
+  }
+  const books = { books: [taxpayer], entries: [[open], 1] }
+  expect(await seen()).toEqual({ ...books, papers: ['Polis contoh', 'Paspor contoh'] })
+  // No longer an admin: gone at the next call.
+  for (const role of ['manager', 'reader']) {
+    await db.updateTable('users').set({ role }).where('id', '=', user).execute()
+    expect([role, await seen()]).toEqual([role, { ...books, papers: ['Polis contoh'] }])
+  }
 })
 
 /** Every tool that takes a taxpayer, with an input that is right for the one given. */
