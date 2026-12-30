@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, Kysely, Postgres, next-intl, Vitest.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/93#issuecomment-8224210072 (version 3)
+**Spec:** https://github.com/fendyjong/treasury/issues/93#issuecomment-8224210072 (version 4)
 
 ## Global Constraints
 
@@ -21,7 +21,8 @@
 - For each year an asset is listed by the books that held it on 31 December, by no others, and a pass is never shown as a sale.
 - Texts come in id, en and zh, exactly as the spec has them.
 - No button, and no amount is written.
-- `docs/circuit/` already has its lines for this issue; nobody edits it.
+- `docs/circuit/` has its lines for this issue; Task 2 corrects two of them, as amendment 2 says, and nothing else there.
+- By amendment 2 an asset that the books did not hold at the end of the year is left out for every user, and what its lines hold stands under `unnamed` of the list, on every account that a cost can be on. Its types may stay as this plan narrows them.
 - The repository is public: invented examples only, no real names or figures.
 - The spec leaves to #88 whether the journal form of the old books still offers an asset that left. With this change it does, because `assetChoice` and `readAssets` (`src/modules/books/entries.ts`) read `assetsOf`; the sector `books` says that a line may name such an asset.
 - Open for the owner, on the issue: whether the new books show the name of the old taxpayer to everybody who sees the asset, and whether the old copy ends at the first day in the new books and not at the pass. Neither other answer needs a column or a table: the first changes `namesOf` in `assetOf` and the line `Passed` on the page; the second changes the cut in `partOf`, which has the day in `passed.on` and the time of each version in `saved_at`.
@@ -842,6 +843,9 @@ Make each change alone in `src/modules/assets/assets.ts`, save `git diff` and th
 ### Task 2: The lists, the tax file and the page
 
 **Files:**
+- Modify: `docs/circuit/sectors/assets.md`
+- Modify: `docs/circuit/sectors/files.md`
+- Modify: `src/modules/assets/amounts.ts`
 - Modify: `src/modules/assets/asset-list.ts`
 - Modify: `src/modules/tax/figures.ts`
 - Modify: `src/app/(app)/books/[taxpayer]/assets/page.tsx`
@@ -849,6 +853,7 @@ Make each change alone in `src/modules/assets/assets.ts`, save `git diff` and th
 - Modify: `messages/en/assets.json`
 - Modify: `messages/id/assets.json`
 - Modify: `messages/zh/assets.json`
+- Test: `src/modules/assets/amounts.test.ts`
 - Test: `src/modules/assets/asset-list.test.ts`
 - Test: `src/modules/tax/figures.test.ts`
 - Test: `src/modules/tax/workbook.test.ts`
@@ -858,7 +863,7 @@ Make each change alone in `src/modules/assets/assets.ts`, save `git diff` and th
 - Depends: 1
 - Model: standard
 - Consumes: `isHeldAt`, `assetsOf` with `passes`, `assetOf` with `passed`, and `pass` of the test support, all from Task 1.
-- Produces: `assetList` with `isEmpty: boolean`; the texts `passedTo` and `passedFrom`.
+- Produces: `assetList` with `isEmpty: boolean`; `unnamedAt(taxpayer, day, held)`; the texts `passedTo` and `passedFrom`.
 
 Both diffs were run before this plan was written, on top of Task 1.
 
@@ -964,11 +969,48 @@ index c0af933..86e28e1 100644
 +    expect(html).not.toContain('Contoh')
 +  }
 +})
+diff --git a/src/modules/assets/amounts.test.ts b/src/modules/assets/amounts.test.ts
+index 21b1dff..ed5ce46 100644
+--- a/src/modules/assets/amounts.test.ts
++++ b/src/modules/assets/amounts.test.ts
+@@ -202,11 +202,11 @@ test('what no line gave to an asset stands by account, without zero, cash and th
+   await enter(taxpayer, '2024-02-01', [['1200', 3], ['1000', -3]]) // prettier-ignore
+   await enter(taxpayer, '2025-02-01', [['1600', 9], ['1000', -9]]) // prettier-ignore
+   await enter(taxpayer, '2025-03-01', [['1500', -7], ['1000', 7]]) // prettier-ignore
+-  expect(await unnamedAt(taxpayer, '2023-12-31')).toEqual([])
+-  expect(await unnamedAt(taxpayer, '2024-12-31')).toMatchObject([
++  expect(await unnamedAt(taxpayer, '2023-12-31', [asset])).toEqual([])
++  expect(await unnamedAt(taxpayer, '2024-12-31', [asset])).toMatchObject([
+     { code: '1500', name: 'Fixed assets', amount: '7.00' },
+   ])
+-  expect(await unnamedAt(taxpayer, '2025-12-31')).toMatchObject([{ code: '1600', amount: '9.00' }])
++  expect(await unnamedAt(taxpayer, '2025-12-31', [asset])).toMatchObject([{ code: '1600', amount: '9.00' }])
+ })
+ 
+ test('nothing leaves for a user without the rights', async () => {
+@@ -223,14 +223,14 @@ test('nothing leaves for a user without the rights', async () => {
+   expect(await assetLines(taxpayer)).toBeNull()
+   await give(other, 'books.entry.view')
+   expect(await assetLines(taxpayer)).toHaveLength(1)
+-  expect(await unnamedAt(taxpayer, day)).toEqual([])
++  expect(await unnamedAt(taxpayer, day, [asset])).toEqual([])
+   await give(other, 'books.report.view')
+-  expect(await unnamedAt(taxpayer, day)).toHaveLength(1)
++  expect(await unnamedAt(taxpayer, day, [asset])).toHaveLength(1)
+ 
+   await signInAs(owner)
+   await give(owner, 'books.account.view')
+   await give(owner, 'books.report.view')
+-  expect(await unnamedAt(taxpayer, day)).toEqual([])
++  expect(await unnamedAt(taxpayer, day, [asset])).toEqual([])
+   expect(await assetLines(taxpayer)).toBeNull()
+   await give(owner, 'assets.asset.view')
+   expect(await assetLines(taxpayer)).toHaveLength(1)
 diff --git a/src/modules/assets/asset-list.test.ts b/src/modules/assets/asset-list.test.ts
-index d6b6f85..8167388 100644
+index d6b6f85..ec7a692 100644
 --- a/src/modules/assets/asset-list.test.ts
 +++ b/src/modules/assets/asset-list.test.ts
-@@ -1,29 +1,31 @@
+@@ -1,29 +1,32 @@
 -import { addGrant, signInAs } from '@/modules/access/test-support'
 +import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
 +import { openBooks } from '@/modules/books/ledger'
@@ -978,6 +1020,7 @@ index d6b6f85..8167388 100644
  import { afterEach, beforeEach, expect, test, vi } from 'vitest'
  import { assetList, listYear } from './asset-list'
 -import { makeAsset, tamper } from './test-support'
++import { assetOf } from './assets'
 +import { makeAsset, pass, tamper } from './test-support'
  
  vi.mock('next/headers', () => import('@/modules/access/test-support'))
@@ -1005,7 +1048,7 @@ index d6b6f85..8167388 100644
      ['1500', amount, asset],
      ['1000', -amount],
    ])
-@@ -79,7 +81,7 @@ test('without the right to reports there are no amounts, only the assets; withou
+@@ -79,7 +82,7 @@ test('without the right to reports there are no amounts, only the assets; withou
    const asset = await makeAsset(taxpayer, keeper)
    await move(asset, '2022-05-01', 100)
    await signInAs(other)
@@ -1014,7 +1057,7 @@ index d6b6f85..8167388 100644
    await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, ['assets.asset.view'])
    expect(await assetList(taxpayer, '2022')).toMatchObject({ amounts: null, others: [{ id: asset }] })
    // Reports without the accounts: every entry is hidden, and the asset has no amount.
-@@ -97,5 +99,50 @@ test('the right to reports without the one to assets shows nothing, not even wha
+@@ -97,5 +100,92 @@ test('the right to reports without the one to assets shows nothing, not even wha
    expect(await assetList(taxpayer, '2022')).toEqual({
      amounts: { rows: [], unnamed: [], total: { cost: '0.00', amount: '0.00' }, hidden: 0 },
      others: [],
@@ -1064,6 +1107,48 @@ index d6b6f85..8167388 100644
 +  const others = async (of: string, year: string) => (await assetList(of, year)).others.length
 +  expect([await others(taxpayer, '2023'), await others(taxpayer, '2024')]).toEqual([1, 0])
 +  expect([await others(to, '2023'), await others(to, '2024')]).toEqual([0, 1])
++})
++
++test('what a line gives to an asset that other books held stands under its account', async () => {
++  const to = await addTaxpayerOf(keeper, household, 'Warung Contoh')
++  await openBooks(to, 'IDR')
++  const asset = await makeAsset(taxpayer, keeper)
++  await move(asset, '2022-05-01', 100)
++  await pass(asset, taxpayer, to, '2024-01-01', keeper)
++  // Repairs that the new books entered on the asset before it was theirs.
++  await move(asset, '2023-06-01', 50, to)
++  const seen = async (of: string, year: string) => {
++    const { rows, unnamed, total } = (await assetList(of, year)).amounts!
++    return [rows.map(({ cost }) => cost), unnamed.map(({ code, amount }) => [code, amount]), total]
++  }
++  expect(await seen(to, '2023')).toEqual([[], [['1500', '50.00']], { cost: '50.00', amount: '50.00' }])
++  expect(await seen(to, '2024')).toEqual([['50.00'], [], { cost: '50.00', amount: '50.00' }])
++  // Nobody took the cost off the old books yet.
++  expect(await seen(taxpayer, '2023')).toEqual([['100.00'], [], { cost: '100.00', amount: '100.00' }])
++  expect(await seen(taxpayer, '2024')).toEqual([[], [['1500', '100.00']], { cost: '100.00', amount: '100.00' }])
++
++  // A receivable is no account that is there for assets, but the cost of one may be on it.
++  await enterWith(to, '2023-07-01', [['1200', 7, asset], ['1000', -7]]) // prettier-ignore
++  expect(await seen(to, '2023')).toMatchObject([[], [['1200', '7.00'], ['1500', '50.00']], {}]) // prettier-ignore
++  expect(await seen(to, '2024')).toMatchObject([['57.00'], [], {}])
++})
++
++test('when somebody changes only whose the asset is, no books list it from the pass on, and its cost still stands', async () => {
++  const to = await addTaxpayerOf(keeper, household, 'Warung Contoh')
++  const third = await addTaxpayerOf(keeper, household, 'Kios Contoh')
++  await openBooks(to, 'IDR')
++  await openBooks(third, 'IDR')
++  const asset = await makeAsset(taxpayer, keeper)
++  await move(asset, '2022-05-01', 100)
++  await pass(asset, taxpayer, to, '2024-01-01', keeper)
++  await move(asset, '2024-01-01', -100)
++  await move(asset, '2024-01-01', 100, to)
++  await tamper(sql`update assets set taxpayer_id = ${third} where id = ${asset}`)
++  expect(await listed(taxpayer, '2023', '2024')).toEqual([[['100.00', '100.00', undefined]], []])
++  expect(await listed(to, '2023', '2024')).toEqual([[], []])
++  expect(await listed(third, '2023', '2024')).toEqual([[], []])
++  expect((await assetList(to, '2024')).amounts!.unnamed).toMatchObject([{ code: '1500', amount: '100.00' }])
++  expect(await assetOf(third, asset)).toMatchObject({ broken: 3 })
 +})
 diff --git a/src/modules/tax/figures.test.ts b/src/modules/tax/figures.test.ts
 index b5af05d..c2cd57f 100644
@@ -1128,11 +1213,37 @@ index 7f11a23..29524fe 100644
 - [ ] **Step 2: See them fail**
 
 Run: `bash scripts/with-env.sh npx vitest run src/modules/assets/asset-list.test.ts src/modules/tax 'src/app/(app)/assets/assets.test.tsx'`
-Expected: FAIL: the new tests, the two that compare `isEmpty`, and the two that look for the new `asToday`.
+Expected: FAIL: the new tests of the lists and the page, the two that compare `isEmpty`, and the two that look for the new `asToday`.
 
 - [ ] **Step 3: Apply the code and the texts**
 
 ````diff
+diff --git a/docs/circuit/sectors/assets.md b/docs/circuit/sectors/assets.md
+index 0a21e1d..6e40761 100644
+--- a/docs/circuit/sectors/assets.md
++++ b/docs/circuit/sectors/assets.md
+@@ -11,7 +11,7 @@ What a taxpayer owns: the record that describes each asset, what the journal say
+ - Every change to an asset's record is kept as a version, and each version carries a fingerprint of the one before it. Nothing is overwritten or deleted. (ruled 2026-12-24, #19)
+ - The payments made for an asset are recorded, and the receipt can be kept with the payment. (ruled 2026-12-24, #19)
+ - The place of an asset is shown as two numbers, with a link that opens Google Maps in the user's own browser. The server sends nothing to Google and no map is drawn inside treasury. (ruled 2026-12-30, #19)
+-- An asset's record passes into another taxpayer's books with its history and its files. The old books keep a read-only state of the record from before that day, marked with whose books it went to, and for each year it is listed by the books that held it at the end of that year. (ruled 2026-12-30, #21, #88, #93)
++- An asset's record passes into another taxpayer's books with its history and its files. The old books keep a read-only copy of the record as it was when it passed, marked with whose books it went to, and for each year it is listed by the books that held it at the end of that year. (ruled 2026-12-30, #21, #88, #93)
+ 
+ ## How it is built
+ 
+diff --git a/docs/circuit/sectors/files.md b/docs/circuit/sectors/files.md
+index d900843..0976df3 100644
+--- a/docs/circuit/sectors/files.md
++++ b/docs/circuit/sectors/files.md
+@@ -9,7 +9,7 @@ The files that belong to records of other parts: where they are kept, and who se
+ 
+ ## How it is built
+ 
+-- A file has no rights of its own: whoever may see its record sees it, and whoever may change the record adds and removes files. The record's own part answers both, by asking the permission check, through its line in `src/modules/files/owners.ts`. (#7)
++- A file has no rights of its own: whoever may see its record sees it, and whoever may change the record adds and removes files. Books that an asset has left show its record without its files. The record's own part answers both, by asking the permission check, through its line in `src/modules/files/owners.ts`. (#7, #93)
+ - A file belongs to one record and stores that record's kind and id, not a taxpayer. It goes wherever its record goes. (#7)
+ - A file is stored on the disk before the database names it, and the database forgets it before the disk does. So a row never leads to nothing in the running system, and a backup that takes the database first and the files second is whole, but for a file removed while it runs. (#7, #13, #35)
+ - A file's type is read from its first bytes, never from its name or from what the browser says. (#7)
 diff --git a/messages/en/assets.json b/messages/en/assets.json
 index e785cab..5e74901 100644
 --- a/messages/en/assets.json
@@ -1334,8 +1445,37 @@ index 481be0e..f0453fa 100644
  
    return (
      <>
+diff --git a/src/modules/assets/amounts.ts b/src/modules/assets/amounts.ts
+index 5aa29de..68aa562 100644
+--- a/src/modules/assets/amounts.ts
++++ b/src/modules/assets/amounts.ts
+@@ -90,14 +90,20 @@ export const paymentsAmong = (lines: AssetLine[]) => lines.filter(({ type }) =>
+ /** The accounts of the yearly list whose lines should name an asset. Only for a query that has `books_accounts` as `a`. */
+ const isForAssets = sql<boolean>`a.type = 'asset' and a.flow = 'investing' and not a.is_cash`
+ 
+-/** For each account that is there for assets, what no line gave to one at the end of a day, by code; not zero ones. */
+-export async function unnamedAt(taxpayer: string, day: string) {
++/**
++ * By account code, what no asset of the list at the end of a day stands for; not zero ones. `held` are the ids of the
++ * assets that may be on it. A line without an asset counts on an account that is there for assets, a line that names
++ * another asset on every account that a cost can be on.
++ */
++export async function unnamedAt(taxpayer: string, day: string, held: string[]) {
+   if (!(await can('assets.asset.view', { taxpayer }))) return []
+   if (!(await can('books.report.view', { taxpayer }))) return []
+   return (await visibleLines(taxpayer))
+     .select(['a.id', 'a.code', 'a.name', sql<string>`sum(l.debit - l.credit)`.as('amount')])
+-    .where('l.asset_id', 'is', null)
+-    .where(isForAssets)
++    .where(
++      sql<boolean>`case when l.asset_id is null then ${isForAssets}
++        else a.type = 'asset' and l.asset_id <> all(${held}::uuid[]) end`
++    )
+     .where('v.entry_date', '<=', sql<Date>`${day}::date`)
+     .groupBy(['a.id', 'a.code', 'a.name'])
+     .having(sql<boolean>`sum(l.debit - l.credit) <> 0`)
 diff --git a/src/modules/assets/asset-list.ts b/src/modules/assets/asset-list.ts
-index b8713b2..b29519a 100644
+index b8713b2..81cb6dc 100644
 --- a/src/modules/assets/asset-list.ts
 +++ b/src/modules/assets/asset-list.ts
 @@ -2,7 +2,7 @@ import { can } from '@/modules/access/check'
@@ -1370,7 +1510,17 @@ index b8713b2..b29519a 100644
    const lines = Map.groupBy((await assetLines(taxpayer)) ?? [], ({ asset }) => asset)
    const rows = assets.flatMap((asset): ListRow[] => {
      const standing = standingAt(lines.get(asset.id) ?? [], day)
-@@ -52,5 +55,6 @@ export async function assetList(taxpayer: string, year: string) {
+@@ -40,7 +43,8 @@ export async function assetList(taxpayer: string, year: string) {
+     return []
+   })
+   rows.sort(byGroup)
+-  const unnamed = await unnamedAt(taxpayer, day)
++  const held = assets.map(({ id }) => id)
++  const unnamed = await unnamedAt(taxpayer, day, held)
+   const total = (figures: { cost: string; amount: string }[]) => {
+     const left = unnamed.map(({ amount }) => amount)
+     return {
+@@ -52,5 +56,6 @@ export async function assetList(taxpayer: string, year: string) {
    return {
      amounts: { rows, unnamed, total: total(rows), hidden: await hiddenAmong(taxpayer, { day }) },
      others: assets.filter(({ id }) => !listed.has(id)),
@@ -1417,7 +1567,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src messages
+git add src messages docs/circuit
 git commit -m "feat: the lists, the tax file and the page of an asset that passed (#93)"
 ```
 
@@ -1430,4 +1580,5 @@ Make each change alone, save its `git diff` and the failing test's name and mess
 3. on the page of the asset, `FileList` without `!passed &&`;
 4. on the page of the asset, `mayEdit` without `!passed &&`;
 5. on the page of the asset, `BooksLink` without the line that asks `can`;
-6. on the page of the asset, `standingAt(lines, day)`.
+6. on the page of the asset, `standingAt(lines, day)`;
+7. in `amounts.ts`, in `unnamedAt`, `else false end` in place of the `else` line.
