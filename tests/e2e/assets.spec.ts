@@ -179,12 +179,49 @@ test('files: a wrong one does not stop the others, a removal asks first, and who
   await expect(dialog).toHaveCount(0)
   expect(sent).toBe(0)
 
+  const heading = files(page).getByRole('heading')
+  const add = files(page).getByRole('button', { name: 'Tambah foto atau berkas' })
+  const hold = () => {
+    let answer = () => {}
+    held = new Promise<void>((resolve) => (answer = resolve))
+    return () => answer()
+  }
+  await field.setInputFiles([sample('lima.pdf', '%PDF-1.7'), sample('enam.pdf', '%PDF-1.7')])
+  await expect(files(page).getByRole('listitem')).toHaveCount(4)
+  sent = 0
+
+  // Confirmed in the dialog, which would give the focus back to the button that had it before.
+  await add.focus()
+  await remove('lima.pdf').press('Enter')
+  const first = hold()
+  const confirmed = dialog.getByRole('button', { name: 'Hapus' })
+  await confirmed.press('Enter')
+  await expect(confirmed).toHaveAttribute('aria-disabled', 'true')
+  await confirmed.press('Enter')
+  first()
+  await expect(remove('lima.pdf')).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+  await expect(heading).toBeFocused()
+  expect(sent).toBe(1)
+
+  // A control outside the row keeps the focus.
+  const second = hold()
+  await remove('enam.pdf').click()
+  await dialog.getByRole('button', { name: 'Hapus' }).click()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await add.focus()
+  second()
+  await expect(remove('enam.pdf')).toHaveCount(0)
+  await expect(add).toBeFocused()
+  expect(sent).toBe(2)
+
+  // Closed while the answer was awaited; the second one is the last file.
   for (const [name, close] of [
     ['satu.pdf', () => dialog.getByRole('button', { name: 'Batal' }).click()],
     ['tiga.png', () => page.keyboard.press('Escape')],
   ] as const) {
-    let answer = () => {}
-    held = new Promise<void>((resolve) => (answer = resolve))
+    const answer = hold()
     await remove(name).click()
     const confirm = dialog.getByRole('button', { name: 'Hapus' })
     await confirm.click()
@@ -193,12 +230,30 @@ test('files: a wrong one does not stop the others, a removal asks first, and who
     await expect(dialog).toHaveCount(0)
     answer()
     await expect(remove(name)).toHaveCount(0)
+    await expect(heading).toBeFocused()
   }
-  expect(sent).toBe(2)
+  await expect(files(page).getByRole('listitem')).toHaveCount(0)
+  expect(sent).toBe(4)
 
   held = undefined
   await field.setInputFiles(sample('empat.pdf', '%PDF-1.7'))
   await expect(files(page).getByRole('link', { name: 'empat.pdf', exact: true })).toBeVisible()
+
+  // Somebody else removed the file while the dialog was open: the refusal takes the row away.
+  await field.setInputFiles(sample('tujuh.pdf', '%PDF-1.7'))
+  await add.focus()
+  await remove('tujuh.pdf').click()
+  const tab = await page.context().newPage()
+  await tab.goto(entry)
+  await files(tab).getByRole('button', { name: 'Hapus: tujuh.pdf' }).click()
+  await tab.getByRole('dialog').getByRole('button', { name: 'Hapus' }).click()
+  await expect(files(tab).getByRole('listitem')).toHaveCount(1)
+  await tab.close()
+  await dialog.getByRole('button', { name: 'Hapus' }).click()
+  await expect(remove('tujuh.pdf')).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+  await expect(heading).toBeFocused()
+
   await page.goto('/households')
   await page.getByRole('link', { name: 'Akses: Toko Contoh' }).click()
   const access = page.getByRole('form', { name: 'Beri akses' })
