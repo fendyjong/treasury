@@ -17,6 +17,7 @@ The app's skeleton, the database's migrations, the checks and CI: what every oth
 
 - The parts are `access`, `books`, `files`, `assets`, `documents`, `tax` and `assistant`. A part owns `src/modules/<part>/`, its screen text files and its tables; the part is named in each migration's file name. (#3, #33)
 - A migration on `main` is never edited; one that arrives late keeps its name. (#3)
+- A button that waits for an answer is never `disabled`: `PendingButton` keeps the focus, ignores a second press, and passes the focus to the heading above when the answer takes it from the page. (#31)
 - A route may exist only under `src/app/direct/`. (#3)
 - No component holds a literal screen text. A kit file is edited only to take a text built into it from the screen text files. (#3)
 - A component that a second part needs moves to `src/components/ui/`; it is not copied. (#3)
