@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as actions from './actions'
 import { modelsFor } from './models'
 import { checkKey } from './openrouter'
-import { ready, settingsOf, spentIn } from './settings'
+import { lacking, ready, settingsOf, spentIn } from './settings'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
@@ -62,8 +62,9 @@ function formOf(fields: Record<string, string>) {
 const saveKey = (key: string) => actions.saveKey(null, formOf({ key, household: elsewhere }))
 const saveModel = (model: string) => actions.saveModel(null, formOf({ model, household: elsewhere }))
 
-test('a browser can call three actions and nothing else', () => {
-  expect(Object.keys(actions).sort()).toEqual(['removeKey', 'saveKey', 'saveModel'])
+test('a browser can call five actions and nothing else', () => {
+  const five = ['askAction', 'deleteConversation', 'removeKey', 'saveKey', 'saveModel']
+  expect(Object.keys(actions).sort()).toEqual(five)
 })
 
 test('a key is checked and stored sealed, with its end, who set it and when', async () => {
@@ -148,12 +149,22 @@ test('a key that was sealed with another SECRET_KEY is unreadable, and can be re
   expect(await ready(household)).toEqual({ key: KEY, model: jambu.id })
 })
 
+test('a page learns what is missing, and never the key', async () => {
+  expect(await lacking(household)).toBe('noKey')
+  await saveKey(KEY)
+  expect(await lacking(household)).toBe('model.pick')
+  await saveModel(jambu.id)
+  expect(await lacking(household)).toBeNull()
+  vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
+  expect(await lacking(household)).toBe('key.unreadable')
+})
+
 test('a household is seen and changed by its own users only', async () => {
   expect(await ready(household)).toBe('noKey')
   await saveKey(KEY)
   const [ours] = await rows()
   await signInAs(stranger)
-  for (const read of [settingsOf, ready, (id: string) => spentIn(id, 'Asia/Jakarta')])
+  for (const read of [settingsOf, ready, lacking, (id: string) => spentIn(id, 'Asia/Jakarta')])
     await expect(read(household)).rejects.toThrow(AccessDenied)
   // Their own, whatever a form says.
   expect(await actions.saveKey(null, formOf({ key: 'kunci orang lain', household }))).toEqual(done)
