@@ -36,7 +36,7 @@ async function Access({ account }: { account: Account }) {
   if (!(await mayGive(account.taxpayer_id, record))) return null
   const t = await getTranslations('access.grants')
   const grants = await grantsOf(account.taxpayer_id, record)
-  const { users, groups } = await grantFormData(record)
+  const { users, groups } = await grantFormData(account.taxpayer_id, record)
   const hidden = { taxpayer: account.taxpayer_id, account: account.id }
 
   return (

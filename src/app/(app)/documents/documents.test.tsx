@@ -181,10 +181,28 @@ test('an admin sees the documents of another member, with no form', async () => 
   for (const absent of ['type="file"', '<form', '<button', 'Give access']) expect(html).not.toContain(absent)
 })
 
-test('any user of the household gives access to its document, and nobody is suggested', async () => {
+test('a member who only reads sees the documents of the household, with no form', async () => {
+  await putDocument(ofPerson(), users.keeper, { name: 'Tersembunyi' })
+  const id = await putDocument(ofHousehold(), users.keeper, { number: 'X 123' })
+  await signInAs(users.reader)
+  const all = await list()
+  expect(all).toContain(`href="/documents/${id}"`)
+  for (const absent of ['Tersembunyi', 'href="/documents/new']) expect(all).not.toContain(absent)
+  expect(await adding({ household })).toContain(DENIED)
+  const html = await page(id)
+  expect(html).toContain('X 123')
+  for (const absent of ['type="file"', '<form', '<button', 'Give access']) expect(html).not.toContain(absent)
+})
+
+test('an admin gives access to a document of the household, and those who only read are suggested', async () => {
   const id = await putDocument(ofHousehold(), users.keeper)
+  await signInAs(users.member)
+  const managed = await page(id)
+  expect(managed).toContain('name="issuedOn"')
+  expect(managed).not.toContain('Give access')
   await signInAs(users.admin)
   const html = await page(id)
+  expect(html).toContain('<option value="tono">Tono Contoh</option>')
   expect(html).toContain('Passport: Rumah Contoh')
   expect(html).toContain('No access given yet.')
   expect(html).not.toContain('<option value="budi"')
