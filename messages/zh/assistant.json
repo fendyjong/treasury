@@ -18,6 +18,7 @@
   "model": {
     "label": "模型",
     "save": "保存模型",
+    "loading": "正在加载模型列表…",
     "pick": "请选择模型以使用助手。",
     "price": "输入 ${prompt} · 输出 ${completion}，每百万词元",
     "gone": "模型 {model} 已不再由不保留数据的服务商提供，请另选。",
