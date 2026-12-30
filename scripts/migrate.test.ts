@@ -2,22 +2,45 @@ import { spawnSync } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeEach, expect, test } from 'vitest'
 import { createDatabase, dropDatabase } from './db-admin.mjs'
 import { connect } from './migrate.mjs'
 
 let address: string
 let folder: string
+const addresses: string[] = []
 
 beforeEach(async () => {
   folder = await mkdtemp(path.join(tmpdir(), 'treasury-migrations-'))
   address = await createDatabase('treasury_test')
 })
 
+// The databases are dropped at the end: on a slow disk a drop can outlast the limit of a hook.
 afterEach(async () => {
-  await dropDatabase(address)
+  addresses.push(address)
   await rm(folder, { recursive: true })
 })
+
+afterAll(async () => {
+  const errors: unknown[] = []
+  for (const kept of addresses) {
+    try {
+      await dropDatabase(kept)
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+  if (errors.length > 0) throw errors[0]
+
+  const names = addresses.map((kept) => new URL(kept).pathname.slice(1))
+  const client = await connect(process.env.DATABASE_URL!)
+  try {
+    const { rows } = await client.query('select datname from pg_database where datname = any($1)', [names])
+    expect(rows).toEqual([])
+  } finally {
+    await client.end()
+  }
+}, 900_000)
 
 const write = (name: string, sql: string) => writeFile(path.join(folder, name), sql)
 
