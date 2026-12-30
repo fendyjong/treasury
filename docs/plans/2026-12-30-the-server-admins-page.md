@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, Kysely on PostgreSQL, next-intl, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/65#issuecomment-8220201991 (version 10; amendments 1 to 3 override the body)
+**Spec:** https://github.com/fendyjong/treasury/issues/65#issuecomment-8220201991 (version 11; amendments 1 to 4 override the body)
 
 ## Global Constraints
 
@@ -18,6 +18,7 @@
 - Spec mismatch: the spec counts `request-kinds.test.ts:513` among the titles of tests with the word "administrator"; the code has a comment there (src/modules/access/request-kinds.test.ts:513); the plan follows the code: the comment is reworded.
 - Spec decision: whether the page resets the sign-in of somebody of the server admin's own household, on which the spec said two things — decided: no; `resetNow` answers `denied` for a user of the actor's household, the button is not shown for one, and the sector's line stays as it is (brainstormer, from the owner's ruling that in their own household a server admin has the powers of their role there, no more and no less; amendment 3)
 - Spec decision: whether an objection may be overruled after the person has changed household — decided: no; an objection counts only while the request's `household_id` is the user's present household, for both kinds, in `everyone()` and in `overrule` under the lock (brainstormer, from the owner's ruling that only the step that was objected to is overruled; amendment 3)
+- Amendment 4: the first user of a household that a server admin starts has `added_by` set to that server admin, until the user has set up; #82 and #87 tell by it whether an admin has ever set up.
 - The repository is public: invented examples only. No real name or figure in code, tests, commits or reports.
 - No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`.
 - Every function of `server.ts` that reads or acts calls `requireServerAdmin()` first; no check of `decide.ts` knows the mark, so it opens no book, document or asset. `/server` starts with `const user = await requireUser()` and shows `Denied` without the mark.
@@ -449,7 +450,7 @@ new file mode 100644
 index 0000000..51bc74d
 --- /dev/null
 +++ b/src/modules/access/server.test.ts
-@@ -0,0 +1,492 @@
+@@ -0,0 +1,493 @@
 +import { db } from '@/db/client'
 +import { resetDatabase } from '@/db/test-reset'
 +import { sql } from 'kysely'
@@ -664,7 +665,7 @@ index 0000000..51bc74d
 +    role: 'admin',
 +    server_admin: false,
 +    password_hash: null,
-+    added_by: null,
++    added_by: ani,
 +  })
 +  const there = await db.selectFrom('households').selectAll().where('id', '=', tuti.household_id).executeTakeFirst()
 +  expect(there).toMatchObject({ name: 'Rumah Baru', country: 'ID', parent_id: null })
@@ -674,6 +675,7 @@ index 0000000..51bc74d
 +  ])
 +  expect(JSON.stringify(await db.selectFrom('access_events').selectAll().execute())).not.toContain(code)
 +  await expect(finish('tuti', code)).rejects.toThrow('redirect to /')
++  expect((await user(tuti.id))!.added_by).toBeNull()
 +})
 +
 +test('no household is started with a bad name, a taken user name or another country', async () => {
@@ -1147,7 +1149,7 @@ index 0000000..9b8145f
 +    const setup = { setup_code_hash: hashSetupCode(code), setup_code_expires_at: setupCodeExpiry() }
 +    const { id: subject } = await trx
 +      .insertInto('users')
-+      .values({ username, display_name, household_id: household, role: 'admin', ...setup })
++      .values({ username, display_name, household_id: household, role: 'admin', added_by: actor, ...setup })
 +      .returning('id')
 +      .executeTakeFirstOrThrow()
 +      .catch((error) => {
