@@ -183,6 +183,9 @@ new version is tried on a copy of the database, where no user can reach it, and 
 works. When anything fails before that, the old version goes on with its own database, and the message says what failed.
 After a power cut, run it again.
 
+After the update that brings the roles, each household's admin is whoever started it, and that admin sets the others under
+"Orang dan perubahan". Until then everybody else in the household manages.
+
 **Going back to the version from before the last update.** The database from before is kept under the name
 `treasury_before` until the next update or restore. **Whatever was entered since the update is then no longer seen.**
 

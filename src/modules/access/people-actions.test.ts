@@ -11,6 +11,7 @@ import {
   makeCode,
   objectToRequest,
   saveSuccessor,
+  setRoleAction,
   startOwnHousehold,
   switchUser,
   withdrawRequest,
@@ -51,7 +52,7 @@ test('a form with nothing in it is refused by every action, and no page is made 
   expect(await saveSuccessor(null, empty)).toEqual(refused('users.notFound'))
   for (const action of [startOwnHousehold, joinHousehold, handTaxpayerOver])
     expect(await action(null, empty)).toEqual(refused('move.confirmNeeded'))
-  for (const action of [deleteHousehold, answerRequest, objectToRequest, withdrawRequest, makeCode])
+  for (const action of [deleteHousehold, answerRequest, objectToRequest, withdrawRequest, makeCode, setRoleAction])
     expect(await action(null, empty)).toEqual(refused('denied'))
   expect(revalidatePath).not.toHaveBeenCalled()
 })
@@ -101,6 +102,16 @@ test('an answer to a request that is closed already is refused, and the pages ar
   vi.mocked(revalidatePath).mockClear()
   expect(await answerRequest(null, formOf({ request, answer: 'approve' }))).toEqual(refused('requests.closed'))
   expect(vi.mocked(revalidatePath).mock.calls).toEqual([['/', 'layout']])
+})
+
+test('sets a role and makes the pages anew, and a refusal is an answer', async () => {
+  await db.updateTable('users').set({ role: 'reader' }).where('id', '=', siti).execute()
+  expect(await setRoleAction(null, formOf({ user: budi, role: 'manager' }))).toEqual(refused('role.lastAdmin'))
+  expect(revalidatePath).not.toHaveBeenCalled()
+  expect(await setRoleAction(null, formOf({ user: siti, role: 'manager' }))).toEqual({ ok: true })
+  expect(revalidatePath).toHaveBeenCalledTimes(1)
+  const { role } = await db.selectFrom('users').select('role').where('id', '=', siti).executeTakeFirstOrThrow()
+  expect(role).toBe('manager')
 })
 
 test('an answer that is neither yes nor no is refused, and the request stays unanswered', async () => {
