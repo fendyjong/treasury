@@ -90,8 +90,7 @@ const sale = (date = '2026-03-01', amount = 5) =>
     ['1000', amount],
     ['4000', -amount],
   ])
-const headersOf = (html: string) =>
-  [...html.matchAll(/<th[ >].*?<\/th>/g)].map(([cell]) => cell.replace(/<[^>]*>/g, ''))
+const headersOf = (html: string) => [...html.matchAll(/<th[ >].*?>([^<>]+)<\//g)].map(([, text]) => text)
 const contains = (html: string, texts: string[]) => {
   for (const text of texts) expect(html).toContain(text)
 }
