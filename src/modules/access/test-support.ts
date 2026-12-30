@@ -61,6 +61,14 @@ export const passDays = (days: number) =>
     .where('closed_at', 'is', null)
     .execute()
 
+/** As if so many days had passed for every reset: unlike `passDays` it also moves closed requests, answers and resets. */
+export async function ageResets(days: number) {
+  const back = (column: string) => sql`${sql.ref(column)} - ${days} * interval '1 day'`
+  await sql`update access_requests set created_at = ${back('created_at')}, closed_at = ${back('closed_at')}`.execute(db)
+  await sql`update access_request_people set answered_at = ${back('answered_at')}`.execute(db)
+  await sql`update access_resets set usable_from = ${back('usable_from')}, ended_at = ${back('ended_at')}`.execute(db)
+}
+
 /** Waits until that many other connections wait for a lock. */
 export const connectionsWait = (count: number) =>
   vi.waitFor(async () => {

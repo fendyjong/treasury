@@ -95,6 +95,15 @@ test('a request without a proposer never takes effect without an approval', () =
   }
 })
 
+test('a reset, which has no proposer, never ends as done without an approval that still counts', () => {
+  const reset = (people: Asked[], day: number) => decided('sign_in_reset', people, day, { proposer: null })
+  for (const day of [0, 14, 60]) {
+    for (const people of [[], [silent], [silent, silent], [gone(silent)], [gone(yes)], [gone(yes), silent], [yes, no]])
+      expect(reset(people, day)).not.toBe('done')
+    expect(reset([yes], day)).toBe('done')
+  }
+})
+
 test('counts who counts now, who approved and how many are needed', () => {
   expect(tally(start, [yes, silent, silent, silent, gone(yes)], onDay(1))).toEqual({
     counting: 4,
