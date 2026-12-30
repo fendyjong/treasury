@@ -123,15 +123,21 @@ test('under an answer stands each proposal, with a link to its form', async () =
   const [question] = answered('Ya.')
   const id = await start([...answered('Dulu.'), question, { role: 'assistant', content: 'Ya.', read: [], proposals }])
   const html = await render(id)
-  const lines = [...html.matchAll(/<p data-slot="text"[^>]*>([^<]*)<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a><\/p>/g)]
-  expect(lines.map(([, text, href, link]) => [text.trim(), href.replaceAll('&amp;', '&'), link])).toEqual([
+  // The title and the note stand each in a place of its own, and a long word does not widen the page.
+  const lines = [
+    ...html.matchAll(
+      /<p data-slot="text" class="[^"]*break-words[^"]*">((?:<span class="block">[^<]*<\/span>)+)<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a><\/p>/g
+    ),
+  ]
+  const parts = (spans: string) => [...spans.matchAll(/>([^<]+)</g)].map(([, text]) => text).join(' | ')
+  expect(lines.map(([, spans, href, link]) => [parts(spans), href.replaceAll('&amp;', '&'), link])).toEqual([
     [
       'Journal entry of 2026-03-01: &lt;b&gt;Asuransi&lt;/b&gt; {date}',
       `/books/${taxpayer}/entries/new?proposal=${id}.3.0`,
       'Check and save',
     ],
     [
-      'Journal entry: without a description Some fields were left empty.',
+      'Journal entry: without a description | Some fields were left empty.',
       `/books/${taxpayer}/entries/new?proposal=${id}.3.1`,
       'Check and save',
     ],

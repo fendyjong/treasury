@@ -272,6 +272,14 @@ test('a proposal fills in the form of a new document, for its own side alone', a
   expect(await adding({ taxpayer, proposal: shared })).toBe(empty)
 })
 
+test('the form of a new document starts anew with each proposal', async () => {
+  const pageAt = async (address: Record<string, string>) =>
+    JSON.stringify(await NewDocumentPage({ searchParams: Promise.resolve(address) }))
+  const proposal = await proposedFor(ofPerson())
+  expect(await pageAt({ taxpayer, proposal })).toContain(`"key":"${proposal}"`)
+  expect(await pageAt({ taxpayer })).toContain('"key":""')
+})
+
 test('an address fills no document in by itself, and nothing for somebody else', async () => {
   const proposal = await proposedFor(ofHousehold())
   const empty = await adding({ household })

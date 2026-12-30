@@ -51,7 +51,7 @@ export default async function NewEntryPage({ params, searchParams }: Props) {
           currency={books.currency}
           accounts={accounts.map(({ id, code, name }) => ({ id, code, name, archived: false }))}
           choice={await assetChoice(taxpayer, await getTranslations('assets'))}
-          date={proposal?.date || today(books.zone)}
+          date={proposal ? proposal.date : today(books.zone)}
           start={start ?? undefined}
         />
       </div>

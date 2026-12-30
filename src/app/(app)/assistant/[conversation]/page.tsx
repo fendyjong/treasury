@@ -83,8 +83,9 @@ async function Said({ message, conversation, position, household }: SaidProps) {
         </Text>
       )}
       {proposals.map((proposal, index) => (
-        <Text key={index}>
-          {titleOf(proposal)} {proposal.empty && t('proposal.incomplete')}{' '}
+        <Text key={index} className="break-words">
+          <span className="block">{titleOf(proposal)}</span>
+          {proposal.empty && <span className="block">{t('proposal.incomplete')}</span>}
           <TextLink href={addressOf(proposal, household, `${conversation}.${position}.${index}`)}>
             {t('proposal.open')}
           </TextLink>
