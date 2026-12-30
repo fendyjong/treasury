@@ -41,7 +41,7 @@ const assetsOf = ({ file }: Figures) =>
 const month = (month: number | null, more: Partial<Month> = {}): Month => ({
   month,
   turnover: '0.00',
-  turnoverSoFar: '0.00',
+  turnoverSoFar: month === null ? null : '0.00',
   wages: '0.00',
   withheld: '0.00',
   paidOver: '0.00',
@@ -97,8 +97,7 @@ test('the months, and the income and costs of the year', async () => {
     month(7, { turnoverSoFar: '1350.25', income: '5.00', result: '5.00' }),
     ...[8, 9, 10, 11, 12].map((one) => month(one, { turnoverSoFar: '1350.25' })),
     // Income: 1000 - 150 + 500.25 + 70 + 5. Expenses: 400 + 8.
-    expect.objectContaining({
-      month: null,
+    month(null, {
       turnover: '1350.25',
       wages: '400.00',
       withheld: '40.00',

@@ -22,8 +22,8 @@ export type Month = {
   /** 1 to 12, or null for the total of the year. */
   month: number | null
   turnover: string
-  /** Since January; it says nothing in the total. */
-  turnoverSoFar: string
+  /** Since January; null in the total. */
+  turnoverSoFar: string | null
   wages: string
   withheld: string
   paidOver: string
@@ -66,7 +66,9 @@ async function monthsOf(lines: Lines, accounts: Counted[]) {
     with lines as (${lines})
     select month,
       ${exact(sql`sum(credit - debit) filter (where ${turnover})`)} as turnover,
-      ${exact(sql`sum(sum(credit - debit) filter (where ${turnover})) over (order by month)`)} as "turnoverSoFar",
+      case when month is not null
+        then ${exact(sql`sum(sum(credit - debit) filter (where ${turnover})) over (order by month)`)}
+      end as "turnoverSoFar",
       ${exact(sql`sum(debit - credit) filter (where ${wages})`)} as wages,
       ${exact(sql`sum(credit) filter (where ${withheld})`)} as withheld,
       ${exact(sql`sum(debit) filter (where ${withheld})`)} as "paidOver",
