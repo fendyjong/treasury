@@ -1,5 +1,12 @@
 import { db } from '@/db/client'
-import { addGrant, addHousehold, addTaxpayerOf, addUser, connectionsWait, signInAs } from '@/modules/access/test-support'
+import {
+  addGrant,
+  addHousehold,
+  addTaxpayerOf,
+  addUser,
+  connectionsWait,
+  signInAs,
+} from '@/modules/access/test-support'
 import { openBooksOfKeeper } from '@/modules/books/test-support'
 import { today } from '@/modules/books/today'
 import { sql } from 'kysely'
