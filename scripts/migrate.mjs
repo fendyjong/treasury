@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import pg from 'pg'
 
-const PARTS = ['platform', 'access', 'books', 'import', 'files', 'assets', 'documents', 'tax', 'assistant']
+const PARTS = ['platform', 'access', 'books', 'files', 'assets', 'documents', 'tax', 'assistant']
 const NAME = new RegExp(`^(\\d{4})(\\d\\d)(\\d\\d)(\\d\\d)(\\d\\d)(\\d\\d)_(?:${PARTS.join('|')})_[a-z0-9_]+\\.sql$`)
 const RULE = `<YYYYMMDDHHMMSS>_<part>_<what>.sql: a real UTC time, a part out of ${PARTS.join(', ')}, and a-z, 0-9 and _`
 

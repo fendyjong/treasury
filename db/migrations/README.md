@@ -3,7 +3,7 @@
 Plain SQL files, applied in the order of their names by `npm run db:migrate`.
 
 - The name is `<YYYYMMDDHHMMSS>_<part>_<what>.sql`: the time in UTC, the part one of `platform`, `access`, `books`,
-  `import`, `files`, `assets`, `documents`, `tax`, `assistant`, and `<what>` made of `a-z`, `0-9` and `_`.
+  `files`, `assets`, `documents`, `tax`, `assistant`, and `<what>` made of `a-z`, `0-9` and `_`.
   The runner refuses to run while a file breaks this rule.
 - They only go forward. A migration on `main` is never edited; a change is a new file. A branch may edit its own
   migration until it is merged.
