@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AccessDenied, currentUser } from './check'
 import { proposeJoin, proposeSwitch, proposeUser, steps } from './request-kinds'
 import { answer, makeWay, object, openRequests, settle, waitingFor, withdraw } from './requests'
-import { addAbleUser, addHousehold, newBrowser, passDays, signInAs } from './test-support'
+import { addAbleUser, addHousehold, connectionsWait, newBrowser, passDays, signInAs } from './test-support'
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
@@ -140,14 +140,6 @@ test('an objection is shown to the people asked, and decides once nobody else co
   expect(await switchedOff(siti)).toBe(false)
   expect((await events('request_closed'))[0].actor).toBeNull()
 })
-
-/** Waits until that many other connections wait for a lock. */
-const connectionsWait = (count: number) =>
-  vi.waitFor(async () => {
-    const { rows } = await sql`select from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'`.execute(db)
-    expect(rows).toHaveLength(count)
-  })
 
 test('two last answers at once carry the step out once', async () => {
   const id = await addingAri()

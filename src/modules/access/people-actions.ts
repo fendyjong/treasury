@@ -22,7 +22,10 @@ type Code = { ok: true; code: string } | Refusing
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '')
 
-/** Runs the body, gives a refusal its answer, and makes the pages and the bars above them anew after a change. */
+/**
+ * Runs the body, gives a refusal its answer, and makes the pages and the bars above them anew after a change. Also when
+ * the request was closed already: the page that was answered from still shows it.
+ */
 function acted<T extends { ok: true }>(run: () => Promise<T>): Promise<T | Refusing> {
   return guarded(async () => {
     try {
@@ -30,8 +33,9 @@ function acted<T extends { ok: true }>(run: () => Promise<T>): Promise<T | Refus
       revalidatePath('/', 'layout')
       return done
     } catch (error) {
-      if (error instanceof Refusal) return { ok: false, error: error.key }
-      throw error
+      if (!(error instanceof Refusal)) throw error
+      if (error.key === 'requests.closed') revalidatePath('/', 'layout')
+      return { ok: false, error: error.key }
     }
   })
 }

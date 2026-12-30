@@ -58,7 +58,11 @@ const requestsAs = async (user: string) => {
   return html(RequestsPage())
 }
 /** The part of the page under one of its lists. */
-const listed = (page: string, name: string) => page.split(`aria-label="${name}"`)[1].split('</section>')[0]
+function listed(page: string, name: string) {
+  const label = `aria-label="${name}"`
+  expect(page).toContain(label)
+  return page.split(label)[1].split('</section>')[0]
+}
 const DAY = 24 * 60 * 60 * 1000
 const dayIn = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10)
 
@@ -142,6 +146,7 @@ test('switching somebody off, as the proposer, the person and the people asked r
   await object(id)
   expect(await html(RequestsPage())).not.toContain('I object<')
   expect(await requestsAs(joko)).toContain('Siti Contoh objects.')
+  expect(await requestsAs(budi)).not.toContain('objects')
 })
 
 test('without anybody to ask, and after 14 days of silence, it tells the 60th day', async () => {

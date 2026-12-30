@@ -105,7 +105,10 @@ async function passOn(trx: Trx, from: string, heir: string, actor: string | null
 
 type HandOver = { taxpayer: string; from: string; to: string; own: boolean }
 
-/** Why the taxpayer cannot be handed over, or null. It locks both rows, so the answer holds until the commit. */
+/**
+ * Why the taxpayer cannot be handed over, or null. It locks both rows, so the keeper and whether the new keeper is able
+ * hold until the commit. A record of their own that the new keeper adds meanwhile is not held off.
+ */
 async function whyNot(trx: Trx, { taxpayer, from, to, own }: HandOver) {
   const record = await trx
     .selectFrom('taxpayers')

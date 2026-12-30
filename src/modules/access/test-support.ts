@@ -6,6 +6,7 @@ import { db } from '@/db/client'
 import type { AccessGrants, Users } from '@/db/types'
 import { sql, type Insertable } from 'kysely'
 import { createHash, randomBytes } from 'node:crypto'
+import { expect, vi } from 'vitest'
 
 type Cookie = { name: string; value: string; options?: object }
 
@@ -59,6 +60,14 @@ export const passDays = (days: number) =>
     .set({ created_at: sql`created_at - ${days} * interval '1 day'` })
     .where('closed_at', 'is', null)
     .execute()
+
+/** Waits until that many other connections wait for a lock. */
+export const connectionsWait = (count: number) =>
+  vi.waitFor(async () => {
+    const { rows } = await sql`select from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'`.execute(db)
+    expect(rows).toHaveLength(count)
+  })
 
 export async function addTaxpayerOf(keeper_user_id: string, household_id: string, name = 'Contoh') {
   const taxpayer = { keeper_user_id, household_id, name, kind: 'person' }

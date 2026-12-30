@@ -55,6 +55,8 @@ test.each(kinds)('for %s an approval by somebody who is switched off since does 
   expect(decided(kind, [gone(yes), silent])).toBe('open')
   expect(decided(kind, [gone(yes), yes])).toBe('done')
   expect(decided(kind, [yes, gone(silent)])).toBe('done')
+  // Alone it carries nothing: a switch-off goes on waiting for its 60th day.
+  expect(decided(kind, [gone(yes)])).toBe(kind === 'user_off' ? 'open' : 'lapsed')
 })
 
 test.each(others)('%s lapses when nobody answers for 14 days, or nobody who was asked is left', (kind) => {

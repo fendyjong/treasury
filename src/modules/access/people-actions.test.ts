@@ -92,3 +92,22 @@ test('a hand-over with the box for an own record makes it one', async () => {
   const taxpayer = await db.selectFrom('taxpayers').select(['keeper_user_id', 'is_self']).executeTakeFirstOrThrow()
   expect(taxpayer).toEqual({ keeper_user_id: siti, is_self: true })
 })
+
+test('an answer to a request that is closed already is refused, and the pages are made anew without it', async () => {
+  await addUser(null, formOf({ displayName: 'Ari Contoh', username: 'ari' }))
+  const request = await newest()
+  await signInAs(siti)
+  await answerRequest(null, formOf({ request, answer: 'refuse' }))
+  vi.mocked(revalidatePath).mockClear()
+  expect(await answerRequest(null, formOf({ request, answer: 'approve' }))).toEqual(refused('requests.closed'))
+  expect(vi.mocked(revalidatePath).mock.calls).toEqual([['/', 'layout']])
+})
+
+test('an answer that is neither yes nor no is refused, and the request stays unanswered', async () => {
+  await addUser(null, formOf({ displayName: 'Ari Contoh', username: 'ari' }))
+  const request = await newest()
+  await signInAs(siti)
+  expect(await answerRequest(null, formOf({ request, answer: 'maybe' }))).toEqual(refused('denied'))
+  const asked = await db.selectFrom('access_request_people').select('answer').execute()
+  expect(asked).toEqual([{ answer: null }])
+})

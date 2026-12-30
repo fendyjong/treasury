@@ -16,7 +16,16 @@ import {
 import { answer, settle, type Proposed } from './requests'
 import { finishSetup } from './sign-in'
 import { nameSuccessor } from './succession'
-import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, passDays, signInAs } from './test-support'
+import {
+  addAbleUser,
+  addHousehold,
+  addTaxpayerOf,
+  addUser,
+  connectionsWait,
+  newBrowser,
+  passDays,
+  signInAs,
+} from './test-support'
 import { codeAt, newKey, stepAt, toBase32 } from './totp'
 
 vi.mock('next/headers', () => import('./test-support'))
@@ -272,14 +281,6 @@ test('nobody starts a household alone, without a name or in a country that is no
   await expect(startHousehold('Rumah Baru', 'XX')).rejects.toThrow(AccessDenied)
   expect(await db.selectFrom('households').selectAll().execute()).toHaveLength(1)
 })
-
-/** Waits until that many other connections wait for a lock. */
-const connectionsWait = (count: number) =>
-  vi.waitFor(async () => {
-    const { rows } = await sql`select from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'`.execute(db)
-    expect(rows).toHaveLength(count)
-  })
 
 test('of two who leave their household at once, one stays', async () => {
   const siti = await addAbleUser(household)

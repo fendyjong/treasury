@@ -37,6 +37,8 @@ export function SwitchUserForm({ others }: { others: { username: string; name: s
 
   return (
     <form action={submit} aria-label={t('offOn')} className="max-w-md space-y-6">
+      {/* Enter presses a form's first submit button. This one does nothing, so nobody is switched off by it. */}
+      <button type="submit" hidden disabled />
       <Field>
         <Label>{t('username')}</Label>
         <Input

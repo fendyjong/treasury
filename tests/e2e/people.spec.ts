@@ -27,6 +27,20 @@ async function proposeOff(page: Page, username: string) {
   await expect(form.getByText('Permintaan sudah dibuat.')).toBeVisible()
 }
 
+test('Enter in the field of the form that switches users off or on sends nothing', async ({ page }) => {
+  await setUpAndSignIn(page, await createUser())
+  await page.goto('/households/people')
+  const form = page.getByRole('form', { name: 'Nonaktifkan atau aktifkan pengguna' })
+  await form.evaluate((element) => element.addEventListener('submit', () => element.setAttribute('data-sent', 'yes')))
+  await form.getByLabel('Nama pengguna').fill('tidak-ada')
+  await form.getByLabel('Nama pengguna').press('Enter')
+  await expect(form).not.toHaveAttribute('data-sent')
+  // The buttons still send, so the listener above would have seen it.
+  await form.getByRole('button', { name: 'Nonaktifkan', exact: true }).click()
+  await expect(form).toHaveAttribute('data-sent', 'yes')
+  await expect(form.getByText('Pengguna tidak ditemukan.')).toBeVisible()
+})
+
 test('a user alone adds a second one, who comes in and objects to being switched off', async ({ page, browser }) => {
   await setUpAndSignIn(page, await createUser())
   await toMenu(page, 'Rumah tangga')

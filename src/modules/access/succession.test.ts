@@ -13,6 +13,7 @@ import {
   addHousehold,
   addTaxpayerOf,
   addUser,
+  connectionsWait,
   newBrowser,
   passDays,
   signInAs,
@@ -70,14 +71,6 @@ const events = async (kind: string) =>
     .where('kind', '=', kind)
     .orderBy('id')
     .execute()
-
-/** Waits until another connection waits for a row that this test holds. */
-const somebodyWaits = () =>
-  vi.waitFor(async () => {
-    const { rows } = await sql`select from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'`.execute(db)
-    expect(rows).toHaveLength(1)
-  })
 
 /** Siti is switched off 60 days after Budi asked, because nobody else is there. */
 async function sitiGoes() {
@@ -185,7 +178,7 @@ test('an heir who is switched off at that moment is passed over', async () => {
   await db.transaction().execute(async (trx) => {
     await trx.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', heir).execute()
     settling = settle()
-    await somebodyWaits()
+    await connectionsWait(1)
   })
   await settling
   expect(await keeperOf(shop)).toBe(jauh)
@@ -233,7 +226,7 @@ test('a new keeper who moves to another household at that moment does not get it
   await db.transaction().execute(async (trx) => {
     await trx.updateTable('users').set({ household_id: elsewhere }).where('id', '=', siti).execute()
     handing = handOver(shop, 'siti', false).catch((error) => error)
-    await somebodyWaits()
+    await connectionsWait(1)
   })
   // Nobody is related to Budi any more.
   expect(await handing).toMatchObject(key('requests.nobody'))
