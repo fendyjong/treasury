@@ -1,8 +1,8 @@
 'use client'
 
-import { Button } from '@/components/catalyst/button'
 import { Field, Label } from '@/components/catalyst/fieldset'
 import { Input } from '@/components/catalyst/input'
+import { PendingButton } from '@/components/ui/pending-button'
 import { addUser, deleteHousehold, saveSuccessor, switchUser } from '@/modules/access/people-actions'
 import { PeopleAnswerText, usePeopleForm } from '@/modules/access/people-form'
 import { useTranslations } from 'next-intl'
@@ -23,9 +23,7 @@ export function AddUserForm() {
         <Input name="username" defaultValue={typed.username} autoComplete="off" autoCapitalize="none" required />
       </Field>
       <PeopleAnswerText answer={answer} />
-      <Button type="submit" disabled={pending}>
-        {t('propose')}
-      </Button>
+      <PendingButton pending={pending}>{t('propose')}</PendingButton>
     </form>
   )
 }
@@ -59,12 +57,12 @@ export function SwitchUserForm({ others }: { others: { username: string; name: s
       </datalist>
       <PeopleAnswerText answer={answer} />
       <div className="flex gap-2">
-        <Button type="submit" name="to" value="off" outline disabled={pending}>
+        <PendingButton name="to" value="off" outline pending={pending}>
           {t('off')}
-        </Button>
-        <Button type="submit" name="to" value="on" outline disabled={pending}>
+        </PendingButton>
+        <PendingButton name="to" value="on" outline pending={pending}>
           {t('on')}
-        </Button>
+        </PendingButton>
       </div>
     </form>
   )
@@ -81,9 +79,7 @@ export function SuccessorForm() {
         <Input name="username" defaultValue={typed.username} autoComplete="off" autoCapitalize="none" required />
       </Field>
       <PeopleAnswerText answer={answer} />
-      <Button type="submit" disabled={pending}>
-        {t('successor.save')}
-      </Button>
+      <PendingButton pending={pending}>{t('successor.save')}</PendingButton>
     </form>
   )
 }
@@ -95,9 +91,9 @@ export function DeleteHouseholdForm({ id, label }: { id: string; label: string }
   return (
     <form action={submit} aria-label={label} className="space-y-2">
       <input type="hidden" name="household" value={id} />
-      <Button type="submit" outline disabled={pending}>
+      <PendingButton outline pending={pending}>
         {t('delete')}
-      </Button>
+      </PendingButton>
       <PeopleAnswerText answer={answer} />
     </form>
   )

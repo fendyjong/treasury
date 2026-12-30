@@ -1,10 +1,10 @@
 'use client'
 
-import { Button } from '@/components/catalyst/button'
 import { Field, Label } from '@/components/catalyst/fieldset'
 import { Input } from '@/components/catalyst/input'
 import { Code, Text } from '@/components/catalyst/text'
 import { FormError } from '@/components/ui/form-error'
+import { PendingButton } from '@/components/ui/pending-button'
 import { useTranslations } from 'next-intl'
 import { useActionState } from 'react'
 import { finishSetup, startSetup, type SetupStart } from './sign-in'
@@ -25,9 +25,9 @@ export function SetupForm() {
         <Input name="setupCode" autoComplete="off" required />
       </Field>
       <FormError text={answer ? t('setup.invalid') : undefined} />
-      <Button type="submit" className="w-full" disabled={pending}>
+      <PendingButton className="w-full" pending={pending}>
         {t('setup.continue')}
-      </Button>
+      </PendingButton>
     </form>
   )
 }
@@ -62,9 +62,9 @@ function SetupLastStep({ start }: { start: Extract<SetupStart, { ok: true }> }) 
         <Input name="code" inputMode="numeric" autoComplete="one-time-code" required />
       </Field>
       <FormError text={answer ? t(answer.error) : undefined} />
-      <Button type="submit" className="w-full" disabled={pending}>
+      <PendingButton className="w-full" pending={pending}>
         {t('finish')}
-      </Button>
+      </PendingButton>
     </form>
   )
 }

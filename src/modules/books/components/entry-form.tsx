@@ -6,6 +6,7 @@ import { Input } from '@/components/catalyst/input'
 import { Select } from '@/components/catalyst/select'
 import { Strong, Text } from '@/components/catalyst/text'
 import { FormError } from '@/components/ui/form-error'
+import { PendingButton } from '@/components/ui/pending-button'
 import { useLocale, useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { amountFormat, fromHundredths, parseAmount, sumOf, toHundredths } from '../money'
@@ -131,9 +132,7 @@ export function EntryForm({ action, taxpayer, currency, accounts, date, entry }:
         <Strong>{show(fromHundredths(toHundredths(debit) - toHundredths(credit)))}</Strong>
       </Text>
       <FormError text={refusal} />
-      <Button type="submit" disabled={pending}>
-        {t(entry?.cancelled ? 'entry.restore' : 'save')}
-      </Button>
+      <PendingButton pending={pending}>{t(entry?.cancelled ? 'entry.restore' : 'save')}</PendingButton>
     </form>
   )
 }
