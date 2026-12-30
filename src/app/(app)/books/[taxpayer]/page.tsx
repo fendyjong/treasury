@@ -1,6 +1,4 @@
-import { Badge } from '@/components/catalyst/badge'
 import { Subheading } from '@/components/catalyst/heading'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/catalyst/table'
 import { Text, TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
 import { Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
@@ -9,6 +7,7 @@ import { StatBoxes } from '@/components/ui/stat-boxes'
 import { can, requireUser } from '@/modules/access/check'
 import { openBooks } from '@/modules/books/actions'
 import { countFormat, percentFormat, periodBefore, statOf } from '@/modules/books/compare'
+import { EntriesTable } from '@/modules/books/components/entries-table'
 import { OpenForm } from '@/modules/books/components/open-form'
 import { pageOf, Pager, PeriodForm, type Address } from '@/modules/books/components/period-form'
 import { journalOf, journalTotals } from '@/modules/books/entries'
@@ -97,32 +96,7 @@ export default async function TaxpayerBooksPage({ params, searchParams }: Props)
             <HiddenBefore count={lastPeriod ? await hiddenCount({ taxpayer, ...lastPeriod }) : 0} />
             <Hidden count={await hiddenCount({ taxpayer, ...period })} />
             {entries.length === 0 && <Text>{t('journal.empty')}</Text>}
-            {entries.length > 0 && (
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    <TableHeader>{t('entry.number')}</TableHeader>
-                    <TableHeader>{t('entry.date')}</TableHeader>
-                    <TableHeader>{t('entry.description')}</TableHeader>
-                    <TableHeader className="text-right">{t('entry.total')}</TableHeader>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {entries.map(({ id, number, date, description, total, cancelled }) => (
-                    <TableRow key={id}>
-                      <TableCell>
-                        <TextLink href={`/books/${taxpayer}/entries/${id}`}>{number}</TextLink>
-                      </TableCell>
-                      <TableCell>{date}</TableCell>
-                      <TableCell className="whitespace-normal">
-                        {description} {cancelled && <Badge>{t('entry.cancelled')}</Badge>}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{show(total)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
+            {entries.length > 0 && <EntriesTable taxpayer={taxpayer} entries={entries} show={show} />}
             <Pager {...period} page={page} more={more} />
           </section>
         )}

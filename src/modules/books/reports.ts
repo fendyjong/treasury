@@ -35,15 +35,8 @@ export type Section<Of> = { of: Of; rows: Row[]; total: string }
 export const minus = (one: string, other: string) => fromHundredths(toHundredths(one) - toHundredths(other))
 const isDebitSide = (type: AccountType) => type === 'asset' || type === 'expense'
 
-/**
- * Debits less credits of each viewable account that has a line in the period, by code: from visible entries that are
- * not cancelled. `Before` leaves out the day itself.
- */
-async function movements(
-  taxpayer: string,
-  { from, to, before, withCash }: Period & { before?: string; withCash?: boolean }
-) {
-  const accounts = await viewableAccounts(taxpayer)
+/** The lines in a period of the visible entries that are not cancelled. `Before` leaves out the day itself. */
+function linesIn(taxpayer: string, accounts: Account[], { from, to, before }: Period & { before?: string }) {
   let lines = currentEntries(taxpayer)
     .innerJoin('books_lines as l', 'l.version_id', 'v.id')
     .where('v.cancelled', '=', false)
@@ -51,16 +44,13 @@ async function movements(
   if (from) lines = lines.where('v.entry_date', '>=', sql<Date>`${from}::date`)
   if (to) lines = lines.where('v.entry_date', '<=', sql<Date>`${to}::date`)
   if (before) lines = lines.where('v.entry_date', '<', sql<Date>`${before}::date`)
-  if (withCash) {
-    const cash = accounts.filter(({ is_cash }) => is_cash).map(({ id }) => id)
-    lines = lines.where(
-      sql<boolean>`exists (select from books_lines where version_id = v.id and account_id = any(${cash}::uuid[]))`
-    )
-  }
-  const sums = await lines
-    .select(['l.account_id', sql<string>`sum(l.debit - l.credit)`.as('sum')])
-    .groupBy('l.account_id')
-    .execute()
+  return lines
+}
+
+const debitsLessCredits = sql<string>`sum(l.debit - l.credit)`
+
+/** Each account that has a sum, with it, in the order of the accounts. */
+function withSums(accounts: Account[], sums: { account_id: string; sum: string }[]) {
   const sumOfAccount = new Map(sums.map(({ account_id, sum }) => [account_id, sum]))
   return accounts.flatMap((account) => {
     const sum = sumOfAccount.get(account.id)
@@ -68,7 +58,24 @@ async function movements(
   })
 }
 
-type Movements = Awaited<ReturnType<typeof movements>>
+/** Debits less credits of each viewable account that has a line in the period, by code. */
+async function movements(taxpayer: string, { withCash, ...period }: Period & { before?: string; withCash?: boolean }) {
+  const accounts = await viewableAccounts(taxpayer)
+  let lines = linesIn(taxpayer, accounts, period)
+  if (withCash) {
+    const cash = accounts.filter(({ is_cash }) => is_cash).map(({ id }) => id)
+    lines = lines.where(
+      sql<boolean>`exists (select from books_lines where version_id = v.id and account_id = any(${cash}::uuid[]))`
+    )
+  }
+  const sums = await lines
+    .select(['l.account_id', debitsLessCredits.as('sum')])
+    .groupBy('l.account_id')
+    .execute()
+  return withSums(accounts, sums)
+}
+
+type Movements = ReturnType<typeof withSums>
 
 /** The accounts of one type, each on its own side: an income of 5 is 5 and not -5. */
 function sectionOf(type: AccountType, moved: Movements): Section<AccountType> {
@@ -100,6 +107,24 @@ export async function profitLoss(taxpayer: string, { from, to }: Period) {
   if (!(await can('books.report.view', { taxpayer }))) return null
   const moved = await movements(taxpayer, { from, to })
   return { income: sectionOf('income', moved), expense: sectionOf('expense', moved), result: resultOf(moved) }
+}
+
+/** The income and the expenses of each of the twelve months of a year, YYYY, up to the last day. */
+export async function byMonth(taxpayer: string, year: string, lastDay = `${year}-12-31`) {
+  if (!(await can('books.report.view', { taxpayer }))) return null
+  const accounts = await viewableAccounts(taxpayer)
+  const sums = await linesIn(taxpayer, accounts, { from: `${year}-01-01`, to: lastDay })
+    .select(['l.account_id', debitsLessCredits.as('sum')])
+    .select(sql<number>`extract(month from v.entry_date)::int`.as('month'))
+    .groupBy(['l.account_id', 'month'])
+    .execute()
+  return Array.from({ length: 12 }, (_, index) => {
+    const moved = withSums(
+      accounts,
+      sums.filter(({ month }) => month === index + 1)
+    )
+    return { income: sectionOf('income', moved).total, expense: sectionOf('expense', moved).total }
+  })
 }
 
 /** The movements on cash accounts, grouped by what the other side of the entry was. */
