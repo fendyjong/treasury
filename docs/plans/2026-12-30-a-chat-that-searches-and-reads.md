@@ -1840,7 +1840,7 @@ import { putDocument } from '@/modules/documents/test-support'
 import { refresh } from 'next/cache'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { inspect } from 'node:util'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest'
 import { askAction, deleteConversation } from './actions'
 import { askAssistant, askErrors } from './chat'
 import { append, conversationOf, conversationsOf } from './conversations'
@@ -1862,7 +1862,7 @@ let other: string
 let taxpayer: string
 /** The messages of each request, as they were when it was made. */
 let requests: Sent[][]
-const logs = (['log', 'info', 'warn', 'error'] as const).map((name) => vi.spyOn(console, name))
+let logs: MockInstance[]
 
 beforeEach(async () => {
   vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
@@ -1880,7 +1880,8 @@ beforeEach(async () => {
     .execute()
   requests = []
   vi.mocked(refresh).mockClear()
-  for (const log of logs) log.mockReset()
+  // Anew for each test, because the spies are restored after it.
+  logs = (['log', 'info', 'warn', 'error'] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => {}))
 })
 afterEach(() => {
   // The key is given to `ask` alone: never in a message, and never in a log.
@@ -2427,6 +2428,7 @@ Make each break, run the task's test, quote the failure, and put the file back.
 5. Push `{ tool: "list_taxpayers", input: {} }` to `read` for every call, whatever `result.read` is. Expect the first test to fail.
 6. Pass `0` in place of `earlier.length` to `append`. Expect "a following question" to fail.
 7. In `lacking` leave out `authorize`. Expect "a household is seen and changed by its own users only" to fail.
+8. In `chat.ts` add the key to the log of a tool that throws: `console.error('a tool of the assistant failed:', error, key)`. Expect "a tool that throws" to fail.
 
 - [ ] **Step 4: Commit**
 
