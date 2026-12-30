@@ -3,7 +3,8 @@ import { createUser, setUpAndSignIn } from './helpers'
 
 test.setTimeout(180_000)
 
-const entries = (page: Page) => page.getByRole('navigation').getByRole('link')
+// Without the user's own name at the foot, which leads to their account.
+const entries = (page: Page) => page.getByRole('navigation').locator('a:not([href="/account"])')
 
 test.beforeEach(async ({ page }) => {
   await setUpAndSignIn(page, await createUser())
