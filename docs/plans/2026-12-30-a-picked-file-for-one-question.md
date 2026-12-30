@@ -683,7 +683,7 @@ Patch `src/modules/assistant/models.test.ts`:
 
 ````diff
 diff --git a/src/modules/assistant/models.test.ts b/src/modules/assistant/models.test.ts
-index e1470df..072d647 100644
+index e1470df..c59c0b5 100644
 --- a/src/modules/assistant/models.test.ts
 +++ b/src/modules/assistant/models.test.ts
 @@ -1,8 +1,8 @@
@@ -775,7 +775,7 @@ index e1470df..072d647 100644
 +    name: 'Mawar',
 +    reads: { image: true, file: false },
 +  })
-+  expect(await models.modelOf(KEY, 'contoh/Anyelir')).toBeUndefined()
++  expect(await models.modelOf(KEY, 'contoh/lain')).toBeUndefined()
 +
 +  // The list is there all the same.
 +  vi.setSystemTime(new Date('2026-12-30T10:10:00Z'))
