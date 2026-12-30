@@ -1,8 +1,17 @@
 import { loadMessages } from '@/i18n/messages'
 import { addGrant, addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
+import { makeAsset } from '@/modules/assets/test-support'
 import { removeAccount } from '@/modules/books/accounts'
 import { cancelEntry, saveEntry } from '@/modules/books/entries'
-import { accountId, addPrivateCash, enter, fieldsOf, openBooksOfKeeper } from '@/modules/books/test-support'
+import {
+  accountId,
+  addPrivateCash,
+  enter,
+  enterWith,
+  fieldsOf,
+  openBooksOfKeeper,
+  type Lines,
+} from '@/modules/books/test-support'
 import { NextIntlClientProvider } from 'next-intl'
 import { randomUUID } from 'node:crypto'
 import type { ReactNode } from 'react'
@@ -366,4 +375,31 @@ test('what touches a private account is counted, named hidden, and linked for no
   const ledger = await account(cash)
   contains(ledger, ['IDR 7.00', `/entries/${moved}`])
   expect(ledger).not.toContain(`/entries/${transfer}`)
+})
+
+test('the page of an entry links the asset of a line and has the files, and tells nobody else', async () => {
+  const asset = await makeAsset(taxpayer, keeper)
+  const lines: Lines = [
+    ['1500', 5, asset],
+    ['1000', -5],
+  ]
+  const entry = await enterWith(taxpayer, '2026-03-01', lines)
+  const html = await entryPage(entry)
+  // In the current version and in the timeline.
+  expect(html.split(`href="/books/${taxpayer}/assets/${asset}">Tanah Contoh (2020)</a>`)).toHaveLength(3)
+  expect(html).toContain(`<input type="hidden" name="asset" value="${asset}"/>`)
+  expect(html).toContain('Add a photo or a file')
+
+  expect(await newEntry()).toContain('name="asset"')
+
+  // Who may only see the entry gets its files without the way to add one.
+  await give(other, ['books.entry.view', 'books.account.view'])
+  await signInAs(other)
+  expect(await entryPage(entry)).not.toContain('Add a photo or a file')
+
+  await give(other, ['books.entry.create', 'books.entry.edit', 'books.account.post'])
+  const theirs = await entryPage(entry)
+  expect(theirs).toContain('name="position"')
+  for (const sign of [asset, 'Tanah Contoh', 'name="asset"', '>Asset<']) expect(theirs).not.toContain(sign)
+  expect(await newEntry()).not.toContain('name="asset"')
 })

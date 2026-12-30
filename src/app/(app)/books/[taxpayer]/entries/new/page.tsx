@@ -4,7 +4,7 @@ import { can, requireUser } from '@/modules/access/check'
 import { saveEntry } from '@/modules/books/actions'
 import { EntryForm } from '@/modules/books/components/entry-form'
 import { NotOpened } from '@/modules/books/components/notes'
-import { postableAccounts } from '@/modules/books/entries'
+import { assetChoice, postableAccounts } from '@/modules/books/entries'
 import { booksOf } from '@/modules/books/ledger'
 import { today } from '@/modules/books/today'
 import { getTranslations } from 'next-intl/server'
@@ -29,6 +29,7 @@ export default async function NewEntryPage({ params }: { params: Promise<{ taxpa
           taxpayer={taxpayer}
           currency={books.currency}
           accounts={accounts.map(({ id, code, name }) => ({ id, code, name, archived: false }))}
+          choice={await assetChoice(taxpayer, await getTranslations('assets'))}
           date={today(books.zone)}
         />
       </div>
