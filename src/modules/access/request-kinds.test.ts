@@ -522,8 +522,9 @@ test('a second admin sees the new user and makes a code, and nobody makes one fo
 
 describe('whoever added a user and then leaves the household', () => {
   let siti: string
+  let second: string
   beforeEach(async () => {
-    await addAbleUser(household)
+    second = await addAbleUser(household)
     await proposeUser('Siti Contoh', 'siti')
     siti = (await named('siti')).id
   })
@@ -535,21 +536,36 @@ describe('whoever added a user and then leaves the household', () => {
     await expect(makeSetupCode(siti)).rejects.toThrow(AccessDenied)
   }
 
-  test('takes the code along when they start one of their own', async () => {
-    const code = await makeSetupCode(siti)
-    await startHousehold('Rumah Baru', 'ID')
-    await noCode(code)
-  })
-
-  test('takes the code along when they join another', async () => {
-    const code = await makeSetupCode(siti)
+  const joinAnother = async () => {
     const tuti = await addAbleUser(await addHousehold(), { username: 'tuti' })
     await proposeJoin('tuti')
     const joining = (await requests()).find(({ kind }) => kind === 'household_join')!
     await signInAs(tuti)
     await answer(joining.id, 'approve')
-    expect((await user(budi))!.household_id).not.toBe(household)
+    expect((await user(joining.proposer_user_id!))!.household_id).not.toBe(household)
+  }
+  const ways = [
+    ['start one of their own', () => startHousehold('Rumah Baru', 'ID')],
+    ['join another', joinAnother],
+  ] as const
+
+  test.each(ways)('takes the code along when they %s', async (_, leave) => {
+    const code = await makeSetupCode(siti)
+    await leave()
     await noCode(code)
+  })
+
+  test.each(ways)('takes along a code they made for a user another admin added, when they %s', async (_, leave) => {
+    const there = await addHousehold(household)
+    const theirs = { setup_code_hash: Buffer.from('kept'), setup_code_expires_at: new Date(Date.now() + 60_000) }
+    const lain = await addUser(there, { username: 'lain', added_by: await addAbleUser(there), ...theirs })
+    await signInAs(second)
+    const code = await makeSetupCode(siti)
+    await leave()
+    expect(await finish('siti', code)).toEqual({ ok: false, error: 'invalid' })
+    expect(await user(lain)).toMatchObject(theirs)
+    await signInAs(budi)
+    await expect(finish('siti', await makeSetupCode(siti))).rejects.toThrow('redirect to /')
   })
 
   test('makes no code at that moment', async () => {

@@ -235,11 +235,12 @@ async function leavesNoAdmin(trx: Trx, user: string, household: string) {
 async function move(trx: Trx, user: string, household: string, role: Role, actor: string | null) {
   const { id: from } = await householdOf(trx, user)
   await trx.updateTable('users').set({ household_id: household, role }).where('id', '=', user).execute()
-  // Nobody brings somebody into a household they have left: `added_by` is set until the user has set up.
+  // Whoever leaves may know the code of anybody there who has not set up, and could finish that setup to get back in.
   await trx
     .updateTable('users')
     .set({ setup_code_hash: null, setup_code_expires_at: null })
-    .where('added_by', '=', user)
+    .where('household_id', '=', from)
+    .where('added_by', 'is not', null)
     .execute()
   await trx
     .updateTable('taxpayers')
