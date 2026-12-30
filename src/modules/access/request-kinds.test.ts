@@ -13,7 +13,7 @@ import {
   proposeUser,
   startHousehold,
 } from './request-kinds'
-import { answer, settle, type Proposed } from './requests'
+import { answer, openRequests, settle, type Proposed } from './requests'
 import { finishSetup } from './sign-in'
 import { nameSuccessor } from './succession'
 import {
@@ -312,14 +312,14 @@ test('of two calls by one user at once, one starts a household', async () => {
   expect(await db.selectFrom('households').selectAll().execute()).toHaveLength(2)
 })
 
-test('joining asks the people related to the other household, who then let the user move', async () => {
-  const there = await addHousehold(await addHousehold())
+test('joining asks the users of the other household and nobody related to it, and they let the user move', async () => {
+  const parent = await addHousehold()
+  const there = await addHousehold(parent)
+  for (const related of [parent, await addHousehold(parent), await addHousehold(there)]) await addAbleUser(related)
   const self = await addTaxpayerOf(budi, household)
   await db.updateTable('taxpayers').set({ is_self: true }).execute()
   const tuti = await addAbleUser(there, { username: 'tuti' })
-  const parent = await addAbleUser(
-    (await db.selectFrom('households').select('parent_id').where('id', '=', there).executeTakeFirstOrThrow()).parent_id!
-  )
+  const tono = await addAbleUser(there, { role: 'reader' })
   await addUser(there, { username: 'baru' })
   await addUser(household, { username: 'siti' })
 
@@ -328,7 +328,7 @@ test('joining asks the people related to the other household, who then let the u
   await db.updateTable('users').set({ password_hash: 'set' }).where('username', '=', 'siti').execute()
   await expect(proposeJoin('siti')).rejects.toMatchObject(key('move.sameHousehold'))
   expect(await proposeJoin('Tuti')).toEqual(waits)
-  expect(await asked()).toEqual([tuti, parent].sort())
+  expect(await asked()).toEqual([tuti, tono].sort())
 
   await everybodyApproves()
   expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
@@ -384,6 +384,35 @@ test('an admin stays when the other one gives up the role at the moment of the m
   await moving
   expect((await requests())[0].outcome).toBe('lapsed')
   expect(await user(budi)).toMatchObject({ household_id: household, role: 'admin' })
+})
+
+test('whoever moved away from the household joined no longer lets somebody in', async () => {
+  const there = await addHousehold()
+  const tuti = await addAbleUser(there, { username: 'tuti' })
+  const tono = await addAbleUser(there)
+  await proposeJoin('tuti')
+  await db
+    .updateTable('users')
+    .set({ household_id: await addHousehold() })
+    .where('id', '=', tono)
+    .execute()
+  const [{ id }] = await requests()
+  await signInAs(tono)
+  await answer(id, 'approve')
+  await signInAs(tuti)
+  expect((await openRequests())[0].approvals).toEqual({ approved: 0, needed: 1 })
+
+  // Nobody of the household has answered in time, so the approval of somebody who left it lets nobody in.
+  await passDays(14)
+  await settle()
+  expect((await requests())[0].outcome).toBe('lapsed')
+  expect((await user(budi))!.household_id).toBe(household)
+
+  await signInAs(budi)
+  await proposeJoin('tuti')
+  await signInAs(tuti)
+  await answer((await requests())[1].id, 'approve')
+  expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
 })
 
 test('joining a household that is gone lapses', async () => {

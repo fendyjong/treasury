@@ -5,9 +5,9 @@ Users, sign-in, households, taxpayers, and who may do what.
 ## Rulings
 
 - Nobody has power over all users. Each household runs itself, and a sensitive step takes effect only when related people approve it. Nobody can lock another person out alone; when nobody else is there to approve, or nobody who was asked answers within 14 days, switching somebody off takes effect 60 days after the request unless that person objects. A keeper whom nobody at all can approve hands a taxpayer to another household alone. (ruled 2026-12-23, #1; 2026-12-24, #17; 2026-12-30, #47)
-- Each user names a successor. When the user is switched off, the successor takes over what the user kept and owned, without further approvals; when nobody was named, it stays closed. (ruled 2026-12-24, #17)
+- Each user names a successor. When the user is switched off, the successor takes over what the user kept and owned, without further approvals; when nobody was named, their private accounts stay closed, and the household reads and manages the rest as its roles say. (ruled 2026-12-24, #17; 2026-12-30, #63)
 - A keeper hands a taxpayer over alone within their own household; to somebody of another household it needs approvals, and when nobody at all can approve, the keeper does it alone. (ruled 2026-12-24, #17; 2026-12-30, #47)
-- A user moves into an existing household when people related to it approve. (ruled 2026-12-24, #17)
+- A user moves into an existing household when users of that household approve. (ruled 2026-12-24, #17; 2026-12-30, #63)
 - The people asked see the names of the household and the person in the request they have to answer, and nothing else of that household. (ruled 2026-12-24, #17)
 - The administrator has no screen for managing users. A command on the server does two things only, both in the audit log: it creates the first household and user while the system is empty, and it resets a sign-in when no user is left who could approve that reset, or when a request for it was not approved within 14 days of being asked and the user did not stop it, and then for 30 days. (ruled 2026-12-23, #1; 2026-12-30, #15)
 - A lost sign-in is reset by approval. With one approval the reset waits 7 days before it can be used; each approver types the code the person tells them; and the person can stop it wherever they are signed in. (ruled 2026-12-24 and 2026-12-30, #15)
