@@ -5,9 +5,12 @@ import { expect, test } from 'vitest'
 import { actionTextKey } from './action-text'
 
 test('every action that can be given has its title and its label in every language', async () => {
-  const actions = await db.selectFrom('access_actions').select('name').where('scope', '=', 'taxpayer').execute()
-  const names = actions.map(({ name }) => name)
-  expect(names).toContain('access.taxpayer.view')
+  const actions = await db.selectFrom('access_actions').select(['name', 'scope']).execute()
+  // Of a household only a record that is there can be given; those of the part `access` are about the household itself.
+  const names = actions
+    .filter(({ name, scope }) => scope === 'taxpayer' || !(name.startsWith('access.') || name.endsWith('.create')))
+    .map(({ name }) => name)
+  expect(names).toEqual(expect.arrayContaining(['access.taxpayer.view', 'documents.household.view']))
 
   const missing = []
   for (const locale of locales) {

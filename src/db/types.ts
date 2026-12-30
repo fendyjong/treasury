@@ -49,12 +49,13 @@ export interface AccessGrants {
   created_at: Generated<Timestamp>
   ends_on: Timestamp | null
   given_by: string
+  household_id: string | null
   id: Generated<string>
   record_id: string | null
   record_kind: string | null
   record_label: string | null
   taken_back_at: Timestamp | null
-  taxpayer_id: string
+  taxpayer_id: string | null
   to_user_id: string
 }
 
@@ -150,6 +151,21 @@ export interface BooksLines {
   version_id: string
 }
 
+export interface Documents {
+  added_by: string
+  created_at: Generated<Timestamp>
+  expires_on: Timestamp | null
+  household_id: string | null
+  id: Generated<string>
+  is_old: Generated<boolean>
+  issued_on: Timestamp | null
+  kind: string
+  name: string | null
+  notes: string | null
+  number: string | null
+  taxpayer_id: string | null
+}
+
 export interface Files {
   created_at: Generated<Timestamp>
   id: string
@@ -231,6 +247,7 @@ export interface DB {
   books_entry_versions: BooksEntryVersions
   books_ledgers: BooksLedgers
   books_lines: BooksLines
+  documents: Documents
   files: Files
   households: Households
   schema_migrations: SchemaMigrations

@@ -12,11 +12,12 @@ Users, sign-in, households, taxpayers, and who may do what.
 - The administrator has no screen for managing users. A command on the server does two things only, both in the audit log: it creates the first household and user while the system is empty, and it resets a sign-in when no user is left who could approve that reset. (ruled 2026-12-23, #1)
 - Related people are the users of the same household, of the household it comes from, and of the households that come from either one. (ruled 2026-12-23, #11)
 - Every user belongs to exactly one household. Households form a tree that records which one comes from which, and each belongs to one country. (ruled 2026-12-23, #1, #11)
-- A user sees only what is their own unless access is given, inside a household too. (ruled 2026-12-23, #1)
+- A user sees only what is their own unless access is given, inside a household too. One exception: a household's own documents are seen by every user of that household. (ruled 2026-12-23, #1; 2026-12-24, #20)
 - Sign-in is a password plus a six-digit code from an authenticator app. A device used at least once in 30 days stays signed in; signing out ends it at once. (ruled 2026-12-23, #11)
 - A user or a household with no records can be deleted; any other is only switched off. (ruled 2026-12-23, #11)
 - Access is given by policies, down to the single action on the single kind of record, and also to a user of another household. A grant covers one taxpayer or one single record, lists its exact actions, and lasts until it is taken back or until its end date. (ruled 2026-12-23, #1, #12)
 - Only a taxpayer's keeper gives and takes back access to its books; for a private account, only its owner. Access cannot be passed on. (ruled 2026-12-23, #12)
+- Every user of a household may correct and remove that household's documents, and gives and takes back access to them. (ruled 2026-12-30, #20)
 
 ## How it is built
 
@@ -34,5 +35,5 @@ Users, sign-in, households, taxpayers, and who may do what.
 - While a user is signed in, the language is the one stored with the user; the cookie counts only while nobody is. (#11)
 - Grants only allow; no rule forbids. A private record is opened by a grant on that one record that its owner gave, and by nothing else. (#12)
 - What is done inside a record is named under the record's kind: posting to an account is `books.account.post`. (#12)
-- The part that owns a kind of record loads the record itself, its taxpayer included, and passes both to the grant functions; nothing a browser says about a record is trusted. When it deletes the record, it calls `removeRecordGrants` in the same transaction. (#12)
-- A grant, also one taken back, counts as a record: its holder, giver and taxpayer can no longer be deleted. (#12)
+- The part that owns a kind of record loads the record itself, with its taxpayer or, for a household's record, its household, and passes both to the grant functions; nothing a browser says about a record is trusted. When it deletes the record, it calls `removeRecordGrants` in the same transaction. (#12, #20)
+- A grant, also one taken back, counts as a record: its holder, giver and taxpayer can no longer be deleted. A grant may also be for one record of a household, and then that household cannot be deleted. (#12, #20)

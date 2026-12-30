@@ -12,12 +12,20 @@ test.beforeEach(async ({ page }) => {
 test('starts in Indonesian and follows the language a member picks', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('lang', 'id')
-  await expect(entries(page)).toHaveText(['Beranda', 'Rumah tangga', 'Pembukuan', 'Aset', 'Pajak', 'Asisten'])
+  await expect(entries(page)).toHaveText([
+    'Beranda',
+    'Rumah tangga',
+    'Pembukuan',
+    'Aset',
+    'Dokumen',
+    'Pajak',
+    'Asisten',
+  ])
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Treasury')
 
   await page.getByRole('combobox', { name: 'Bahasa' }).selectOption({ label: 'English' })
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  await expect(entries(page)).toHaveText(['Home', 'Households', 'Books', 'Assets', 'Tax', 'Assistant'])
+  await expect(entries(page)).toHaveText(['Home', 'Households', 'Books', 'Assets', 'Documents', 'Tax', 'Assistant'])
 
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')

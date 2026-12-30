@@ -1,6 +1,7 @@
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
 import { addGrant, addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
+import { ownersToView } from '@/modules/assets/assets'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { addAccount } from './accounts'
@@ -130,6 +131,11 @@ test('lists the taxpayers whose books the user may open, wherever they are', asy
   expect(await names()).toEqual([])
   // Under the taxpayer of another household, with one action that opens it.
   await addGrant({ to_user_id: member, given_by: stranger, taxpayer_id: theirs }, ['books.report.view'])
+  // A grant on a household's document has no taxpayer.
+  const document = { record_kind: 'documents.household', record_id: taxpayer }
+  await addGrant({ to_user_id: member, given_by: stranger, household_id: elsewhere, ...document }, [
+    'documents.household.view',
+  ])
   await addPrivateCash(taxpayer, member)
   expect(await names()).toEqual(['Bengkel Contoh', 'Toko Contoh'])
   expect(await booksOf(theirs)).toMatchObject({ household: 'Rumah Contoh', currency: null })
@@ -137,6 +143,25 @@ test('lists the taxpayers whose books the user may open, wherever they are', asy
 
   await signInAs(stranger)
   expect(await names()).toEqual(['Bengkel Contoh', 'Rahasia Contoh'])
+})
+
+test('a grant for one document opens neither the books nor the assets', async () => {
+  const elsewhere = await addHousehold()
+  const stranger = await addUser(elsewhere)
+  const theirs = await addTaxpayerOf(stranger, elsewhere, 'Bengkel Contoh')
+  const reached = async () => [await booksToEnter(), await ownersToView()].map((all) => all.map(({ id }) => id))
+  const from = { to_user_id: member, given_by: stranger }
+  const household = { record_kind: 'documents.household', record_id: randomUUID() }
+  await addGrant({ ...from, household_id: elsewhere, ...household }, ['documents.household.view'])
+  const personal = { record_kind: 'documents.personal', record_id: randomUUID() }
+  await addGrant({ ...from, taxpayer_id: theirs, ...personal }, ['documents.personal.view'])
+
+  await signInAs(member)
+  expect(await reached()).toEqual([[], []])
+  await addGrant({ ...from, taxpayer_id: theirs }, ['books.report.view'])
+  expect(await reached()).toEqual([[theirs], []])
+  await addGrant({ ...from, taxpayer_id: theirs }, ['assets.asset.view'])
+  expect(await reached()).toEqual([[theirs], [theirs]])
 })
 
 test('lists the taxpayers the user keeps in another household, with books open or not', async () => {

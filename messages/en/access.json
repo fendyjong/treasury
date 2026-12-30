@@ -64,6 +64,7 @@
     "givenToYou": "Given to you",
     "userNotFound": "No such user.",
     "self": "You cannot give access to yourself.",
+    "hasAlready": "This user already has access as a member of the household.",
     "noActions": "Choose at least one action.",
     "endInPast": "The end date is not valid or is in the past."
   },

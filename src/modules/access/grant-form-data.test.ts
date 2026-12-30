@@ -69,8 +69,24 @@ test('suggests the others of the household who are switched on, and has one grou
 })
 
 test('for one record it has the group of its kind alone', async () => {
-  const { groups } = await grantFormData({ kind: 'test.account', id: randomUUID(), label: 'Kas Contoh' })
+  const { users, groups } = await grantFormData({ kind: 'test.account', id: randomUUID(), label: 'Kas Contoh' })
   expect(groups).toEqual([accountGroup])
+  expect(users).toHaveLength(2)
+})
+
+test('for a record of a household it suggests nobody', async () => {
+  const { users, groups } = await grantFormData({ kind: 'documents.household', id: randomUUID(), label: 'Paspor' })
+  expect(users).toEqual([])
+  expect(groups).toEqual([
+    {
+      heading: 'Household documents',
+      boxes: [
+        { name: 'documents.household.delete', label: 'Remove the document' },
+        { name: 'documents.household.edit', label: 'Change the document' },
+        { name: 'documents.household.view', label: 'View the document' },
+      ],
+    },
+  ])
 })
 
 test('nobody signed in is sent to the sign-in page', async () => {
