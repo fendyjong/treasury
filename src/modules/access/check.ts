@@ -7,12 +7,13 @@ import { currentUser, type User } from './session'
 export { currentUser, type User }
 
 /**
- * What a question is about: a household as a whole, or what is kept under a taxpayer. `owner` is the user who owns the
- * record, `private` is true when they keep it private, and `id` is the record's own. The caller loads the record itself
- * and takes all four from the stored row, never from a form or an address. Only when the taxpayer itself is the subject
- * may the taxpayer's id come from there, because it is the thing checked.
+ * What a question is about: a household as a whole or one record of it, or what is kept under a taxpayer. `owner` is the
+ * user who owns the record, `private` is true when they keep it private, and `id` is the record's own. The caller loads the record itself
+ * and takes them all from the stored row, never from a form or an address. Only when the taxpayer or the household itself is
+ * the subject may its id come from there, because it is the thing checked.
  */
-export type Resource = { household: string } | { taxpayer: string; owner?: string; private?: boolean; id?: string }
+export type Resource =
+  { household: string; id?: string } | { taxpayer: string; owner?: string; private?: boolean; id?: string }
 
 export class AccessDenied extends Error {}
 export type Refused = { ok: false; error: 'denied' }
@@ -44,12 +45,13 @@ export async function can(action: string, resource: Resource): Promise<boolean> 
 
   const user = await currentUser()
   if (!user) return false
-  const ids = 'household' in resource ? [resource.household] : [resource.taxpayer, resource.owner, resource.id]
+  const ids =
+    'household' in resource ? [resource.household, resource.id] : [resource.taxpayer, resource.owner, resource.id]
   if (!ids.every((id) => id === undefined || UUID.test(id))) return false
   // Ids are compared as texts, and the database writes them in lower case.
   const stored =
     'household' in resource
-      ? { household: resource.household.toLowerCase() }
+      ? { household: resource.household.toLowerCase(), id: resource.id?.toLowerCase() }
       : {
           ...resource,
           taxpayer: resource.taxpayer.toLowerCase(),

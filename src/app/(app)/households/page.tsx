@@ -74,10 +74,16 @@ export default async function HouseholdsPage() {
               {given.map((grant) => (
                 <li key={grant.id} className="space-y-2">
                   <Text>
-                    <Strong>{grant.taxpayer.name}</Strong> · {grant.taxpayer.household}
+                    {grant.taxpayer ? (
+                      <>
+                        <Strong>{grant.taxpayer.name}</Strong> · {grant.taxpayer.household}
+                      </>
+                    ) : (
+                      <Strong>{grant.household?.name}</Strong>
+                    )}
                   </Text>
                   <GrantLines grant={grant} />
-                  {!grant.record && grant.actions.includes('access.taxpayer.edit') && (
+                  {grant.taxpayer && !grant.record && grant.actions.includes('access.taxpayer.edit') && (
                     <RenameTaxpayerForm action={renameTaxpayer} id={grant.taxpayer.id} name={grant.taxpayer.name} />
                   )}
                 </li>

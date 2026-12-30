@@ -37,7 +37,7 @@ export async function booksOf(taxpayer: string) {
  */
 export async function booksToEnter() {
   const { id, householdId } = await requireUser()
-  const given = (await grantsToMe()).map(({ taxpayer }) => taxpayer.id)
+  const given = (await grantsToMe()).flatMap(({ taxpayer }) => (taxpayer ? [taxpayer.id] : []))
   const taxpayers = await db
     .selectFrom('taxpayers')
     .select('id')

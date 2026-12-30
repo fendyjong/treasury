@@ -64,6 +64,7 @@
     "givenToYou": "Diberikan kepada Anda",
     "userNotFound": "Pengguna tidak ditemukan.",
     "self": "Anda tidak dapat memberi akses kepada diri sendiri.",
+    "hasAlready": "Pengguna ini sudah memiliki akses sebagai anggota rumah tangga.",
     "noActions": "Pilih setidaknya satu tindakan.",
     "endInPast": "Tanggal berakhir tidak sah atau sudah lewat."
   },

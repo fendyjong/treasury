@@ -72,6 +72,7 @@ test('an id that is no UUID, or matches nothing, is refused', async () => {
     expect(await can('access.taxpayer.view', { taxpayer, id })).toBe(false)
     expect(await can('access.taxpayer.view', { taxpayer, owner: id })).toBe(false)
     expect(await can('access.household.view', { household: id })).toBe(false)
+    expect(await can('documents.household.view', { household, id })).toBe(false)
   }
   expect(await can('access.taxpayer.view', { taxpayer: randomUUID() })).toBe(false)
 })

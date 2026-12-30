@@ -5,7 +5,15 @@ import type { Resource } from './check'
 import { isLive, itsActions } from './grant-sql'
 import type { User } from './session'
 
-const IN_OWN_HOUSEHOLD = ['access.household.view', 'access.user.view', 'access.taxpayer.create']
+const IN_OWN_HOUSEHOLD = [
+  'access.household.view',
+  'access.user.view',
+  'access.taxpayer.create',
+  'documents.household.view',
+  'documents.household.create',
+  'documents.household.edit',
+  'documents.household.delete',
+]
 
 // React keeps the answers of the next two for one render, so a page that lists many records of one taxpayer asks the
 // database once. A server action asks again at each call.
@@ -24,15 +32,23 @@ export const keeps = cache(async (user: string, taxpayer: string) => {
 const liveGrants = cache((user: string) =>
   db
     .selectFrom('access_grants')
-    .select(['taxpayer_id', 'record_id', 'given_by', itsActions.as('actions')])
+    .select(['taxpayer_id', 'household_id', 'record_id', 'given_by', itsActions.as('actions')])
     .where('to_user_id', '=', user)
     .where(isLive)
     .execute()
 )
 
-/** The rule: a user acts on what is their own, and on what a live grant gives them. */
+/** The rule: a user acts on what is their own or their household's, and on what a live grant gives them. */
 export async function decide(user: User, action: string, resource: Resource): Promise<boolean> {
-  if ('household' in resource) return resource.household === user.householdId && IN_OWN_HOUSEHOLD.includes(action)
+  if ('household' in resource) {
+    const { household, id } = resource
+    if (household === user.householdId && IN_OWN_HOUSEHOLD.includes(action)) return true
+    // A grant opens one record of a household, never the household.
+    if (id === undefined) return false
+    return (await liveGrants(user.id)).some(
+      (grant) => grant.household_id === household && grant.record_id === id && grant.actions.includes(action)
+    )
+  }
 
   const { taxpayer, owner, id } = resource
   if (owner === user.id) return true

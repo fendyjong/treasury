@@ -49,12 +49,13 @@ export interface AccessGrants {
   created_at: Generated<Timestamp>
   ends_on: Timestamp | null
   given_by: string
+  household_id: string | null
   id: Generated<string>
   record_id: string | null
   record_kind: string | null
   record_label: string | null
   taken_back_at: Timestamp | null
-  taxpayer_id: string
+  taxpayer_id: string | null
   to_user_id: string
 }
 

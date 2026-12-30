@@ -130,6 +130,11 @@ test('lists the taxpayers whose books the user may open, wherever they are', asy
   expect(await names()).toEqual([])
   // Under the taxpayer of another household, with one action that opens it.
   await addGrant({ to_user_id: member, given_by: stranger, taxpayer_id: theirs }, ['books.report.view'])
+  // A grant on a household's document has no taxpayer.
+  const document = { record_kind: 'documents.household', record_id: taxpayer }
+  await addGrant({ to_user_id: member, given_by: stranger, household_id: elsewhere, ...document }, [
+    'documents.household.view',
+  ])
   await addPrivateCash(taxpayer, member)
   expect(await names()).toEqual(['Bengkel Contoh', 'Toko Contoh'])
   expect(await booksOf(theirs)).toMatchObject({ household: 'Rumah Contoh', currency: null })
