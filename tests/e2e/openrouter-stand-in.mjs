@@ -15,6 +15,9 @@ const endpoint = (model_id, model_name, more = {}) => ({
   ...more,
 })
 
+/** @param {string} id @param {string[]} input_modalities */
+const takes = (id, ...input_modalities) => ({ id, architecture: { input_modalities } })
+
 const zdr = [
   endpoint('contoh/jambu', 'Contoh: Jambu'),
   endpoint('contoh/mawar', 'Contoh: Mawar'),
@@ -22,7 +25,15 @@ const zdr = [
 ]
 
 /** @type {Record<string, unknown>} */
-const answers = { '/key': { label: 'contoh' }, '/endpoints/zdr': zdr }
+const answers = {
+  '/key': { label: 'contoh' },
+  '/endpoints/zdr': zdr,
+  '/models': [
+    takes('contoh/jambu', 'text', 'image', 'file'),
+    takes('contoh/mawar', 'text', 'image'),
+    takes('contoh/anggrek', 'text'),
+  ],
+}
 
 /** The last body of a chat request. @type {any} */
 let last = null
@@ -32,7 +43,9 @@ const PROPOSES = 'usul '
 
 /** Asks for one tool, and answers with what that tool gave. */
 function chatAnswer() {
-  const { role, content } = last.messages.at(-1)
+  const { role, content: said } = last.messages.at(-1)
+  // A question with a file is a list of parts, one of them its text.
+  const content = Array.isArray(said) ? said.find(({ type }) => type === 'text').text : said
   const [name, input] =
     role === 'user' && content.startsWith(PROPOSES)
       ? ['propose_entry', content.slice(PROPOSES.length)]
