@@ -161,15 +161,21 @@ export async function handOver(id: string, typed: string, own: boolean): Promise
 
   return allOrNothing('handing a taxpayer over', async (trx) => {
     if (!(await makeWay('taxpayer_hand_over', taxpayer, from, trx))) throw new Refusal('users.alreadyOpen')
+    // Locked before anything is read of them: until the commit the keeper neither moves nor is switched off.
+    const keeper = await trx
+      .selectFrom('users')
+      .select(['household_id as household', isAble.as('able')])
+      .where('id', '=', from)
+      .forNoKeyUpdate()
+      .executeTakeFirst()
     // Before the name is looked up: whoever is not the keeper learns nothing about user names.
     const kept = await trx
       .selectFrom('taxpayers')
-      .innerJoin('users', 'users.id', 'keeper_user_id')
-      .select('users.household_id as household')
-      .where('taxpayers.id', '=', taxpayer)
+      .select('id')
+      .where('id', '=', taxpayer)
       .where('keeper_user_id', '=', from)
       .executeTakeFirst()
-    if (!kept) throw new AccessDenied('not the keeper')
+    if (!keeper?.able || !kept) throw new AccessDenied('not the keeper, or no longer able')
 
     const { id: to, person, username } = await otherUser(trx, typed, from)
     const change = { taxpayer, from, to, own }
@@ -178,7 +184,7 @@ export async function handOver(id: string, typed: string, own: boolean): Promise
     if (reason) throw new Refusal(reason)
     // Read now that the new keeper's row is locked: a move in between would let the books leave without approval.
     const there = await householdOf(trx, to)
-    const asked = there.id === kept.household ? [] : (await approversOf(trx, from)).filter((user) => user !== to)
+    const asked = there.id === keeper.household ? [] : (await approversOf(trx, from)).filter((user) => user !== to)
     if (asked.length === 0) {
       await give(trx, change, from)
       return { ok: true, done: true }
