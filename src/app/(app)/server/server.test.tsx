@@ -47,7 +47,7 @@ const buttons = (page: string, username: string) => {
   return [...row.matchAll(/<button[^>]* aria-label="([^"]*)"/g)].map(([, name]) => name)
 }
 
-test('without the mark an admin and a member read that they have no access, and nobody is sent to sign in', async () => {
+test('without the mark an admin and a member read that they have no access, and a visitor is sent to sign in', async () => {
   for (const user of [budi, joko]) {
     await signInAs(user)
     const page = await html()
@@ -117,7 +117,10 @@ test('each button stands only in the rows it is for', async () => {
     'Take the admin role away: Budi Contoh',
   ])
 
-  // Not of a member, nor in the server admin's own household.
+  // Not of one who cannot sign in, nor of a member, nor in the server admin's own household.
+  await db.updateTable('users').set({ password_hash: null }).where('id', '=', budi).execute()
+  expect(buttons(await html(), 'budi')).toEqual(['Reset the sign-in: Budi Contoh'])
+  await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', budi).execute()
   await db.updateTable('users').set({ role: 'manager' }).where('id', '=', budi).execute()
   expect(buttons(await html(), 'budi')).toHaveLength(1)
   await db.updateTable('users').set({ role: 'admin' }).where('id', '=', budi).execute()

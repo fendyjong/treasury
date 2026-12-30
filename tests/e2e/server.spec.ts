@@ -61,37 +61,43 @@ test('a server admin starts a household, and its first user comes in with the co
   await others.close()
 })
 
-test('a server admin overrules an objection, and the focus is not lost', async ({ page, browser }) => {
-  const admin = await createUser()
-  const member = await createUser({ household: admin.household, role: 'manager' })
-  const contexts = await Promise.all([browser.newContext(), browser.newContext()])
-  const [theirs, other] = await Promise.all(contexts.map((context) => context.newPage()))
-  await setUpAndSignIn(theirs, admin)
-  await setUpAndSignIn(other, member)
-
-  await other.goto('/households/people')
-  const form = other.getByRole('form', { name: 'Nonaktifkan atau aktifkan pengguna' })
-  await form.getByLabel('Nama pengguna').fill(admin.username)
-  await form.getByRole('button', { name: 'Nonaktifkan', exact: true }).click()
-  await expect(form.getByText('Permintaan sudah dibuat.')).toBeVisible()
-  await theirs.goto('/households/requests')
-  await theirs.getByRole('button', { name: 'Saya keberatan' }).click()
-  await expect(theirs.getByRole('button', { name: 'Saya keberatan' })).toHaveCount(0)
-
-  await setUpAndSignIn(page, await createUser({ serverAdmin: true }))
-  await page.goto('/server')
+for (const { step, button, rowStays } of [
   // Nothing refers to this user, so the step deletes them and their row goes with the button that had the focus.
-  const row = page.getByRole('row').filter({ hasText: admin.username })
-  await row.getByRole('button', { name: 'Nonaktifkan admin ini' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Lanjutkan' }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: `Nonaktifkan admin ini: ${admin.username}` })).toHaveCount(0)
-  await expect(page.locator('body')).not.toBeFocused()
+  { step: 'Nonaktifkan', button: 'Nonaktifkan admin ini', rowStays: false },
+  { step: 'Cabut peran admin', button: 'Cabut peran admin', rowStays: true },
+])
+  test(`a server admin overrules an objection to "${step}", and the focus is not lost`, async ({ page, browser }) => {
+    const admin = await createUser()
+    // An admin as well: the role of the only one is not taken.
+    const mate = await createUser({ household: admin.household })
+    const contexts = await Promise.all([browser.newContext(), browser.newContext()])
+    const [theirs, other] = await Promise.all(contexts.map((context) => context.newPage()))
+    await setUpAndSignIn(theirs, admin)
+    await setUpAndSignIn(other, mate)
 
-  await other.goto('/')
-  await expect(other.getByRole('link', { name: `mengesampingkan keberatan ${admin.username}` })).toBeVisible()
-  for (const context of contexts) await context.close()
-})
+    await other.goto('/households/people')
+    const form = other.getByRole('form', { name: 'Nonaktifkan atau aktifkan pengguna' })
+    await form.getByLabel('Nama pengguna').fill(admin.username)
+    await form.getByRole('button', { name: step, exact: true }).click()
+    await expect(form.getByText('Permintaan sudah dibuat.')).toBeVisible()
+    await theirs.goto('/households/requests')
+    await theirs.getByRole('button', { name: 'Saya keberatan' }).click()
+    await expect(theirs.getByRole('button', { name: 'Saya keberatan' })).toHaveCount(0)
+
+    await setUpAndSignIn(page, await createUser({ serverAdmin: true }))
+    await page.goto('/server')
+    const row = page.getByRole('row').filter({ hasText: admin.username })
+    await row.getByRole('button', { name: button }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Lanjutkan' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: `${button}: ${admin.username}` })).toHaveCount(0)
+    await expect(row).toHaveCount(rowStays ? 1 : 0)
+    await expect(rowStays ? row.getByRole('status') : page.getByRole('heading', { level: 1 })).toBeFocused()
+
+    await other.goto('/')
+    await expect(other.getByRole('link', { name: `mengesampingkan keberatan ${admin.username}` })).toBeVisible()
+    for (const context of contexts) await context.close()
+  })
 
 test('a member who opens the page is refused, and somebody not signed in is sent to sign in', async ({
   page,
