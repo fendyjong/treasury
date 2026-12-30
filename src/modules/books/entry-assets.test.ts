@@ -215,11 +215,11 @@ test('the form is given the assets and the accounts that take one, and nothing w
   const lines = (await entryOf(taxpayer, entry))!.versions[0].content!.lines
   expect(lines.map((line) => [line.position, line.asset])).toEqual([[0, asset], [1, null]]) // prettier-ignore
 
-  await give(...BOOKKEEPER, 'assets.asset.create')
+  await give(...BOOKKEEPER)
   await signInAs(other)
   expect(await choice()).toBeUndefined()
   await give('assets.asset.view')
-  expect(await choice()).toMatchObject({ mayCreate: true })
+  expect(await choice()).toMatchObject({ mayCreate: false })
 })
 
 test('the form of the browser says it with one field for each line', async () => {
