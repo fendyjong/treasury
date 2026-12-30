@@ -3,7 +3,8 @@ import { sql, type Transaction } from 'kysely'
 import QRCode from 'qrcode'
 import 'server-only'
 import { isPasswordLength, oneSpelling } from './password'
-import { closeOpen } from './requests'
+import type { Outcome } from './request-outcome'
+import { closeOpen, type Trx } from './requests'
 import { seal } from './secret-box'
 import { createSession } from './session'
 import { acceptedStep, fromBase32, keyAddress, newKey, toBase32 } from './totp'
@@ -58,7 +59,13 @@ export async function setCredentials(
     .execute()
   await trx.deleteFrom('sessions').where('user_id', '=', user).execute()
   await trx.deleteFrom('sign_in_attempts').where('user_id', '=', user).execute()
-  await closeOpen(trx, { kind: 'sign_in_reset', subject: user }, 'withdrawn', user)
+  await endResetsOf(trx, user, 'withdrawn', user)
+  return createSession(trx, user)
+}
+
+/** Ends every reset of the user's sign-in, and closes those that are open. The caller holds the user's row. */
+export async function endResetsOf(trx: Trx, user: string, outcome: Outcome, actor: string | null) {
+  await closeOpen(trx, { kind: 'sign_in_reset', subject: user }, outcome, actor)
   await trx
     .updateTable('access_resets')
     .set({ ended_at: sql`now()` })
@@ -67,5 +74,4 @@ export async function setCredentials(
       eb.selectFrom('access_requests').select('id').where('subject_user_id', '=', user)
     )
     .execute()
-  return createSession(trx, user)
 }
