@@ -2317,7 +2317,7 @@ git commit -m "fix: a proposal without a date leaves the date to the user, and i
 - Consumes: the code of the spec's laps, already in the tree.
 - Produces: nothing for another task.
 
-An answer can take four minutes. When its user is signed out or switched off meanwhile, some tools answer "nothing to see" and the household pays for the rounds that are left. The chat now asks for the signed-in user after each reply of the model, which is before its tools run or its text is stored, and after each tool, which is before the next tool and the next request.
+An answer can take four minutes. When its user is signed out or switched off meanwhile, some tools answer "nothing to see" and the household pays for the rounds that are left. The chat now asks for the signed-in user after each reply of the model, which is before its tools run or its text is stored, and after each tool, which is before the next tool and the next request, also when the tool threw because it found nobody signed in.
 
 - [ ] **Step 1: Take the tests over and see them fail** (`tests`)
 
@@ -2325,10 +2325,10 @@ Patch `src/modules/assistant/chat.test.ts`:
 
 ````diff
 diff --git a/src/modules/assistant/chat.test.ts b/src/modules/assistant/chat.test.ts
-index 44b8d77..7ac6c1a 100644
+index 44b8d77..c57d7b8 100644
 --- a/src/modules/assistant/chat.test.ts
 +++ b/src/modules/assistant/chat.test.ts
-@@ -491,6 +491,44 @@ function askAssistantWhile(id: string, act: () => Promise<unknown>) {
+@@ -491,6 +491,48 @@ function askAssistantWhile(id: string, act: () => Promise<unknown>) {
    return askAssistant(id, 'Dan?')
  }
  
@@ -2343,17 +2343,21 @@ index 44b8d77..7ac6c1a 100644
 +    await db.updateTable('users').set({ switched_off_at: null }).where('id', '=', keeper).execute()
 +    await signInAs(keeper)
 +  }
-+  // Between two tools: the second does not run, and the model is not asked again.
-+  script(calls(['list_taxpayers', {}], ['list_taxpayers', {}]), says('Ya.'))
-+  const tool = vi.spyOn(ledger, 'booksToEnter').mockImplementation(async () => {
-+    await end()
-+    return []
-+  })
-+  expect(await askAssistant(null, 'Halo?')).toEqual({ ok: false, error: 'denied' })
-+  expect(tool).toHaveBeenCalledTimes(1)
-+  expect(requests).toHaveLength(1)
-+  await back()
-+  await nothingStored()
++  // Between two tools: the second does not run, and the model is not asked again. The first may still end well or not.
++  const tool = vi.spyOn(ledger, 'booksToEnter')
++  for (const rest of [async () => [], () => Promise.reject(new Error('redirect to /sign-in'))]) {
++    script(calls(['list_taxpayers', {}], ['list_taxpayers', {}]), says('Ya.'))
++    requests = []
++    tool.mockReset().mockImplementation(async () => {
++      await end()
++      return rest()
++    })
++    expect(await askAssistant(null, 'Halo?')).toEqual({ ok: false, error: 'denied' })
++    expect(tool).toHaveBeenCalledTimes(1)
++    expect(requests).toHaveLength(1)
++    await back()
++    await nothingStored()
++  }
 +
 +  // While the model thinks: its tools do not run, and its answer is not stored.
 +  tool.mockClear()
@@ -2367,7 +2371,7 @@ index 44b8d77..7ac6c1a 100644
 +    await nothingStored()
 +  }
 +  expect(tool).not.toHaveBeenCalled()
-+  expect(await costs()).toHaveLength(3)
++  expect(await costs()).toHaveLength(4)
 +})
 +
  test('nobody asks without being signed in', async () => {
@@ -2389,7 +2393,7 @@ Patch `src/modules/assistant/chat.ts`:
 
 ````diff
 diff --git a/src/modules/assistant/chat.ts b/src/modules/assistant/chat.ts
-index 66e0ec6..e2bae38 100644
+index 66e0ec6..2d85e84 100644
 --- a/src/modules/assistant/chat.ts
 +++ b/src/modules/assistant/chat.ts
 @@ -1,6 +1,6 @@
@@ -2410,7 +2414,12 @@ index 66e0ec6..e2bae38 100644
      const message = choices?.[0]?.message
      const calls: ToolCall[] = Array.isArray(message?.tool_calls) ? message.tool_calls : []
      if (calls.length === 0) {
-@@ -157,6 +160,7 @@ export async function askAssistant(
+@@ -154,9 +157,12 @@ export async function askAssistant(
+         const content = JSON.stringify(fits ? sent : { error: 'too many' })
+         messages.push({ role: 'tool', tool_call_id: call.id, content })
+       } catch (error) {
++        // A tool sends whoever is no longer signed in to the sign-in page, which is no failure.
++        if (!(await currentUser())) return refused('denied')
          console.error('a tool of the assistant failed:', error)
          return refused('ask.failed')
        }
@@ -2436,7 +2445,8 @@ Expected: everything passes, with no warning.
 Make each break, run the test file, quote the failure, and put the file back.
 
 1. Take the first check away, the one before `const message`. Expect both tests to fail.
-2. Take the second check away, the one after the `catch`. Expect both tests to fail, because the second tool ran.
+2. Take the check in the `catch` away. Expect both tests to fail with `ask.failed`.
+3. Take the last check away, the one after the `catch`. Expect both tests to fail, because the second tool ran.
 
 - [ ] **Step 5: Commit**
 
