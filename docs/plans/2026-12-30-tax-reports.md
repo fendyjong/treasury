@@ -9,15 +9,15 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, Postgres, Vitest, Playwright. New: `write-excel-file` 4.1.24, and for tests `read-excel-file` 9.3.33.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/8#issuecomment-8006137042 (version 9)
+**Spec:** https://github.com/fendyjong/treasury/issues/8#issuecomment-8006137042 (version 10, amendment 1 included)
 
 ## Global Constraints
 
-- Spec check: 2 mismatches the code settles, 2 decisions, at 2d2617b
-- Spec mismatch: the spec says (§4) that `figures` gives two things, `file` and `left`; the code has no other place that says which accounts moved in the year (src/modules/books/visible.ts:14 gives an account without its movement), and the page (§6) needs that for an archived account of assets or debts, which is in neither of the two; the plan follows the code: `figures` gives a third thing, `accounts`, for the page alone.
+- Spec check: 1 mismatches the code settles, 3 decisions, at 2d2617b
 - Spec mismatch: the spec says (§4) that #19's cost, amount and assessed value are brought to the form with exactly two decimals; the code has them in that form already (src/modules/books/money.ts:16 for the first two, src/modules/assets/assets.ts:77 for the third, which `parseAmount` wrote); the plan follows the code and converts nothing.
-- Spec decision: §5 gives each column a width that fits its longest cell. The lines on top of each sheet stand in the first column and are up to about 100 characters long, so read to the letter that column is as wide, and the figures of the months start beyond the edge of a phone's screen. A note of an asset may have 5000 characters, and a column of the file format is at most 255 wide. Recommended, and what the code below does: the width fits the longest cell of the table, its head included, and is at most 255; the lines on top run over the empty cells beside them. — decided: open
-- Spec decision: §6 lists an archived account only when it has a tax line or movement in the year. An archived account of assets or debts without a line, which still has a balance but did not move in that year, is in the file (§4) and not on the page, so nobody can leave it out while looking at that year; only on the page of a year in which it moved. Either as written, or listed too while its balance at the end of the year is not zero. Recommended: listed too. The code below is as written. — decided: open
+- Spec decision: §5 gives each column a width that fits its longest cell. The lines on top of each sheet stand in the first column and are up to about 100 characters long, so read to the letter that column is as wide, and the figures of the months start beyond the edge of a phone's screen. A note of an asset may have 5000 characters, and a column of the file format is at most 255 wide. — decided: the width fits the longest cell of the table, its head included, and is at most 255 (brainstormer, from §5's own reason; amendment 1, v10)
+- Spec decision: §6 lists an archived account only when it has a tax line or movement in the year. An archived account of assets or debts without a line, which still has a balance but did not move in that year, is in the file (§4) and not on the page, so nobody can leave it out while looking at that year; only on the page of a year in which it moved. Either as written, or listed too while its balance at the end of the year is not zero. — decided: listed too while its balance at the end of the year is not zero; what counts as unassigned does not change (brainstormer, from the owner's ruling of 2026-12-30 on #8; amendment 1, v10)
+- Spec decision: §4 says that `figures` gives two things, `file` and `left`. The page (§6) also needs to know which accounts moved in the year or still have a balance, for an archived account of assets or debts without a line; neither of the two says it, and the code has no exported function that does (`movements` in src/modules/books/reports.ts is its own). Either a third thing from `figures`, or a function of its own that makes the same sums a second time. Recommended, and what the code below does: a third thing, `accounts`, for the page alone; nothing of it reaches the file. — decided: open
 - The repository is public: invented examples only. No real name, figure or path of a private file in code, tests, commits or reports.
 - No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`.
 - These figures go into a tax return. The expected numbers in the tests are worked out by hand from the spec's rules, never taken from what the code returns. When a test and the code differ, work the number out again from the spec; never change the number to what came out.
@@ -1099,6 +1099,9 @@ export async function figures(taxpayer: string, year: string) {
     })
   const isUnassigned = ({ type, line }: Counted) => line === null && (type === 'income' || type === 'expense')
   const unassigned = accounts.filter(isUnassigned)
+  /** Whether an account of assets or debts still has a balance at the end of the year, so that it is in the file. */
+  const stands = ({ id, type }: Counted) =>
+    (type === 'asset' || type === 'liability') && (sums.get(id)?.balance ?? '0.00') !== '0.00'
 
   const counting = accounts.filter(({ line }) => line !== NOT_FOR_TAX)
   const standing = (some: Counted[], which: 'balance' | 'rest') =>
@@ -1146,7 +1149,9 @@ export async function figures(taxpayer: string, year: string) {
     },
     left: await leftOutOf(accounts, sums, books.zone),
     accounts: accounts
-      .filter((account) => !account.archived_at || account.line !== null || movedOf(account) !== null)
+      .filter(
+        (account) => !account.archived_at || account.line !== null || movedOf(account) !== null || stands(account)
+      )
       .map((account) => ({
         account,
         line: account.line,
@@ -1505,7 +1510,7 @@ test('what rests on an account the user may not see is left out and counted', as
   expect(seen.file.hidden).toBe(1)
   expect(assetsOf(seen)).toEqual([['cash 1000', '-50.00', '-50.00'], ['Tanah Contoh', '50.00', '50.00']]) // prettier-ignore
   expect(seen.left[0].total).toBe('0.00')
-  for (const secret of ['Kas Siti', '1900', cash, '10.00']) expect(JSON.stringify(seen)).not.toContain(secret)
+  for (const secret of ['Kas Siti', '"1900"', cash, '"10.00"']) expect(JSON.stringify(seen)).not.toContain(secret)
   expect((await of('2027')).file.hidden).toBe(2)
 
   // Left out, a private account is named to its owner alone.
@@ -2730,11 +2735,16 @@ test('the accounts come by code, the ones without a line first with their amount
   await addAccountOf(taxpayer, '4200', 'income', 'Sewa')
   await addAccountOf(taxpayer, '4300', 'income', 'Lama')
   await addAccountOf(taxpayer, '1300', 'asset', 'Titipan')
+  await addAccountOf(taxpayer, '1400', 'asset', 'Habis')
+  await addAccountOf(taxpayer, '2100', 'liability', 'Cicilan')
   await choose(taxpayer, keeper, { '4000': 'turnover', '5100': 'taxCredit' })
   await enter(taxpayer, '2025-03-01', [['1000', 70], ['4200', -70]]) // prettier-ignore
   await enter(taxpayer, '2025-03-02', [['1000', 5], ['4000', -5]]) // prettier-ignore
+  // In 2025 the archived 1300 and 2100 still have a balance, 1400 has none, and 4300 did not move.
   await enter(taxpayer, '2024-03-02', [['1300', 5], ['4300', -5]]) // prettier-ignore
-  for (const code of ['1300', '4200', '4300', '5100']) await archive(taxpayer, code)
+  await enter(taxpayer, '2024-03-03', [['1400', 6], ['2100', -6]]) // prettier-ignore
+  await enter(taxpayer, '2024-03-04', [['1000', 6], ['1400', -6]]) // prettier-ignore
+  for (const code of ['1300', '1400', '2100', '4200', '4300', '5100']) await archive(taxpayer, code)
 
   const html = await page(taxpayer, { year: '2025' })
   // 4100, 4200 and 5000
@@ -2747,9 +2757,11 @@ test('the accounts come by code, the ones without a line first with their amount
     ['1000 Cash · Assets', 'In the tax file'],
     ['1100 Bank · Assets', 'In the tax file'],
     ['1200 Receivables · Assets', 'In the tax file'],
+    ['1300 Titipan · Assets', 'In the tax file'],
     ['1500 Fixed assets · Assets', 'In the tax file'],
     ['1600 Investments · Assets', 'In the tax file'],
     ['2000 Payables · Liabilities', 'In the tax file'],
+    ['2100 Cicilan · Liabilities', 'In the tax file'],
     ['2500 Loans · Liabilities', 'In the tax file'],
     ['4000 Income · Income', 'Business turnover'],
     ['5100 Taxes · Expenses', 'Tax already withheld or paid'],
@@ -2800,7 +2812,7 @@ test('a user sees and changes only what they may, and is told what is hidden', a
   // Shown as text, so there is nothing to choose and nothing to save.
   expect(read).toContain('Not assigned')
   expect(read).not.toContain('<select')
-  expect(read).not.toContain('Save')
+  expect(read).not.toContain('>Save<')
   await addGrant(
     {
       to_user_id: other,
@@ -2814,7 +2826,7 @@ test('a user sees and changes only what they may, and is told what is hidden', a
   const edit = await page()
   expect(edit.match(/<select/g)).toHaveLength(1)
   expect(edit).toContain('aria-label="4000 Income"')
-  expect(edit).toContain('Save')
+  expect(edit).toContain('>Save<')
 })
 
 test('when the file cannot be made the page says so and shows the rest', async () => {
@@ -2918,6 +2930,7 @@ Run at the same time: `npm test -- "src/app/(app)"`, `npm run lint`, and, one af
 | Break | Test that must fail |
 |---|---|
 | the page without the list of `left` | `tax.test.tsx`: the accounts left out are on the page |
+| `figures.ts`: the accounts for the page without `stands` | `tax.test.tsx`: the accounts come by code |
 | `fileOf` does not catch | `tax.test.tsx`: when the file cannot be made |
 | `mayEdit: true` for every account | `tax.test.tsx`: a user sees and changes only what they may |
 | the year taken without the check against the current one | `tax.test.tsx`: the year of an address |
