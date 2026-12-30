@@ -1,5 +1,5 @@
 import { db } from '@/db/client'
-import { addGrant, addTaxpayerOf, connectionsWait, signInAs } from '@/modules/access/test-support'
+import { addGrant, addHousehold, addTaxpayerOf, addUser, connectionsWait, signInAs } from '@/modules/access/test-support'
 import { openBooksOfKeeper } from '@/modules/books/test-support'
 import { today } from '@/modules/books/today'
 import { sql } from 'kysely'
@@ -331,15 +331,16 @@ test('nobody sees assets without the right, and an asset only under its own taxp
   expect(await ownerOf(taxpayer)).toBeNull()
 })
 
-test('the taxpayers whose assets a user may view are found in their household, by keeper and by grant', async () => {
+test('the taxpayers whose assets a user may view are found by keeper, and by grant in another household', async () => {
   const names = async () => (await ownersToView()).map(({ name }) => name)
   await addTaxpayerOf(keeper, household, 'Warung Contoh')
   expect(await names()).toEqual(['Toko Contoh', 'Warung Contoh'])
-  await signInAs(other)
+  const away = await addUser(await addHousehold())
+  await signInAs(away)
   expect(await names()).toEqual([])
-  await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, ['books.entry.view'])
+  await addGrant({ to_user_id: away, given_by: keeper, taxpayer_id: taxpayer }, ['books.entry.view'])
   expect(await names()).toEqual([])
-  await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, ['assets.asset.view'])
+  await addGrant({ to_user_id: away, given_by: keeper, taxpayer_id: taxpayer }, ['assets.asset.view'])
   expect(await ownersToView()).toEqual([
     {
       id: taxpayer,
