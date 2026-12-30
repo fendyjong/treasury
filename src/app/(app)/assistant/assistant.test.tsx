@@ -62,6 +62,9 @@ async function render() {
   let html = ''
   for await (const chunk of prelude) html += chunk
   expect(html).not.toContain(KEY)
+  const [stored] = await db.selectFrom('assistant_settings').select('key_sealed').execute()
+  for (const encoding of ['hex', 'base64', 'latin1'] as const)
+    if (stored) expect(html).not.toContain(stored.key_sealed!.toString(encoding))
   return html.replaceAll('<!-- -->', '')
 }
 

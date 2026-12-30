@@ -72,7 +72,8 @@ test('a household enters its key, picks a model, finds both again, and removes t
 
   const texts = await sent()
   expect(texts.some((text) => text.includes('rima'))).toBe(true)
-  expect(texts.filter((text) => text.includes(KEY))).toEqual([])
+  // Neither the key nor the row that holds it sealed.
+  expect(texts.filter((text) => text.includes(KEY) || text.includes('key_sealed'))).toEqual([])
 })
 
 test('the picker follows a model that was picked elsewhere', async ({ page, context }) => {
