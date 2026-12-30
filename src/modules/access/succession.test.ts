@@ -223,6 +223,22 @@ describe('when the only admin of a household is switched off', () => {
     expect(await role(ari)).toBe('reader')
     expect(await events('role_set')).toEqual([])
   })
+
+  test('a second admin who gives up the role at that moment is not counted', async () => {
+    await setSuccessor(siti, ari)
+    await db.updateTable('users').set({ role: 'admin' }).where('id', '=', budi).execute()
+    let switching
+    await db.transaction().execute(async (trx) => {
+      await trx.selectFrom('households').select('id').where('id', '=', household).forNoKeyUpdate().execute()
+      await trx.updateTable('users').set({ role: 'manager' }).where('id', '=', budi).execute()
+      switching = sitiIsSwitchedOff()
+      // Without the lock it would end here, having counted Budi.
+      await Promise.race([switching, connectionsWait(1)])
+    })
+    await switching
+    expect(await user(siti)).toBeUndefined()
+    expect([await role(ari), await role(budi)]).toEqual(['admin', 'manager'])
+  })
 })
 
 test('an heir who is switched off at that moment is passed over', async () => {

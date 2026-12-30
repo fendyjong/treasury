@@ -369,6 +369,23 @@ test('the only admin moves away only when nobody who can sign in is left behind'
   expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
 })
 
+test('an admin stays when the other one gives up the role at the moment of the move', async () => {
+  await addAbleUser(await addHousehold(), { username: 'tuti' })
+  const siti = await addAbleUser(household)
+  expect(await proposeJoin('tuti')).toEqual(waits)
+  let moving
+  await db.transaction().execute(async (trx) => {
+    await trx.selectFrom('households').select('id').where('id', '=', household).forNoKeyUpdate().execute()
+    await trx.updateTable('users').set({ role: 'manager' }).where('id', '=', siti).execute()
+    moving = everybodyApproves()
+    // Without the lock it would end here, having counted Siti.
+    await Promise.race([moving, connectionsWait(1)])
+  })
+  await moving
+  expect((await requests())[0].outcome).toBe('lapsed')
+  expect(await user(budi)).toMatchObject({ household_id: household, role: 'admin' })
+})
+
 test('joining a household that is gone lapses', async () => {
   const there = await addHousehold()
   const tuti = await addAbleUser(there, { username: 'tuti' })

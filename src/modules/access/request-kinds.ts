@@ -191,6 +191,7 @@ export async function proposeJoin(typed: string): Promise<Proposed> {
     if (!there.able) throw new Refusal('users.notFound')
     const { id: own } = await householdOf(trx, proposer)
     if (there.household_id === own) throw new Refusal('move.sameHousehold')
+    // Without the lock, only to refuse early: `joinHousehold` counts again under it.
     if (await leavesNoAdmin(trx, proposer, own)) throw new Refusal('role.lastAdmin')
     const detail = { username: there.username, household: there.household }
     const asked = await householdApproversOf(trx, there.household_id)

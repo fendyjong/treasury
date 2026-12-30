@@ -6,7 +6,7 @@ const roles = ['admin', 'manager', 'reader'] as const
 /** What a user may do in their own household. `decide.ts` says what each may. */
 export type Role = (typeof roles)[number]
 
-/** Whoever counts a household's admins holds this lock, and takes it after the users it locks. */
+/** Whoever changes something because of a count of the able admins holds this lock, taken after the users it locks. */
 export const lockHousehold = (trx: Trx, household: string) =>
   trx.selectFrom('households').select('id').where('id', '=', household).forNoKeyUpdate().execute()
 
