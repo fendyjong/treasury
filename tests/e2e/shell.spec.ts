@@ -43,3 +43,12 @@ test('on a phone the menu button opens the navigation', async ({ page }) => {
   await expect(page).toHaveURL('/books')
   await expect(entries(page)).toHaveCount(0)
 })
+
+test('on a phone the way to the own account closes the menu', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Buka navigasi' }).click()
+  await page.getByRole('navigation').locator('a[href="/account"]').click()
+  await expect(page).toHaveURL('/account')
+  await expect(page.getByRole('button', { name: 'Tutup navigasi' })).toHaveCount(0)
+})
