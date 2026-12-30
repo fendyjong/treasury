@@ -134,6 +134,9 @@ export interface BooksAccounts {
   name: string
   owner_user_id: string | null
   private: Generated<boolean>
+  tax_line: string | null
+  tax_line_at: Timestamp | null
+  tax_line_by: string | null
   taxpayer_id: string
   type: string
 }

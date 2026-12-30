@@ -101,7 +101,8 @@ How to run treasury for real is in [operations.md](operations.md).
   browser tests `scripts/e2e.mjs` starts `tests/e2e/openrouter-stand-in.mjs` and names it in `OPENROUTER_URL`.
 - Browser tests run at the same time against one app and one database. Each makes its own users and records, asserts only
   on those, and never empties a table or counts on one being empty. `createUser` and `setUpAndSignIn` of
-  `tests/e2e/helpers.ts` make a user and sign them in.
+  `tests/e2e/helpers.ts` make a user and sign them in. Two users in one test need two browser contexts: clearing the
+  cookies does not sign a user out reliably, because pages fetched ahead put the session cookie back.
 - A date or time is always shown with an explicit time zone, which the server component picks and hands to a client
   component; neither the server's nor the browser's own is relied on. A calendar day without a time stays the text
   `YYYY-MM-DD`, also when it is read from the database.

@@ -1,6 +1,6 @@
 import { db } from '@/db/client'
 import type { DB } from '@/db/types'
-import { can, requireUser, type User } from '@/modules/access/check'
+import { AccessDenied, can, requireUser, type User } from '@/modules/access/check'
 import { removeRecordGrants, type RecordRef } from '@/modules/access/grants'
 import { cleanName } from '@/modules/access/username'
 import { sql, type Transaction } from 'kysely'
@@ -180,4 +180,19 @@ export async function removeAccount(taxpayer: string, id: string): Promise<Answe
 
 export async function unarchiveAccount(taxpayer: string, id: string): Promise<Answer> {
   return onAccount(taxpayer, id, mayRemove, (trx) => change(trx, id, { archived_at: null }))
+}
+
+/**
+ * Stores what an account counts as in the tax reports, and who said so when it does not count at all. The part `tax`
+ * calls it, which has checked the line, asked for the permission and locked the books.
+ */
+export async function setTaxLine(account: string, line: string | null, user: string, trx: Transaction<DB>) {
+  const isLeftOut = line === 'notForTax'
+  const { ok } = await change(trx, account, {
+    tax_line: line,
+    tax_line_by: isLeftOut ? user : null,
+    tax_line_at: isLeftOut ? new Date() : null,
+  })
+  // Thrown, so that the lines chosen with this one are not stored either.
+  if (!ok) throw new AccessDenied(`the account ${account} is gone`)
 }

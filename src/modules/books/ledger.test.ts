@@ -41,7 +41,13 @@ const accounts = () =>
     .execute()
 
 test('opens the books with the twelve accounts, named in the language of the moment', async () => {
-  expect(await booksOf(taxpayer)).toMatchObject({ currency: null, suggestedCurrency: 'IDR', zone: 'Asia/Jakarta' })
+  expect(await booksOf(taxpayer)).toMatchObject({
+    currency: null,
+    suggestedCurrency: 'IDR',
+    zone: 'Asia/Jakarta',
+    country: 'ID',
+    kind: 'person',
+  })
   expect(await openBooks(taxpayer, ' idr ')).toEqual(ok)
   expect(await ledgers()).toEqual([{ taxpayer_id: taxpayer, currency: 'IDR', opened_by: keeper }])
   const cash = { type: 'asset', is_cash: true, flow: 'operating', owner_user_id: keeper, private: false }

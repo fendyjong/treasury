@@ -59,4 +59,5 @@ Rulings that hold across every sector. One line each, ending with the issue that
 | [`files`](sectors/files.md) | Files attached to records: storage, viewing, and who sees them |
 | [`assets`](sectors/assets.md) | Asset records and their history, what the journal says about them, and the yearly list |
 | [`documents`](sectors/documents.md) | Papers of people and households, their scans, and the warning before they run out |
+| [`tax`](sectors/tax.md) | The figures for the monthly and yearly tax reports, and the spreadsheet |
 | [`assistant`](sectors/assistant.md) | A household's key for the AI service, the model, and what each user spent |
