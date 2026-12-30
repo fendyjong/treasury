@@ -17,6 +17,7 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - Each taxpayer's books have one currency, set when they are opened. (ruled 2026-12-24, #5)
 - An entry can be changed or cancelled at any time, and every earlier version is kept and shown. Months are not closed. (ruled 2026-12-24, #5)
 - The cash-flow report is made the direct way: movements on cash accounts, grouped by the other side of the entry. (ruled 2026-12-24, #5)
+- The lines of the journal form are a table with a header row and a row of totals, with its fields in the cells; no other form takes that look. (ruled 2026-12-30, #43)
 
 ## How it is built
 

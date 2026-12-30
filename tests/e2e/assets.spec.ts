@@ -35,8 +35,9 @@ async function fillEntry(page: Page, books: string, date: string, description: s
   const entry = page.getByRole('form', { name: 'Jurnal baru' })
   await entry.getByLabel('Tanggal').fill(date)
   await entry.getByLabel('Keterangan').fill(description)
+  const rows = entry.getByRole('row').filter({ has: page.getByLabel('Akun') })
   for (const [index, { account, debit, credit }] of lines.entries()) {
-    const line = entry.getByRole('listitem').nth(index)
+    const line = rows.nth(index)
     await line.getByLabel('Akun').selectOption({ label: account })
     if (debit) await line.getByLabel('Debit').fill(debit)
     if (credit) await line.getByLabel('Kredit').fill(credit)
@@ -90,7 +91,11 @@ test('an asset from its purchase to its sale, with its files, a payment and an a
   const paid = payment.getByLabel('Aset', { exact: true })
   await paid.selectOption({ label: 'Tanah Contoh (2023)' })
   // An account that takes no asset clears the choice, so it does not come back with the next one.
-  const account = payment.getByRole('listitem').first().getByLabel('Akun')
+  const account = payment
+    .getByRole('row')
+    .filter({ has: page.getByLabel('Akun') })
+    .first()
+    .getByLabel('Akun')
   await account.selectOption({ label: '1000 Kas' })
   await expect(paid).toHaveCount(0)
   await account.selectOption({ label: '5100 Pajak' })
@@ -132,6 +137,32 @@ test('an asset from its purchase to its sale, with its files, a payment and an a
   await expect(row).toContainText('Dijual pada 2024')
   await expect(row).toContainText('1.500.000,00')
   await expect(row).toContainText('900.000,00')
+})
+
+test('on a phone the fields of a new asset are as wide as the screen and stay in view beside the lines', async ({
+  page,
+}) => {
+  const books = await openBooks(page, await createUser())
+  await page.setViewportSize({ width: 375, height: 800 })
+  const entry = await fillEntry(page, books, '2023-03-01', 'Beli tanah', [
+    { account: '1500 Aset tetap', debit: '5' },
+    { account: '1000 Kas', credit: '5' },
+  ])
+  await entry.getByLabel('Aset', { exact: true }).selectOption({ label: 'Aset baru' })
+  const scrolled = (left: number) =>
+    entry.getByRole('table').evaluate((table, left) => {
+      const box = table.parentElement!.parentElement!
+      box.scrollLeft = left
+      return box.scrollLeft
+    }, left)
+  const name = entry.getByLabel('Nama aset')
+  for (const left of [0, 200]) {
+    expect(await scrolled(left)).toBe(left)
+    const { x, width } = (await name.boundingBox())!
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(x + width).toBeLessThanOrEqual(375)
+    expect(width).toBeGreaterThan(280)
+  }
 })
 
 test('files: a wrong one does not stop the others, a removal asks first, and who only views gets no button', async ({
