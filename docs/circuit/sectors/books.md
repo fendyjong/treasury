@@ -18,7 +18,7 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - An entry can be changed or cancelled at any time, and every earlier version is kept and shown. Months are not closed. (ruled 2026-12-24, #5)
 - The cash-flow report is made the direct way: movements on cash accounts, grouped by the other side of the entry. (ruled 2026-12-24, #5)
 - The lines of the journal form are a table with a header row and a row of totals, with its fields in the cells; no other form takes that look. (ruled 2026-12-30, #43)
-- Every report, and every list that has amounts, has an overview at its top: two to four boxes with the key figures of the table below, each with last year's figure for the same period and the change in percent. (ruled 2026-12-30, #46)
+- Every report, and every list that has amounts, has an overview at its top: two to four boxes with the key figures of the table below, each with last year's figure for the same period and the change in percent. The household's combined reports, the page of one asset and the tax page have none. (ruled 2026-12-30, #46)
 - A change for the better shows in jade and one for the worse in rose, never by colour alone; a figure that is neither better nor worse has no colour. (ruled 2026-12-30, #46)
 
 ## How it is built
