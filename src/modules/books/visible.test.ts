@@ -157,6 +157,28 @@ test('a hidden entry without cash is not counted under the cash flow', async () 
   expect(await hiddenCount({ taxpayer, cashOnly: true })).toBe(0)
 })
 
+test('a report counts what is hidden up to its last day, and the cash flow only what has cash', async () => {
+  await enter(taxpayer, '2026-03-01', [
+    ['1000', 5],
+    ['4000', -5],
+  ])
+  await enter(taxpayer, '2026-03-02', [
+    ['5000', 5],
+    ['2000', -5],
+  ])
+  await enter(taxpayer, '2027-01-01', [
+    ['1000', 5],
+    ['4000', -5],
+  ])
+  await db.deleteFrom('access_grants').where('to_user_id', '=', other).execute()
+  await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, ['books.report.view'])
+  await signInAs(other)
+  const dates = { ...year, asOf: year.to }
+  expect(await hiddenFrom('cash-flow', taxpayer, dates)).toBe(1)
+  expect(await hiddenFrom('profit-loss', taxpayer, dates)).toBe(2)
+  expect(await hiddenFrom('balance-sheet', taxpayer, dates)).toBe(2)
+})
+
 test('reports without the journal: neither stands in for the other', async () => {
   const entry = await enter(taxpayer, '2026-03-01', [
     ['1000', 5],

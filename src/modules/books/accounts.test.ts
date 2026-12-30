@@ -14,13 +14,17 @@ import {
   unarchiveAccount,
 } from './accounts'
 import { cancelEntry, saveEntry } from './entries'
-import { openBooks } from './ledger'
+import { booksOf, openBooks } from './ledger'
 import { accountId, addPrivateCash, enter, fieldsOf, openBooksOfKeeper } from './test-support'
 import { resourceOf } from './visible'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
 vi.mock('next-intl/server', () => import('./test-support'))
+vi.mock('./ledger', async (original) => {
+  const ledger = await original<typeof import('./ledger')>()
+  return { ...ledger, booksOf: vi.fn(ledger.booksOf) }
+})
 
 const BOOKKEEPING = [
   'books.account.create',
@@ -59,6 +63,16 @@ test('adds an account, trimmed', async () => {
   expect(await stored('1300')).toMatchObject({ name: 'Piutang Lain', type: 'asset', is_cash: false, flow: 'operating' })
   expect(await add({ code: 'A.1-b', type: 'liability', isCash: true, flow: 'financing' })).toEqual(ok)
   expect(await stored('A.1-b')).toMatchObject({ type: 'liability', is_cash: false, owner_user_id: null })
+})
+
+test('the name of an account is stored without a NUL character', async () => {
+  expect(await add({ name: '\0Piutang\0 Lain' })).toEqual(ok)
+  expect(await stored('1300')).toMatchObject({ name: 'Piutang Lain' })
+})
+
+test('access that ends while an account is added is a refusal', async () => {
+  vi.mocked(booksOf).mockResolvedValueOnce(null)
+  expect(await add()).toEqual(refused('denied'))
 })
 
 test('refuses a code or a name that breaks its rule, a code in use, and what the form does not offer', async () => {

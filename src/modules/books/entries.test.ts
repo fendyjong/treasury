@@ -78,6 +78,16 @@ test('a new entry gets the next number, its texts trimmed and an empty memo as n
   ])
 })
 
+test('a NUL character is taken out of a description and a memo', async () => {
+  const fields = await fieldsOf(taxpayer, '2026-03-01', sale(), { description: '\0 Con\0toh \0' })
+  fields.lines[0].memo = '\0 tu\0nai'
+  fields.lines[1].memo = '\0'
+  expect(await saveEntry(fields)).toMatchObject({ ok: true })
+  expect(await versions()).toMatchObject([{ description: 'Contoh' }])
+  const memos = await db.selectFrom('books_lines').select('memo').orderBy('position').execute()
+  expect(memos).toEqual([{ memo: 'tunai' }, { memo: null }])
+})
+
 test('each taxpayer has numbers of their own', async () => {
   await save()
   const second = await addTaxpayerOf(keeper, household)
