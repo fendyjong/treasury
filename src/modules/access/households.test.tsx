@@ -196,6 +196,26 @@ test('adds a person and a business, kept by the user, and writes the events', as
   expect(written[0].detail).toEqual({ taxpayer: id })
 })
 
+test.each(['reader', 'manager'])('a %s adds the record that is themselves, once, and nothing else', async (role) => {
+  await db.updateTable('users').set({ role }).where('id', '=', siti).execute()
+  await signInAs(siti)
+  const form = await page()
+  expect(form).toContain('<input type="hidden" name="kind" value="person"/>')
+  expect(form).toContain('<input type="hidden" name="isSelf" value="on"/>')
+  expect(form).not.toContain('<select')
+  expect(form).not.toContain('This is me')
+
+  expect(await add({ name: 'Joko Contoh', kind: 'person' })).toEqual(denied)
+  expect(await add({ name: 'Toko Contoh', kind: 'business', isSelf: 'on' })).toEqual(denied)
+  expect(await taxpayers()).toEqual([])
+  expect(await add({ name: 'Siti Contoh', kind: 'person', isSelf: 'on' })).toEqual({ ok: true })
+  expect(await add({ name: 'Siti Lagi', kind: 'person', isSelf: 'on' })).toEqual(denied)
+  expect(await taxpayers()).toEqual([
+    { household_id: household, keeper_user_id: siti, name: 'Siti Contoh', kind: 'person', is_self: true },
+  ])
+  expect(await page()).not.toContain('Add taxpayer')
+})
+
 test('a second record of oneself and an unknown kind are denied, and nothing is stored', async () => {
   await add({ name: 'Budi Contoh', kind: 'person', isSelf: 'on' })
   expect(await add({ name: 'Budi Lagi', kind: 'person', isSelf: 'on' })).toEqual(denied)
