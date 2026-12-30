@@ -22,10 +22,14 @@ function apart(script: string, args: string[] = [], env: Partial<NodeJS.ProcessE
   )
   return { status, stdout, stderr }
 }
+/** Asked here too, so that a script that finds no network of its own where there is one does not pass. */
+const GIVEN =
+  spawnSync('unshare', ['--user', '--map-current-user', '--net', '--keep-caps', 'sh', '-c', 'ip link set lo up'])
+    .status === 0
 /** A computer that gives a network of its own says nothing. GitHub's gives none, and there one line says so. */
 const isApart = (stderr: string) => {
-  expect(['', NO_NETWORK]).toContain(stderr)
-  return stderr === ''
+  expect(stderr).toBe(GIVEN ? '' : NO_NETWORK)
+  return GIVEN
 }
 const QUERY = `
   const client = new (require('pg').Client)({ connectionString: process.env.DATABASE_URL })
@@ -74,14 +78,15 @@ test('a connection that outlives the command does not hold it', () => {
 
 test('where the computer gives no network of its own the command runs all the same, and one line says so', () => {
   writeFileSync(path.join(folder, 'unshare'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-  const { status, stdout, stderr } = apart(
-    'console.log(process.env.DATABASE_URL === process.argv[1])',
-    [process.env.DATABASE_URL!],
-    {
-      PATH: `${folder}:${process.env.PATH}`,
-    }
-  )
-  expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: 'true\n', stderr: NO_NETWORK })
+  const { status, stdout, stderr } = apart('console.log(process.env.DATABASE_URL)', [], {
+    PATH: `${folder}:${process.env.PATH}`,
+    DATABASE_URL: 'postgres://elsewhere/treasury_x',
+  })
+  expect({ status, stdout, stderr }).toEqual({
+    status: 0,
+    stdout: 'postgres://elsewhere/treasury_x\n',
+    stderr: NO_NETWORK,
+  })
 })
 
 test('without an address, or a place for its socket, nothing runs', () => {
@@ -90,7 +95,7 @@ test('without an address, or a place for its socket, nothing runs', () => {
 
   const long = mkdtempSync(path.join(folder, 'x'.repeat(100)))
   const { status, stdout, stderr } = apart('console.log("ran")', [], { TMPDIR: long })
-  if (stderr === NO_NETWORK) return
+  if (!GIVEN) return
   expect([status, stdout]).toEqual([1, ''])
   expect(stderr).toMatch(/^apart: .*\n$/)
   expect(readdirSync(long)).toEqual([])
