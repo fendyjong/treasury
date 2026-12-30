@@ -2,7 +2,7 @@ import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
 import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AccessDenied, can } from './check'
 import { proposeSwitch } from './request-kinds'
 import { answer, settle } from './requests'
@@ -165,6 +165,64 @@ test('without a successor the books stay with the user who was switched off', as
   const shop = await addTaxpayerOf(siti, household)
   await sitiGoes()
   expect(await keeperOf(shop)).toBe(siti)
+})
+
+describe('when the only admin of a household is switched off', () => {
+  const role = async (id: string) => (await user(id))?.role
+  let ari: string
+  beforeEach(async () => {
+    await db.updateTable('users').set({ role: 'manager' }).where('id', '=', budi).execute()
+    ari = await addAbleUser(household, { role: 'reader' })
+  })
+  // Ari and Budi are both there, so Ari is asked and answers.
+  async function sitiIsSwitchedOff() {
+    await proposeSwitch('siti', 'off')
+    const [{ id }] = await requests()
+    await signInAs(ari)
+    await answer(id, 'approve')
+  }
+  const after = () => ({ household, role: 'admin', after: siti })
+
+  test.each(['switched off', 'deleted'])(
+    'the heir of the household becomes one, also when the user is %s',
+    async (how) => {
+      if (how === 'switched off') await addTaxpayerOf(siti, household)
+      await setSuccessor(siti, ari)
+      await sitiIsSwitchedOff()
+      expect((await user(siti)) === undefined).toBe(how === 'deleted')
+      expect([await role(ari), await role(budi)]).toEqual(['admin', 'manager'])
+      expect(await events('role_set')).toEqual([{ actor: ari, subject: ari, detail: after() }])
+    }
+  )
+
+  test('the heir is the first able user along the chain', async () => {
+    const gone = await addAbleUser(elsewhere, { switched_off_at: new Date(), successor_user_id: ari })
+    await setSuccessor(siti, gone)
+    await sitiIsSwitchedOff()
+    expect(await role(ari)).toBe('admin')
+  })
+
+  test.each(['of another household', 'none'])(
+    'an heir %s leaves the household without an admin, and nothing fails',
+    async (heir) => {
+      const shop = await addTaxpayerOf(siti, household)
+      if (heir !== 'none') await setSuccessor(siti, jauh)
+      await db.updateTable('users').set({ role: 'reader' }).where('id', '=', jauh).execute()
+      await sitiIsSwitchedOff()
+      expect((await user(siti))!.switched_off_at).not.toBeNull()
+      expect(await keeperOf(shop)).toBe(heir === 'none' ? siti : jauh)
+      expect([await role(ari), await role(budi), await role(jauh)]).toEqual(['reader', 'manager', 'reader'])
+      expect(await events('role_set')).toEqual([])
+    }
+  )
+
+  test('with a second admin, or for a user who is none, no role changes', async () => {
+    await setSuccessor(siti, ari)
+    await db.updateTable('users').set({ role: 'admin' }).where('id', '=', budi).execute()
+    await sitiIsSwitchedOff()
+    expect(await role(ari)).toBe('reader')
+    expect(await events('role_set')).toEqual([])
+  })
 })
 
 test('an heir who is switched off at that moment is passed over', async () => {

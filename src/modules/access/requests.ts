@@ -9,8 +9,8 @@ import { steps } from './request-kinds'
 import { ANSWER_TIME, outcome, SILENCE_TIME, tally, type Asked, type Outcome } from './request-outcome'
 import { isAlive } from './reset'
 
-// This module and `check.ts`, `request-kinds.ts`, `succession.ts` and `reset.ts` import each other. None uses another
-// while it loads.
+// This module and `check.ts`, `request-kinds.ts`, `succession.ts`, `roles.ts` and `reset.ts` import each other. None uses
+// another while it loads.
 
 export type Trx = Transaction<DB>
 export type Request = Selectable<AccessRequests>
@@ -60,6 +60,7 @@ type PeopleEvent = {
     | 'taxpayer_handed_over'
     | 'taken_over'
     | 'setup_code_made'
+    | 'role_set'
   /** Null when time caused it. */
   actor: string | null
   subject?: string | null
