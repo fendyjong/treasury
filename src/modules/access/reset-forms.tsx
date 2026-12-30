@@ -6,7 +6,8 @@ import { FormError } from '@/components/ui/form-error'
 import { PendingButton } from '@/components/ui/pending-button'
 import { useTranslations } from 'next-intl'
 import { useActionState } from 'react'
-import { PeopleAnswerText, usePeopleForm, type PeopleAction } from './people-form'
+import { useToldClosed } from './closed-notice'
+import { isClosed, PeopleAnswerText, usePeopleForm, type PeopleAction } from './people-form'
 import { approveReset, askReset, finishReset, refuseReset, startAgain, stopReset } from './reset-actions'
 import { SetupLastStep, type NewKey } from './setup-form'
 
@@ -65,7 +66,8 @@ const answerReset: PeopleAction = (previous, form) =>
 export function ResetAnswerForm({ user, about }: { user: string; about: string }) {
   const t = useTranslations('account.reset')
   const people = useTranslations('people.requests')
-  const { answer, typed, submit, pending } = usePeopleForm(answerReset)
+  const say = useToldClosed()
+  const { answer, typed, submit, pending } = usePeopleForm(answerReset, undefined, (answer) => say(isClosed(answer)))
   const isWrong = answer?.ok === false && answer.error === 'reset.codeWrong'
 
   return (

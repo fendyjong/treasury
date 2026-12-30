@@ -2,6 +2,7 @@ import { Subheading } from '@/components/catalyst/heading'
 import { Strong, Text } from '@/components/catalyst/text'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireUser } from '@/modules/access/check'
+import { ClosedNotice } from '@/modules/access/closed-notice'
 import { resetsToAnswer } from '@/modules/access/people-data'
 import { newUsers } from '@/modules/access/request-kinds'
 import { openRequests, type OpenRequest } from '@/modules/access/requests'
@@ -66,74 +67,76 @@ export default async function RequestsPage() {
     <>
       <PageHeader title={t('requests.title')} />
       <div className="mt-8 space-y-10">
-        <section aria-label={t('requests.waiting')}>
-          <Subheading>{t('requests.waiting')}</Subheading>
-          {resets.length > 0 && (
-            <ul className="mt-4 max-w-xl space-y-6">
-              {resets.map(({ user, person, username }) => {
-                const about = account('resetRequest', { person, username })
-                return (
-                  <li key={user} className="space-y-2">
-                    <Text>
-                      <Strong>{about}</Strong>
-                    </Text>
-                    <ResetAnswerForm user={user} about={about} />
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-          {list(
-            'asked',
-            ({ id }, about) => (
-              <AnswerForm id={id} about={about} />
-            ),
-            resets.length > 0
-          )}
-        </section>
-
-        <section aria-label={t('requests.aboutYou')}>
-          <Subheading>{t('requests.aboutYou')}</Subheading>
-          {isReset && (
-            <div className="mt-4 max-w-xl space-y-2">
-              <Text>
-                <Strong>{account('reset.aboutYou')}</Strong>
-              </Text>
-              <StopForm about={account('reset.aboutYou')} />
-            </div>
-          )}
-          {list(
-            'subject',
-            ({ id, kind, objected, anybodyAsked }, about) =>
-              kind === 'user_off' &&
-              !objected && (
-                <>
-                  <Text>{t(anybodyAsked ? 'requests.objectHint' : 'requests.objectAlone')}</Text>
-                  <ObjectForm id={id} about={about} />
-                </>
+        <ClosedNotice>
+          <section aria-label={t('requests.waiting')}>
+            <Subheading>{t('requests.waiting')}</Subheading>
+            {resets.length > 0 && (
+              <ul className="mt-4 max-w-xl space-y-6">
+                {resets.map(({ user, person, username }) => {
+                  const about = account('resetRequest', { person, username })
+                  return (
+                    <li key={user} className="space-y-2">
+                      <Text>
+                        <Strong>{about}</Strong>
+                      </Text>
+                      <ResetAnswerForm user={user} about={about} />
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            {list(
+              'asked',
+              ({ id }, about) => (
+                <AnswerForm id={id} about={about} />
               ),
-            isReset
-          )}
-        </section>
+              resets.length > 0
+            )}
+          </section>
 
-        <section aria-label={t('requests.yours')}>
-          <Subheading>{t('requests.yours')}</Subheading>
-          {list('proposer', ({ id }, about) => (
-            <WithdrawForm id={id} about={about} />
-          ))}
-          {added.length > 0 && (
-            <ul className="mt-6 max-w-xl space-y-6">
-              {added.map(({ id, name, username }) => (
-                <li key={id} className="space-y-2">
-                  <Text>
-                    <Strong>{name}</Strong> ({username})
-                  </Text>
-                  <SetupCodeForm id={id} name={name} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+          <section aria-label={t('requests.aboutYou')}>
+            <Subheading>{t('requests.aboutYou')}</Subheading>
+            {isReset && (
+              <div className="mt-4 max-w-xl space-y-2">
+                <Text>
+                  <Strong>{account('reset.aboutYou')}</Strong>
+                </Text>
+                <StopForm about={account('reset.aboutYou')} />
+              </div>
+            )}
+            {list(
+              'subject',
+              ({ id, kind, objected, anybodyAsked }, about) =>
+                kind === 'user_off' &&
+                !objected && (
+                  <>
+                    <Text>{t(anybodyAsked ? 'requests.objectHint' : 'requests.objectAlone')}</Text>
+                    <ObjectForm id={id} about={about} />
+                  </>
+                ),
+              isReset
+            )}
+          </section>
+
+          <section aria-label={t('requests.yours')}>
+            <Subheading>{t('requests.yours')}</Subheading>
+            {list('proposer', ({ id }, about) => (
+              <WithdrawForm id={id} about={about} />
+            ))}
+            {added.length > 0 && (
+              <ul className="mt-6 max-w-xl space-y-6">
+                {added.map(({ id, name, username }) => (
+                  <li key={id} className="space-y-2">
+                    <Text>
+                      <Strong>{name}</Strong> ({username})
+                    </Text>
+                    <SetupCodeForm id={id} name={name} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </ClosedNotice>
       </div>
     </>
   )
