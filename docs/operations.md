@@ -8,7 +8,7 @@
 >
 > Never put either on Google Drive. Whoever has `RESTIC_PASSWORD` can read every backup. **Without it nobody can read any
 > backup, ever.** Without `SECRET_KEY` everything can be restored, but no authenticator app works any more,
-> and the history of every asset shows as changed.
+> the history of every asset shows as changed, and each household has to enter its OpenRouter key again.
 
 Treasury runs in containers on one server at home. Nobody reaches it from the internet: each user's device joins a private
 network, made with Tailscale, on which there is nothing but treasury's page. Every night an encrypted backup goes to a
@@ -69,6 +69,25 @@ Then see that treasury tells devices apart. On one device, signed out, sign in w
 were too many attempts; this ends by itself after 15 minutes. On another device the same user must still be able to sign in.
 When that one is locked too, Tailscale does not pass on who is asking, and anybody on the network could lock everybody out:
 report it before you enter anything real.
+
+### The assistant
+
+It is off until a household enters an OpenRouter key of its own on the page `/assistant`, and it needs no setting. The
+server must be able to reach `openrouter.ai` on port 443, and nothing else that is new.
+
+The key is stored in the database, so it is in every backup too, sealed with `SECRET_KEY`. After a restore with another
+`SECRET_KEY` nobody can open it: the page says so, and each household enters its key again. The setting `OPENROUTER_URL`
+that the code knows is for tests, and it is not one of the server's settings.
+
+**With the first key:**
+
+1. In the privacy settings of the OpenRouter account, choose "ZDR only". Treasury asks only for providers that keep
+   nothing; this is a second wall behind it.
+2. Enter the key on `/assistant` and pick a model.
+3. Tell the maintainer when the page says that the list of models could not be fetched, or when the first question to the
+   assistant is answered with the text that no provider is there. OpenRouter's documentation leaves two points open that
+   only a real key can settle: whether an ordinary key may fetch the list, and whether the names of the providers in it
+   are the ones that a question may be limited to. Until it is mended nothing is sent to any other provider.
 
 ## The private network
 
