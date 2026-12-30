@@ -45,6 +45,7 @@ test('a user keeps an identity card with its photograph and is reminded of it un
   await expect(page.getByRole('link', { name: 'Akses: Budi Contoh' })).toBeVisible()
 
   await page.getByRole('navigation').getByRole('link', { name: 'Dokumen' }).click()
+  await expect(page.getByRole('link', { name: 'Tambah dokumen: Budi Contoh' })).toBeVisible()
   await expect(page.getByText('Untuk menyimpan dokumen pribadi Anda')).toHaveCount(0)
   await page.getByRole('link', { name: 'Tambah dokumen: Budi Contoh' }).click()
   const form = page.getByRole('form', { name: 'Tambah dokumen' })
