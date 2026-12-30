@@ -5,12 +5,13 @@ import { unseal } from '@/modules/access/secret-box'
 import { addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { refresh } from 'next/cache'
 import { randomBytes } from 'node:crypto'
+import { globSync, readFileSync } from 'node:fs'
 import { inspect } from 'node:util'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as actions from './actions'
 import { modelsFor } from './models'
 import { checkKey } from './openrouter'
-import { lacking, ready, settingsOf, spentIn } from './settings'
+import { householdModels, lacking, ready, settingsOf, spentIn } from './settings'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
@@ -78,7 +79,7 @@ test('a key is checked and stored sealed, with its end, who set it and when', as
   expect(await events()).toEqual([{ kind: 'assistant_key_set', actor: budi, detail: { household } }])
   expect(refresh).toHaveBeenCalledTimes(1)
 
-  const settings = { state: 'set', key: KEY, end: 'Budi', by: 'Budi Contoh', at: row.key_set_at, model: null }
+  const settings = { state: 'set', end: 'Budi', by: 'Budi Contoh', at: row.key_set_at, model: null }
   expect(await settingsOf(household)).toEqual(settings)
 })
 
@@ -142,14 +143,13 @@ test('a key that was sealed with another SECRET_KEY is unreadable, and can be re
   await saveModel(jambu.id)
   vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
   expect(await settingsOf(household)).toMatchObject({ state: 'unreadable', end: 'Budi', model: jambu.id })
-  expect(await settingsOf(household)).not.toHaveProperty('key')
   expect(await ready(household)).toBe('unreadable')
   expect(await saveModel(jambu.id)).toEqual(denied)
   expect(await saveKey(KEY)).toEqual(done)
   expect(await ready(household)).toEqual({ key: KEY, model: jambu.id })
 })
 
-test('a page learns what is missing, and never the key', async () => {
+test('a page learns what is missing', async () => {
   expect(await lacking(household)).toBe('noKey')
   await saveKey(KEY)
   expect(await lacking(household)).toBe('model.pick')
@@ -159,12 +159,45 @@ test('a page learns what is missing, and never the key', async () => {
   expect(await lacking(household)).toBe('key.unreadable')
 })
 
+test('the list of models is fetched with the key of the household, and is null without one that opens', async () => {
+  expect(await householdModels(household)).toBeNull()
+  await saveKey(KEY)
+  expect(await householdModels(household)).toEqual([jambu])
+  expect(vi.mocked(modelsFor).mock.calls).toEqual([[KEY]])
+  vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
+  expect(await householdModels(household)).toBeNull()
+  expect(modelsFor).toHaveBeenCalledTimes(1)
+})
+
+test('what a page waits for holds the key neither opened nor sealed', async () => {
+  const holdsNoKey = async (state: string) => {
+    const settings = await settingsOf(household)
+    expect(settings.state).toBe(state)
+    expect(settings).not.toHaveProperty('key')
+    const seen = [settings, await lacking(household), await householdModels(household)]
+    expect(inspect(seen, { depth: null })).not.toMatch(new RegExp(`${KEY}|key_sealed|Buffer|Uint8Array`))
+  }
+  await holdsNoKey('noKey')
+  await saveKey(KEY)
+  await saveModel(jambu.id)
+  await holdsNoKey('set')
+  vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
+  await holdsNoKey('unreadable')
+})
+
+test('no page and no component asks for the opened key', () => {
+  const files = globSync(['src/app/**/*.{ts,tsx}', 'src/modules/assistant/components/**/*.{ts,tsx}'])
+  for (const file of ['src/app/(app)/assistant/page.tsx', 'src/modules/assistant/components/key-form.tsx'])
+    expect(files).toContain(file)
+  expect(files.filter((file) => /\bready\(|settings\.key\b/.test(readFileSync(file, 'utf8')))).toEqual([])
+})
+
 test('a household is seen and changed by its own users only', async () => {
   expect(await ready(household)).toBe('noKey')
   await saveKey(KEY)
   const [ours] = await rows()
   await signInAs(stranger)
-  for (const read of [settingsOf, ready, lacking, (id: string) => spentIn(id, 'Asia/Jakarta')])
+  for (const read of [settingsOf, ready, lacking, householdModels, (id: string) => spentIn(id, 'Asia/Jakarta')])
     await expect(read(household)).rejects.toThrow(AccessDenied)
   // Their own, whatever a form says.
   expect(await actions.saveKey(null, formOf({ key: 'kunci orang lain', household }))).toEqual(done)
