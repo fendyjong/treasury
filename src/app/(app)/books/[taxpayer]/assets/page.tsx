@@ -6,11 +6,13 @@ import { Input } from '@/components/catalyst/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/catalyst/table'
 import { Strong, Text, TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
-import { Hidden, NotOpened } from '@/components/ui/notes'
+import { Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
+import { StatBoxes } from '@/components/ui/stat-boxes'
 import { requireUser } from '@/modules/access/check'
 import { assetList, listYear } from '@/modules/assets/asset-list'
 import { labelOf, numberFormat, ownerOf } from '@/modules/assets/assets'
+import { countFormat, percentFormat, statOf } from '@/modules/books/compare'
 import type { Address } from '@/modules/books/components/period-form'
 import { amountFormat } from '@/modules/books/money'
 import { today } from '@/modules/books/today'
@@ -101,6 +103,33 @@ async function AssetTable({ rows, unnamed, total, taxpayer, year, currency, isEm
   )
 }
 
+/** The boxes above the list. `last` is the list of the year before. */
+async function Overview({ now, last, currency }: { now: Amounts; last: Amounts | null; currency: string }) {
+  const t = await getTranslations('books')
+  const locale = await getLocale()
+  const percent = percentFormat(locale)
+  const stats = [
+    // The named assets: what no asset was named for is in the cost and not in the number.
+    statOf(
+      { label: t('stat.assets'), now: String(now.rows.length), before: last ? String(last.rows.length) : undefined },
+      countFormat(locale),
+      percent
+    ),
+    statOf(
+      { label: t('stat.atCost'), now: now.total.cost, before: last?.total.cost },
+      amountFormat(locale, currency),
+      percent
+    ),
+  ]
+
+  return (
+    <>
+      <StatBoxes stats={stats} />
+      <HiddenBefore count={last?.hidden ?? 0} />
+    </>
+  )
+}
+
 type Props = { params: Promise<{ taxpayer: string }>; searchParams: Promise<Address> }
 
 export default async function AssetListPage({ params, searchParams }: Props) {
@@ -116,6 +145,8 @@ export default async function AssetListPage({ params, searchParams }: Props) {
   const day = today(zone)
   const year = listYear((await searchParams).year, day)
   const { amounts, others } = await assetList(taxpayer, year)
+  // Not through `listYear`, which would answer another year than the one before 1900.
+  const last = amounts && (await assetList(taxpayer, String(Number(year) - 1))).amounts
   const isEmpty = others.length === 0 && !amounts?.rows.length
 
   return (
@@ -134,6 +165,7 @@ export default async function AssetListPage({ params, searchParams }: Props) {
         </form>
         {amounts ? (
           <>
+            <Overview now={amounts} last={last} currency={currency} />
             <AssetTable {...amounts} taxpayer={taxpayer} year={year} currency={currency} isEmpty={isEmpty} />
             <Hidden count={amounts.hidden} />
           </>
