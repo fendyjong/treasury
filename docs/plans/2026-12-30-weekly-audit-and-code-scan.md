@@ -57,6 +57,7 @@ Expected: `diff` prints the 39 lines of the two jobs, each with `<`, and `same` 
 The head is written here; the jobs are copied from `ci.yml` by the function of Step 1, not retyped:
 
 ```bash
+jobs_of() { awk '/^  [a-z]+:$/ { on = ($1 == "audit:" || $1 == "codeql:") } on' "$1" | sed -e '${/^$/d}'; }
 {
   cat <<'YAML'
 name: Weekly
@@ -97,8 +98,8 @@ The dependency audit and the code scan also run on `main` every Monday, from `.g
 push.
 
 - GitHub mails a failure to the account that last changed the `cron` line, if that account has mail for failed Actions
-  runs switched on in its notification settings. Once somebody switched the workflow on again, the mail goes to that
-  account.
+  runs switched on in its notification settings. Once somebody switched the workflow on again, the mail goes to the
+  account that did so.
 - GitHub switches this workflow off when the repository had no activity for 60 days. "Enable workflow" on the workflow's
   page under Actions switches it on again.
 - `gh workflow run weekly.yml` starts it by hand.
@@ -109,6 +110,7 @@ push.
 - [ ] **Step 5: Run the checks**
 
 ```bash
+jobs_of() { awk '/^  [a-z]+:$/ { on = ($1 == "audit:" || $1 == "codeql:") } on' "$1" | sed -e '${/^$/d}'; }
 diff <(jobs_of .github/workflows/ci.yml) <(jobs_of .github/workflows/weekly.yml) && echo same
 git diff --stat -- .github/workflows/ci.yml
 npm ci
@@ -117,18 +119,17 @@ npx prettier --check .github/workflows/ci.yml .github/workflows/weekly.yml
 
 Expected: `same` and no line of `diff`; `1 insertion(+)` and no deletion for `ci.yml`; `All matched files use Prettier code style!`
 
-- [ ] **Step 6: Run every check**
+`npm run check` is not run here: one full check runs at a time, and the pit lane runs it on the final commit.
 
-Run: `npm run check`
-Expected: it ends without an error.
-
-- [ ] **Step 7: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add .github/workflows/weekly.yml .github/workflows/ci.yml docs/development.md
-git commit -m "ci: the dependency audit and the code scan run once a week (#24)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+git commit -m "ci: the dependency audit and the code scan run once a week (#24)"
 git status --porcelain
 ```
+
+End the message with your own attribution line, if your session gives you one.
 
 Expected: `git status` prints nothing.
 
