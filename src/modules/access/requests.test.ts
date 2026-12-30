@@ -4,7 +4,7 @@ import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AccessDenied, currentUser } from './check'
-import { proposeJoin, proposeSwitch, proposeUser, steps } from './request-kinds'
+import { proposeDeletion, proposeJoin, proposeSwitch, proposeUser, steps } from './request-kinds'
 import { answer, makeWay, object, openRequests, settle, waitingFor, withdraw } from './requests'
 import { addAbleUser, addHousehold, connectionsWait, newBrowser, passDays, signInAs } from './test-support'
 
@@ -21,10 +21,12 @@ beforeEach(async () => {
   await resetDatabase()
   newBrowser()
   household = await addHousehold()
-  budi = await addAbleUser(household, { username: 'budi', display_name: 'Budi Contoh' })
-  siti = await addAbleUser(household, { username: 'siti', display_name: 'Siti Contoh' })
-  joko = await addAbleUser(household, { username: 'joko', display_name: 'Joko Contoh' })
-  wati = await addAbleUser(household, { username: 'wati', display_name: 'Wati Contoh' })
+  // Without an admin every step goes by approval.
+  const role = 'manager'
+  budi = await addAbleUser(household, { username: 'budi', display_name: 'Budi Contoh', role })
+  siti = await addAbleUser(household, { username: 'siti', display_name: 'Siti Contoh', role })
+  joko = await addAbleUser(household, { username: 'joko', display_name: 'Joko Contoh', role })
+  wati = await addAbleUser(household, { username: 'wati', display_name: 'Wati Contoh', role })
   await signInAs(budi)
 })
 afterEach(() => {
@@ -51,20 +53,30 @@ const switchedOff = async (user: string) =>
     .switched_off_at !== null
 const failing = () => vi.spyOn(console, 'error').mockImplementation(() => {})
 
+/** A request that takes effect with the last approval: it does not wait for day 14. */
+async function deletingAHousehold() {
+  await as(budi, async () => proposeDeletion(await addHousehold(household)))
+  return (await requests())[0].id
+}
+
 async function addingAri() {
   expect(await proposeUser('Ari Contoh', 'ari')).toEqual({ ok: true, done: false })
   return (await requests())[0].id
 }
 
-test('the third approval of three carries the step out, with who gave it as the actor', async () => {
+test('three approvals of three carry the step out on day 14, with nobody as the actor', async () => {
   const id = await addingAri()
   const asked = await db.selectFrom('access_request_people').select('user_id').execute()
   expect(asked.map(({ user_id }) => user_id).sort()).toEqual([siti, joko, wati].sort())
 
   await as(siti, () => answer(id, 'approve'))
   await as(joko, () => answer(id, 'approve'))
-  expect(await usernames()).not.toContain('ari')
   await as(wati, () => answer(id, 'approve'))
+  await passDays(13)
+  await settle()
+  expect(await usernames()).not.toContain('ari')
+  await passDays(1)
+  await settle()
   expect(await usernames()).toContain('ari')
   expect(await outcomes()).toEqual(['done'])
 
@@ -77,9 +89,9 @@ test('the third approval of three carries the step out, with who gave it as the 
       subject: null,
       detail: { ...about, answer: 'approve' },
     })),
-    { kind: 'request_closed', actor: wati, subject: null, detail: { ...about, outcome: 'done' } },
+    { kind: 'request_closed', actor: null, subject: null, detail: { ...about, outcome: 'done' } },
   ])
-  expect(await events('user_added')).toMatchObject([{ actor: wati, detail: { household } }])
+  expect(await events('user_added')).toMatchObject([{ actor: null, detail: { household } }])
 })
 
 test('one refusal stops it, and nothing is changed', async () => {
@@ -123,26 +135,106 @@ test('only the proposer withdraws, and only the subject of a switch-off objects'
     await expect(as(joko, act)).rejects.toThrow('requests.closed')
 })
 
-test('an objection is shown to the people asked, and decides once nobody else counts', async () => {
+test('an objection ends the request at once, also after everybody has approved', async () => {
   await proposeSwitch('siti', 'off')
   const [{ id }] = await requests()
+  for (const user of [joko, wati]) await as(user, () => answer(id, 'approve'))
+  await passDays(13)
   await as(siti, () => object(id))
-  await object(id)
-  expect(await outcomes()).toEqual([null])
-  expect(await events('request_objected')).toEqual([
-    { kind: 'request_objected', actor: siti, subject: siti, detail: { request: id, kind: 'user_off' } },
+  expect(await outcomes()).toEqual(['objected'])
+  const about = { request: id, kind: 'user_off' }
+  expect(await events('request_objected', 'request_closed')).toEqual([
+    { kind: 'request_objected', actor: siti, subject: siti, detail: about },
+    { kind: 'request_closed', actor: siti, subject: siti, detail: { ...about, outcome: 'objected' } },
   ])
-  expect(await as(joko, openRequests)).toMatchObject([{ role: 'asked', objected: true }])
+  await expect(object(id)).rejects.toThrow('requests.closed')
+  expect(await as(joko, openRequests)).toEqual([])
 
+  await passDays(60)
+  await settle()
+  expect(await switchedOff(siti)).toBe(false)
+})
+
+test.each([
+  ['switching somebody on', () => proposeSwitch('ari', 'on')],
+  ['adding somebody', () => proposeUser('Ari Lain', 'baru')],
+])('whoever moved away does not let anybody in by %s, and their refusal still ends it', async (_, propose) => {
+  await addAbleUser(household, { username: 'ari', switched_off_at: new Date() })
+  const moveAway = async (id: string) => {
+    const away = { household_id: await addHousehold(household) }
+    await db.updateTable('users').set(away).where('id', '=', id).execute()
+  }
+  await as(budi, propose)
+  const [{ id }] = await requests()
+  await as(siti, () => answer(id, 'approve'))
+  await moveAway(siti)
   await passDays(14)
   await settle()
+  expect(await outcomes()).toEqual(['lapsed'])
+
+  await as(budi, propose)
+  await moveAway(joko)
+  await as(joko, async () => answer((await requests())[1].id, 'refuse'))
+  expect(await outcomes()).toEqual(['lapsed', 'refused'])
+})
+
+/** Moves the end of the closed requests back, as if so many days had passed since. */
+const daysSinceClosed = (days: number) =>
+  db
+    .updateTable('access_requests')
+    .set({ closed_at: sql`now() - ${days} * interval '1 day'` })
+    .where('closed_at', 'is not', null)
+    .execute()
+
+test('after an objection nobody proposes the same step for 60 days', async () => {
+  await proposeSwitch('siti', 'off')
+  await as(siti, async () => object((await requests())[0].id))
+  const again = { key: 'users.objectedLately' }
+  for (const user of [budi, joko])
+    await expect(as(user, () => proposeSwitch('siti', 'off'))).rejects.toMatchObject(again)
+  // About somebody else it says nothing.
+  expect(await proposeSwitch('wati', 'off')).toEqual({ ok: true, done: false })
+  await withdraw((await requests())[1].id)
+
+  await daysSinceClosed(59.9)
+  await expect(proposeSwitch('siti', 'off')).rejects.toMatchObject(again)
+  expect(await requests()).toHaveLength(2)
+  await daysSinceClosed(61)
+  expect(await proposeSwitch('siti', 'off')).toEqual({ ok: true, done: false })
+})
+
+test('a proposal made while the person objects to the one before does not slip past the objection', async () => {
+  await proposeSwitch('siti', 'off')
+  const [{ id }] = await requests()
+  // The events are held, so the objection is written and not committed when the next proposal is made.
+  const calls = await db.transaction().execute(async (trx) => {
+    await sql`lock table access_events in share mode`.execute(trx)
+    await signInAs(siti)
+    const objecting = object(id)
+    await connectionsWait(1)
+    await signInAs(joko)
+    const both = Promise.allSettled([objecting, proposeSwitch('siti', 'off')])
+    await connectionsWait(2)
+    return { both }
+  })
+  const [objected, proposed] = await calls.both
+  expect(objected.status).toBe('fulfilled')
+  expect(proposed).toMatchObject({ status: 'rejected', reason: { key: 'users.objectedLately' } })
   expect(await outcomes()).toEqual(['objected'])
-  expect(await switchedOff(siti)).toBe(false)
-  expect((await events('request_closed'))[0].actor).toBeNull()
+})
+
+test('nobody objects to a step that an admin decides', async () => {
+  const { id } = await db
+    .insertInto('access_requests')
+    .values({ kind: 'user_off', subject_user_id: siti, proposer_user_id: budi, admin_decides: true })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  await expect(as(siti, () => object(id))).rejects.toThrow(AccessDenied)
+  expect(await outcomes()).toEqual([null])
 })
 
 test('two last answers at once carry the step out once', async () => {
-  const id = await addingAri()
+  const id = await deletingAHousehold()
   await as(siti, () => answer(id, 'approve'))
   // The events are held, so neither call commits before the other has started: each writes one before it decides.
   const calls = await db.transaction().execute(async (trx) => {
@@ -158,7 +250,7 @@ test('two last answers at once carry the step out once', async () => {
   })
   await calls.both
   expect(await outcomes()).toEqual(['done'])
-  expect(await events('user_added')).toHaveLength(1)
+  expect(await events('household_deleted')).toHaveLength(1)
 })
 
 test('of two answers at once, where the first closes the request, the second is told', async () => {
@@ -174,11 +266,11 @@ test('of two answers at once, where the first closes the request, the second is 
 })
 
 test('a step that fails takes the answer back with it, and the same person can answer again', async () => {
-  const id = await addingAri()
+  const id = await deletingAHousehold()
   await as(siti, () => answer(id, 'approve'))
   await as(joko, () => answer(id, 'approve'))
   const log = failing()
-  const step = vi.spyOn(steps, 'user_add').mockRejectedValueOnce(new Error('made to fail'))
+  const step = vi.spyOn(steps, 'household_delete').mockRejectedValueOnce(new Error('made to fail'))
   await expect(as(wati, () => answer(id, 'approve'))).rejects.toMatchObject({ key: 'requests.failed' })
   expect(log.mock.calls.flat().join(' ')).toContain(id)
   expect(await outcomes()).toEqual([null])
@@ -193,6 +285,8 @@ test('a request that cannot be carried out any more lapses and changes nothing',
   const id = await addingAri()
   await addAbleUser(await addHousehold(), { username: 'ari' })
   for (const user of [siti, joko, wati]) await as(user, () => answer(id, 'approve'))
+  await passDays(14)
+  await settle()
   expect(await outcomes()).toEqual(['lapsed'])
   expect(await events('user_added')).toEqual([])
 })

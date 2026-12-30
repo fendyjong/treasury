@@ -87,8 +87,9 @@ test('giving access keeps the focus on the button, is sent once, and taking it b
 })
 
 test('after a request is refused the focus is on the heading of its list', async ({ page, browser }) => {
-  const user = await createUser()
-  const siti = await createUser({ household: user.household })
+  // Without an admin, adding a user is a request.
+  const user = await createUser({ role: 'manager' })
+  const siti = await createUser({ household: user.household, role: 'manager' })
   const others = await browser.newContext()
   const theirs = await others.newPage()
   await setUpAndSignIn(page, user)

@@ -11,8 +11,8 @@ import { KeyForm } from '@/modules/assistant/components/key-form'
 import { ModelForm } from '@/modules/assistant/components/model-form'
 import { RemoveKeyForm } from '@/modules/assistant/components/remove-key-form'
 import { conversationsOf } from '@/modules/assistant/conversations'
-import { modelsFor, type Model } from '@/modules/assistant/models'
-import { settingsOf, spentIn } from '@/modules/assistant/settings'
+import type { Model } from '@/modules/assistant/models'
+import { householdModels, settingsOf, spentIn } from '@/modules/assistant/settings'
 import { ownZone } from '@/modules/books/reports'
 import { getLocale, getTranslations } from 'next-intl/server'
 import { Suspense } from 'react'
@@ -149,7 +149,7 @@ export default async function AssistantPage() {
           />
           {settings.state !== 'noKey' && <RemoveKeyForm action={removeKey} />}
         </div>
-        {/* The key goes no further than this function: never into a component. The rest does not wait for OpenRouter. */}
+        {/* The rest does not wait for OpenRouter. */}
         {settings.state === 'set' && (
           <Suspense
             fallback={
@@ -158,7 +158,7 @@ export default async function AssistantPage() {
               </div>
             }
           >
-            <ModelPart list={modelsFor(settings.key)} stored={settings.model} />
+            <ModelPart list={householdModels(household)} stored={settings.model} />
           </Suspense>
         )}
         <Spent household={household} zone={zone} />

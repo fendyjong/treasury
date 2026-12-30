@@ -34,8 +34,6 @@ async function textOf(reset: Exclude<DeviceReset, { state: 'none' | 'usable' }>)
       return t('tell', { code: reset.code })
     case 'waits':
       return t('wait', { date: await timeOf(reset.from) })
-    case 'refused':
-      return t('refused', { date: await timeOf(reset.from) })
     default:
       return t(reset.state)
   }

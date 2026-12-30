@@ -22,3 +22,4 @@ The AI agent: a household's own key for an outside AI service, the model, what w
 - The assistant stores nothing in the books: a proposal lives in the user's conversation and becomes a record only through the ordinary form and its action. (#50)
 - The assistant reads through the functions the pages use, as the signed-in user, and sends on only what the page would show. What a tool read is not kept and never sent a second time. (#49)
 - A new tool of the assistant names, field by field, what it sends. (#49)
+- No function that a page waits for gives the opened key: `settingsOf` gives what is shown, and the opened key goes only to where a request to OpenRouter is made. (#76)

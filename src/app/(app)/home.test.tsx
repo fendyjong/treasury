@@ -224,11 +224,30 @@ test('without the reports the latest entries say how many are left out', async (
   const latest = block(await home(), 'Latest entries')
   expect(latest).toContain('2 entries are not shown')
   expect(latest).not.toContain('IDR')
-  // With the reports the note stands above the charts, once.
+  expect(latest).not.toContain('No entries yet.')
+  expect(latest).toContain('See all entries')
+  // With the reports the note stands above the charts, and in the block while it has no entry to show.
   await signInAs(keeper)
   const html = await home()
-  expect(html.split('2 entries are not shown')).toHaveLength(2)
-  expect(block(html, 'Latest entries')).not.toContain('not shown')
+  expect(html.split('2 entries are not shown')).toHaveLength(3)
+  expect(block(html, 'Latest entries')).toContain('2 entries are not shown')
+  expect(html).not.toContain('No entries yet.')
+  await move('2026-01-05', '1000', '4000', 150)
+  const shown = await home()
+  expect(shown.split('2 entries are not shown')).toHaveLength(2)
+  expect(block(shown, 'Latest entries')).not.toContain('not shown')
+})
+
+test('hidden entries of days to come are counted in the block, which the note above the charts leaves out', async () => {
+  await addPrivateCash(taxpayer, owner)
+  await give(owner, ['books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  await move('2026-04-01', '1900', '4000', 9)
+  await signInAs(keeper)
+  const html = await home()
+  expect(html.split('1 entry is not shown')).toHaveLength(2)
+  expect(block(html, 'Latest entries')).toContain('1 entry is not shown')
+  expect(html).not.toContain('No entries yet.')
 })
 
 test('a user who may open the books and see nothing in them is told so', async () => {

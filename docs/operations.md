@@ -124,15 +124,17 @@ Tailscale account of their own is not in your list: they remove it in their own 
 with them and make a new one. Then the user signs in to treasury on another device.
 
 When the authenticator was on the lost phone, their sign-in has to be reset. They ask for that themselves on the page
-`/sign-in/reset`, and the people related to them approve it. When that does not help, this prints a new setup code, and
-ends every sign-in of that user:
+`/sign-in/reset`. An admin of their household approves it; for an admin, and where no admin can act, the people related to
+them do. Then it can be used after 7 days. In an urgent case this prints a new setup code at once, and ends every sign-in of
+that user and every reset of theirs that waits:
 
 ```bash
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts reset --username <user name>
 ```
 
-It works when no user is left who could approve the reset, or when a request for it was not approved within 14 days of being
-asked and the user did not stop it, and then for 30 days. Otherwise it refuses.
+It asks nobody and works for every user who is not switched off. Whoever holds the code gets that user's sign-in, so use it
+only when the person asks you themselves in a way you can be sure of, face to face or by a voice you know, and tell them the
+code the same way.
 
 **The page cannot be reached and Tailscale's volume or key is lost.** Nothing of treasury is lost. In this order:
 

@@ -8,18 +8,8 @@ import { readNewKey, readNewPassword, setCredentials } from './credentials'
 import { writeEvent } from './events'
 import { hashPassword } from './password'
 import { approversOf } from './request-kinds'
-import {
-  allOrNothing,
-  answer,
-  closeOpen,
-  isAble,
-  isId,
-  openRequest,
-  Refusal,
-  settle,
-  type Request,
-  type Trx,
-} from './requests'
+import { allOrNothing, answer, closeOpen, isId, openRequest, Refusal, settle, type Request, type Trx } from './requests'
+import { ableAdmins, lockHousehold } from './roles'
 import { hashToken, setSignedInCookies } from './session'
 import { sessionCookieOptions } from './session-cookie'
 import { hashSetupCode, LETTERS } from './setup-code'
@@ -34,7 +24,7 @@ const COOKIE_AGE = 60 * 24 * 60 * 60
 // For a query on `access_resets` joined with `access_requests`. Whether the user is switched off is asked beside them.
 const isUsable = sql<boolean>`(access_resets.ended_at is null and access_requests.outcome = 'done'
   and access_resets.usable_from <= now() and access_resets.usable_from >= now() - interval '7 days')`
-/** The reset can still lead to a new sign-in, by itself or through the administrator's command. */
+/** The reset can still lead to a new sign-in, or ended without an approval so lately that both sides are still told of it. */
 export const isAlive = sql<boolean>`(access_resets.ended_at is null and (
   access_requests.closed_at is null
   or (access_requests.outcome = 'done' and access_resets.usable_from >= now() - interval '7 days')
@@ -104,7 +94,7 @@ export async function ask(typed: string) {
 async function askFor(trx: Trx, username: string, token: string, own: string | null) {
   const user = await trx
     .selectFrom('users')
-    .select(['id', 'display_name as person'])
+    .select(['id', 'display_name as person', 'role', 'household_id'])
     .where('username', '=', username)
     .where('switched_off_at', 'is', null)
     // Set while a user who was added has never been in.
@@ -112,7 +102,10 @@ async function askFor(trx: Trx, username: string, token: string, own: string | n
     .forNoKeyUpdate()
     .executeTakeFirst()
   if (!user) return
-  const asked = await approversOf(trx, user.id)
+  await lockHousehold(trx, user.household_id)
+  const admins = await ableAdmins(trx, user.household_id)
+  const adminDecides = user.role !== 'admin' && admins.length > 0
+  const asked = adminDecides ? admins : await approversOf(trx, user.id)
   if (asked.length === 0) throw new Refusal('reset.nobody')
 
   if (own) await withdrawOwn(trx, own, user.id)
@@ -126,7 +119,7 @@ async function askFor(trx: Trx, username: string, token: string, own: string | n
   if (open.length >= MOST_OPEN) throw new Refusal('reset.tooMany')
 
   const detail = { person: user.person, username }
-  const { id } = await openRequest({ kind: KIND, proposer: null, subject: user.id, detail, asked }, trx)
+  const { id } = await openRequest({ kind: KIND, proposer: null, subject: user.id, detail, asked, adminDecides }, trx)
   await trx
     .insertInto('access_resets')
     .values({ request_id: id, token_hash: hashToken(token), code_hash: hashSetupCode(codeOf(token)) })
@@ -142,9 +135,9 @@ export async function forget() {
 }
 
 export type DeviceReset =
-  | { state: 'none' | 'ended' | 'unanswered' }
+  | { state: 'none' | 'ended' | 'unanswered' | 'refused' }
   | { state: 'open'; code: string }
-  | { state: 'waits' | 'refused'; from: Date }
+  | { state: 'waits'; from: Date }
   | { state: 'usable'; username: string }
 
 /** How the reset of this device stands. */
@@ -157,10 +150,7 @@ export async function deviceReset(): Promise<DeviceReset> {
     .leftJoin('users', (join) => join.onRef('users.id', '=', 'subject_user_id').on('users.switched_off_at', 'is', null))
     .where('token_hash', '=', hashToken(token))
     .select(['username', 'outcome', 'usable_from', isAlive.as('alive'), isUsable.as('usable')])
-    .select([
-      sql<Date>`access_requests.created_at + interval '14 days'`.as('answered_by'),
-      sql<boolean>`access_requests.created_at > now() - interval '14 days'`.as('young'),
-    ])
+    .select(sql<boolean>`access_requests.created_at > now() - interval '14 days'`.as('young'))
     .executeTakeFirst()
 
   // Nothing says whether the name exists: the code that leads nowhere is shown like any other.
@@ -170,23 +160,17 @@ export async function deviceReset(): Promise<DeviceReset> {
   if (found.usable) return { state: 'usable', username: found.username }
   if (found.outcome === 'done') return { state: 'waits', from: found.usable_from! }
   if (!found.young) return { state: 'unanswered' }
-  return found.outcome === 'refused' ? { state: 'refused', from: found.answered_by } : { state: 'ended' }
+  return { state: found.outcome === 'refused' ? 'refused' : 'ended' }
 }
 
-/** The step of the kind. One person alone could have asked in the user's name, so a single approval waits 7 days. */
+/**
+ * The step of the kind. It waits 7 days, however many approved: an admin alone can make approvers, and the user needs the
+ * time to stop a reset that somebody else asked in their name.
+ */
 export async function allowReset({ id, subject_user_id }: Request, trx: Trx) {
-  const approved = await trx
-    .selectFrom('access_request_people')
-    .innerJoin('users', 'users.id', 'user_id')
-    .select('user_id')
-    .where('request_id', '=', id)
-    .where('answer', '=', 'approve')
-    .where(isAble)
-    .execute()
-  const days = approved.length > 1 ? 0 : 7
   await trx
     .updateTable('access_resets')
-    .set({ usable_from: sql`now() + ${days} * interval '1 day'` })
+    .set({ usable_from: sql`now() + interval '7 days'` })
     .where('request_id', '=', id)
     .execute()
   await writeEvent(trx, { kind: 'reset_approved', subject: subject_user_id!, detail: { request: id } })
