@@ -61,21 +61,21 @@ How to run treasury for real is in [operations.md](operations.md).
   wraps its body in `guarded`, and a page returns `<Denied />` when `can` is false. A caller loads the record itself and
   takes `taxpayer`, `owner`, `private` and `id` from the stored row, never from a form or an address. A part declares its
   actions in `access_actions`, by its own migration.
-- An action with the scope `taxpayer` can be given to another user, so it needs its texts in the part's screen text:
-  `actions.<word>.title`, the heading of its kind, and `actions.<word>.<verb>`, where `<word>` is the action's second word:
-  `account` for `books.account.post`. A test names a missing one. The `kind` of a record in the functions below is the
-  first two words, `books.account`.
+- An action with the scope `taxpayer` can be given to another user, and so can one with the scope `household` that is about
+  one record of a household. Each needs its texts in the part's screen text: `actions.<word>.title`, the heading of its
+  kind, and `actions.<word>.<verb>`, where `<word>` is the action's second word: `account` for `books.account.post`. A
+  test names a missing one. The `kind` of a record in the functions below is the first two words, `books.account`.
 - A record's own screen lets a user give access to that record when `mayGive` of `src/modules/access/grants.ts` is true:
   `GrantForm`, filled from `grantFormData(record)`, and `GrantList`, filled from `grantsOf`, which shows each grant with
   `GrantLines` and a `TakeBackButton`, whose `label` says whose access it ends. The part's own server actions load the
   record and pass it to `giveAccess` and `takeBack`. `mayGive`, `giveAccess` and `grantsOf` also get the taxpayer stored
-  on the record; `takeBack` gets the grant's id instead. A part that deletes a record calls `removeRecordGrants` in the
-  same transaction.
+  on the record, or `{ household }` for a record of a household; `takeBack` gets the grant's id instead. A part that
+  deletes a record calls `removeRecordGrants` in the same transaction.
 - A part whose records have files adds a line to `src/modules/files/owners.ts`: its record kind, and who may see and who
   may change such a record. The object comes from the part's own module, from a file that does not import
   `src/modules/files/files.ts`. The page shows `FileList` with `filesOf`, `uploadFile` and `deleteFile`, outside any other
-  form and with a time zone. A part that deletes such a record deletes its files too; the first one that does adds the
-  function for it to `files.ts`.
+  form and with a time zone. A part that deletes such a record calls `removeFilesOf` in the same transaction, and after
+  the commit it calls what that returned, which takes the files off the disk.
 - `src/db/client.ts` is the one database client. It works on the server only.
 - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not
   copied. `src/components/catalyst/` holds the UI kit; its `README.md` says when a file there may be edited.
