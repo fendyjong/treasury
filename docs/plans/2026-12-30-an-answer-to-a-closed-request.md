@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/41#issuecomment-8208244148 (version 4)
+**Spec:** https://github.com/fendyjong/treasury/issues/41#issuecomment-8208244148 (version 5, Amendment 1 included)
 
 ## Global Constraints
 
@@ -31,6 +31,7 @@
 | Lap | Tasks | Rationale |
 |---|---|---|
 | 1 | 1 | one deliverable: the notice does nothing without its forms, and the browser test covers both |
+| 2 | 2 | the sweep of review #1 |
 
 ### Task 1: The notice above the lists, and the four forms that use it
 
@@ -519,4 +520,57 @@ index fff6472..59729e5 100644
 +  await expect(siti.getByRole('region', { name: 'Tentang Anda' })).toBeVisible()
 +  await expect(told(siti)).toBeEmpty()
 +})
+```
+
+## Sweep
+
+### Task 2: The new browser test closes the contexts it opens
+
+**Files:**
+- Test: `tests/e2e/people.spec.ts`
+
+**Interfaces:**
+- Depends: 1
+- Model: cheapest
+- Consumes: the test "an answer to a request that was just closed is told so above the lists, until the next answer" of Task 1.
+- Produces: nothing for another task.
+
+Amendment 1 of the spec. Playwright does not close a context made with `browser.newContext()` when a test ends, so the three signed-in pages stay open for the tests after it. Only that one test changes. Run only the commands named here, never `npm run check`.
+
+- [ ] **Step 1: Write the failing check**
+
+At the very end of that test, after `await expect(told(siti)).toBeEmpty()`, add for this task only:
+
+```ts
+  expect(browser.contexts()).toHaveLength(1)
+```
+
+The one that stays is that of the fixture `page`.
+
+- [ ] **Step 2: See it fail**
+
+Run: `npm run test:e2e -- people -g "just closed"`
+Expected: FAIL on that line: 4 contexts, not 1.
+
+- [ ] **Step 3: Close them**
+
+Before the line of Step 1 add:
+
+```ts
+  for (const person of [siti, joko, locked]) await person.context().close()
+```
+
+- [ ] **Step 4: See it pass, and take the check out**
+
+Run: `npm run test:e2e -- people -g "just closed"`
+Expected: PASS
+
+Delete the line of Step 1. Only the line of Step 3 stays. Then run `npm run lint`, `npm run typecheck` and `npm run test:e2e -- people`.
+Expected: PASS
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add tests/e2e/people.spec.ts
+git commit -m "test: the test of a request that was just closed closes its browser contexts (#41)" -m "Co-Authored-By: <the model that did the work> <noreply@anthropic.com>"
 ```
