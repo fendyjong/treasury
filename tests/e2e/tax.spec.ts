@@ -64,6 +64,29 @@ test('a user gives accounts their tax lines, and each file holds what is stored 
   expect(second.rows).toContainEqual(['Omzet usaha', form, 'Pendapatan', '4000', 'Pendapatan', 1500000.5])
   expect(second.rows.flat()).not.toContain('Belum ditentukan')
 
+  // An account that is added on another page is in the form after the next save, which changes no line.
+  const elsewhere = await page.context().newPage()
+  await elsewhere.goto(new URL(page.url()).pathname.replace('/tax/', '/books/') + '/accounts')
+  const added = elsewhere.getByRole('form', { name: 'Tambah akun' })
+  await added.getByLabel('Kode').fill('4200')
+  await added.getByLabel('Nama').fill('Sewa')
+  await added.getByLabel('Jenis').selectOption({ label: 'Pendapatan' })
+  await added.getByRole('button').click()
+  await expect(elsewhere.getByRole('link', { name: 'Sewa' })).toBeVisible()
+  await save.click()
+  const rent = lines.getByLabel('4200 Sewa')
+  await rent.selectOption({ label: 'Omzet usaha' })
+  await save.click()
+  await expect(lines.getByText('1 akun belum memiliki pos pajak.')).toBeVisible()
+  // What is stored for it on the other page is shown, and not the choice made here before.
+  await elsewhere.goto(page.url())
+  await elsewhere.getByLabel('4200 Sewa').selectOption({ label: 'Belum ditentukan' })
+  await elsewhere.getByRole('button', { name: 'Simpan' }).click()
+  await expect(elsewhere.getByText('2 akun belum memiliki pos pajak.')).toBeVisible()
+  await save.click()
+  await expect(lines.getByText('2 akun belum memiliki pos pajak.')).toBeVisible()
+  await expect(rent.locator('option:checked')).toHaveText('Belum ditentukan')
+
   // On a phone nothing is wider than the screen.
   await page.setViewportSize({ width: 375, height: 812 })
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)

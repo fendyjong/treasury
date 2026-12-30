@@ -36,9 +36,10 @@ export function LinesForm({ action, taxpayer, unassigned, others }: Props) {
   const rows = [...unassigned, ...others]
   const [changed, setChanged] = useState<Record<string, string>>({})
   const [stored, setStored] = useState(rows)
-  // A choice is over once another line is stored for its account, by this form or by somebody else.
-  if (stored.some(({ id, line }) => rows.find((row) => row.id === id)?.line !== line)) {
-    const before = new Map(stored.map(({ id, line }) => [id, line]))
+  const before = new Map(stored.map(({ id, line }) => [id, line]))
+  // A choice is over once another line is stored for its account, by this form or by somebody else. An account that has
+  // come or gone since is noticed too, or a choice on it would never be over.
+  if (rows.length !== stored.length || rows.some(({ id, line }) => before.get(id) !== line)) {
     const still = rows.filter(({ id, line }) => id in changed && before.get(id) === line)
     setChanged(Object.fromEntries(still.map(({ id }) => [id, changed[id]])))
     setStored(rows)
