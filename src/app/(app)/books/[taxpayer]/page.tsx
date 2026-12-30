@@ -3,13 +3,15 @@ import { Subheading } from '@/components/catalyst/heading'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/catalyst/table'
 import { Text, TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
-import { Hidden, NotOpened } from '@/components/ui/notes'
+import { Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
+import { StatBoxes } from '@/components/ui/stat-boxes'
 import { can, requireUser } from '@/modules/access/check'
 import { openBooks } from '@/modules/books/actions'
+import { countFormat, percentFormat, periodBefore, statOf } from '@/modules/books/compare'
 import { OpenForm } from '@/modules/books/components/open-form'
 import { pageOf, Pager, PeriodForm, type Address } from '@/modules/books/components/period-form'
-import { journalOf } from '@/modules/books/entries'
+import { journalOf, journalTotals } from '@/modules/books/entries'
 import { booksOf, mayOpen } from '@/modules/books/ledger'
 import { amountFormat } from '@/modules/books/money'
 import { reports, reportTitle } from '@/modules/books/reports'
@@ -47,7 +49,20 @@ export default async function TaxpayerBooksPage({ params, searchParams }: Props)
   const page = pageOf(address)
   const maySee = await can('books.entry.view', { taxpayer })
   const { entries, more } = await journalOf(taxpayer, period, page)
-  const show = amountFormat(await getLocale(), currency)
+  const locale = await getLocale()
+  const show = amountFormat(locale, currency)
+  const totals = await journalTotals(taxpayer, period)
+  const lastPeriod = periodBefore(period)
+  const last = lastPeriod && (await journalTotals(taxpayer, lastPeriod))
+  const percent = percentFormat(locale)
+  const stats = totals && [
+    statOf(
+      { label: t('stat.entries'), now: String(totals.count), before: last ? String(last.count) : undefined },
+      countFormat(locale),
+      percent
+    ),
+    statOf({ label: t('stat.entered'), now: totals.total, before: last?.total }, show, percent),
+  ]
   const links = [
     (await can('books.entry.create', { taxpayer })) && { to: 'entries/new', text: t('journal.new') },
     ((await viewableAccounts(taxpayer)).length > 0 || (await can('books.account.create', { taxpayer }))) && {
@@ -78,6 +93,8 @@ export default async function TaxpayerBooksPage({ params, searchParams }: Props)
           <section className="space-y-6">
             <Subheading>{t('journal.title')}</Subheading>
             <PeriodForm {...period} />
+            {stats && <StatBoxes stats={stats} />}
+            <HiddenBefore count={lastPeriod ? await hiddenCount({ taxpayer, ...lastPeriod }) : 0} />
             <Hidden count={await hiddenCount({ taxpayer, ...period })} />
             {entries.length === 0 && <Text>{t('journal.empty')}</Text>}
             {entries.length > 0 && (
