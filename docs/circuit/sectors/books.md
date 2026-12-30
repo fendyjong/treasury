@@ -31,7 +31,7 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - A cash account whose owner is not the keeper starts as private, because the roles of the household and the grants of its keeper and admins would open any other. (#5)
 - "Today" is the date in the country of the taxpayer's household. A country added to `countries.ts` also needs its zone and currency in `today.ts`. (#5)
 - The permission check uses its own connection, so it is asked before a lock is taken, never while one is held. (#5)
-- A journal line on an asset or expense account may name an asset of the same taxpayer. The part `assets` reads its figures from these lines. (#19)
+- A journal line on an asset or expense account may name an asset that is, or was, in the same taxpayer's books. The part `assets` reads its figures from these lines. (#19, #93)
 - An account may have a tax line, which the part `tax` chooses and `accounts.ts` stores. (#8)
 - A chart is drawn by the page itself, without a chart library, and its figures are also on the page as text. (#45)
 - An amount is compared as whole hundredths; a percent is made only for showing. (#46)

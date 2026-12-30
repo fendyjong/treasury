@@ -11,6 +11,7 @@ What a taxpayer owns: the record that describes each asset, what the journal say
 - Every change to an asset's record is kept as a version, and each version carries a fingerprint of the one before it. Nothing is overwritten or deleted. (ruled 2026-12-24, #19)
 - The payments made for an asset are recorded, and the receipt can be kept with the payment. (ruled 2026-12-24, #19)
 - The place of an asset is shown as two numbers, with a link that opens Google Maps in the user's own browser. The server sends nothing to Google and no map is drawn inside treasury. (ruled 2026-12-30, #19)
+- An asset's record passes into another taxpayer's books with its history and its files. The old books keep a read-only state of the record from before that day, marked with whose books it went to, and for each year it is listed by the books that held it at the end of that year. (ruled 2026-12-30, #21, #88, #93)
 
 ## How it is built
 
@@ -20,3 +21,4 @@ What a taxpayer owns: the record that describes each asset, what the journal say
 - A record that breaks a rule of its fields is not shown in part: the newest version that keeps them all is shown, and the page says the history is broken. (#19)
 - Somebody who may not view assets is told nothing about them, on entries either. (#19)
 - An asset is never deleted. (#19)
+- A pass is a version that repeats the record and names both taxpayers and the day; `assets.taxpayer_id` says whose books the asset is in now. (#93)
