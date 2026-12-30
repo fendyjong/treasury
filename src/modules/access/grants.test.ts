@@ -160,6 +160,98 @@ test('gives access to one record until a day', async () => {
   ])
 })
 
+test('the same access given twice is one grant, and is gone when it is taken back', async () => {
+  await as('keeper')
+  const record = account()
+  const given = { toUsername: 'joko', taxpayer, record, actions: ['test.account.view', 'test.account.post'] }
+  for (const endsOn of [undefined, utcDay(3)]) {
+    expect(await giveAccess({ ...given, endsOn })).toEqual(done)
+    // Neither the order of the actions nor a new name of the record makes it another access.
+    const again = { ...given, endsOn, actions: given.actions.toReversed(), record: { ...record, label: 'Kas Baru' } }
+    expect(await giveAccess(again)).toEqual(done)
+  }
+  const grants = await stored()
+  expect(grants.map(({ ends_on }) => ends_on)).toEqual([null, utcDay(3)])
+  expect((await events()).map(({ kind }) => kind)).toEqual(['grant_given', 'grant_given'])
+
+  for (const { id } of grants) expect(await takeBack(id, record)).toEqual(done)
+  await as('stranger')
+  expect(await can('test.account.view', { taxpayer, id: record.id })).toBe(false)
+})
+
+test('the same access to the whole taxpayer given twice is one grant', async () => {
+  await as('keeper')
+  const given = { toUsername: 'joko', taxpayer, actions: [VIEW] }
+  expect(await giveAccess(given)).toEqual(done)
+  expect(await giveAccess(given)).toEqual(done)
+  expect(await stored()).toHaveLength(1)
+  expect(await events()).toHaveLength(1)
+})
+
+test('the same access from a second giver is a grant of its own', async () => {
+  const record = account()
+  const given = { toUsername: 'joko', taxpayer, actions: ['test.account.view'] }
+  await as('keeper')
+  expect(await giveAccess({ ...given, record })).toEqual(done)
+  await as('owner')
+  expect(await giveAccess({ ...given, record: { ...record, private: true } })).toEqual(done)
+  expect(await stored()).toHaveLength(2)
+  // The keeper's grant alone would not open what is private.
+  await as('stranger')
+  expect(await can('test.account.view', { taxpayer, id: record.id, owner: users.owner, private: true })).toBe(true)
+})
+
+test('an access given again after it was taken back is a new grant', async () => {
+  await as('keeper')
+  const given = { toUsername: 'joko', taxpayer, actions: [VIEW] }
+  await giveAccess(given)
+  await takeBack((await stored())[0].id)
+  expect(await giveAccess(given)).toEqual(done)
+  expect((await stored()).map(({ taken_back_at }) => taken_back_at === null)).toEqual([false, true])
+  await as('stranger')
+  expect(await can(VIEW, { taxpayer })).toBe(true)
+})
+
+test('an access that differs in one point is a grant of its own', async () => {
+  await as('keeper')
+  // An action of a record, which may also be given for the whole taxpayer.
+  const [view, post] = ['test.account.view', 'test.account.post']
+  const other = await addTaxpayerOf(users.keeper, household)
+  const record = account()
+  const given = { toUsername: 'joko', taxpayer, record, actions: [view, post], endsOn: utcDay(3) }
+  const differing: Partial<Parameters<typeof giveAccess>[0]>[] = [
+    {},
+    { endsOn: utcDay(4) },
+    { endsOn: undefined },
+    { actions: [view] },
+    { actions: [view, post, 'test.account.close'] },
+    { actions: [view, 'test.account.close'] },
+    { record: undefined },
+    { record: account() },
+    { toUsername: 'wati' },
+    { taxpayer: other },
+  ]
+  for (const [index, difference] of differing.entries()) {
+    expect(await giveAccess({ ...given, ...difference })).toEqual(done)
+    expect(await stored(), JSON.stringify(difference)).toHaveLength(index + 1)
+  }
+  expect(await events()).toHaveLength(differing.length)
+})
+
+test('two equal grants given at once may both be stored, and nothing is left when each is taken back', async () => {
+  await as('keeper')
+  const given = { toUsername: 'joko', taxpayer, actions: [VIEW] }
+  expect(await Promise.all([giveAccess(given), giveAccess(given)])).toEqual([done, done])
+  const grants = await stored()
+  expect([1, 2]).toContain(grants.length)
+  expect(await events()).toHaveLength(grants.length)
+
+  for (const { id } of grants) expect(await takeBack(id)).toEqual(done)
+  expect(await grantsOf(taxpayer)).toEqual([])
+  await as('stranger')
+  expect(await can(VIEW, { taxpayer })).toBe(false)
+})
+
 test('each refusal says why and stores nothing', async () => {
   await addUser(household, { username: 'mati', switched_off_at: new Date() })
   const give = (more: Partial<Parameters<typeof giveAccess>[0]>) =>
@@ -424,6 +516,21 @@ describe('a record of a household', () => {
         detail: { ...detail, actions: [VIEW_DOCUMENT] },
       },
     ])
+  })
+
+  test('the same access given twice is one grant, and one of another household or kind is not the same', async () => {
+    const record = document()
+    const near = { to_user_id: users.stranger, given_by: users.member, record_id: record.id }
+    await addGrant({ ...near, household_id: await addHousehold(), record_kind: record.kind }, [VIEW_DOCUMENT])
+    await addGrant({ ...near, household_id: household, record_kind: 'documents.personal' }, [VIEW_DOCUMENT])
+
+    await as('member')
+    const given = { toUsername: 'joko', taxpayer: of(), record, actions: [VIEW_DOCUMENT] }
+    expect(await giveAccess(given)).toEqual(done)
+    expect(await stored()).toHaveLength(3)
+    expect(await giveAccess(given)).toEqual(done)
+    expect(await stored()).toHaveLength(3)
+    expect(await events()).toHaveLength(1)
   })
 
   test('refuses a user of the same household, who has every right already, and any other action', async () => {
