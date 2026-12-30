@@ -251,6 +251,13 @@ test('an admin makes a member one who manages, who enters a journal entry, and o
   await expect(theirs.getByText('Penjualan pertama').first()).toBeVisible()
   await expect(theirs.getByRole('form', { name: 'Jurnal' })).toHaveCount(0)
   await others.close()
+
+  // What another admin chose meanwhile shows in the choice too, once saving another role has made the page again.
+  await query("update users set role = 'manager' where username = $1", [member.username])
+  const own = page.getByRole('region', { name: 'Peran' }).getByRole('listitem').filter({ hasText: admin.username })
+  await own.getByRole('button', { name: 'Simpan peran' }).click()
+  await expect(row).toContainText('· Anggota, mengelola')
+  await expect(role.locator('option:checked')).toHaveText('Anggota, mengelola')
 })
 
 test('whoever is due to be switched off opens the sign-in page, with nothing of the app before it', async ({

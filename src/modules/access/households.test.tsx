@@ -92,6 +92,9 @@ test('without a taxpayer it says so, and with a record of oneself the box is gon
   const html = await page()
   expect(html).not.toContain('No taxpayers yet.')
   expect(html).not.toContain('This is me')
+  // An admin goes on adding others, of either kind.
+  const form = html.split('aria-label="Add taxpayer"')[1].split('</form>')[0]
+  expect(form).toMatch(/<select[^>]* name="kind"/)
 })
 
 test('whoever may not see the household gets the refusal and nothing else', async () => {
@@ -109,7 +112,7 @@ test('whoever may not see the users gets no name of one', async () => {
   expect(html).not.toContain('Siti Contoh')
 })
 
-test('whoever may not add a taxpayer is denied, and nothing is stored', async () => {
+test('whoever is no admin is denied the record of somebody else, and nothing is stored', async () => {
   vi.mocked(decide).mockResolvedValueOnce(false)
   expect(await add({ name: 'Contoh', kind: 'person' })).toEqual(denied)
   expect(await taxpayers()).toEqual([])

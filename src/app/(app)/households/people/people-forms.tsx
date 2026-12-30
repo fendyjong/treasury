@@ -97,7 +97,8 @@ export function RoleForm({ id, name, role }: { id: string; name: string; role: R
     <form {...form} aria-label={label} className="space-y-2">
       <input type="hidden" name="user" value={id} />
       <div className="flex gap-2">
-        <Select name="role" aria-label={label} defaultValue={role}>
+        {/* The key: a role that another admin changed is chosen here too, once the page is made again. */}
+        <Select key={role} name="role" aria-label={label} defaultValue={role}>
           <option value="admin">{t('role.admin')}</option>
           <option value="manager">{t('role.manager')}</option>
           <option value="reader">{t('role.reader')}</option>
