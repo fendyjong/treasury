@@ -92,10 +92,12 @@ export default async function HouseholdsPage() {
           </section>
         )}
 
-        <section className="space-y-4">
-          <Subheading>{t('taxpayers.add')}</Subheading>
-          <AddTaxpayerForm action={addTaxpayer} offerSelf={!household.hasSelf} />
-        </section>
+        {(household.mayAddAny || !household.hasSelf) && (
+          <section className="space-y-4">
+            <Subheading>{t('taxpayers.add')}</Subheading>
+            <AddTaxpayerForm action={addTaxpayer} offerSelf={!household.hasSelf} onlySelf={!household.mayAddAny} />
+          </section>
+        )}
       </div>
     </>
   )

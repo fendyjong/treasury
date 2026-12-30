@@ -19,14 +19,19 @@ beforeEach(async () => {
   newBrowser()
   household = await addHousehold()
   elsewhere = await addHousehold()
-  users = { keeper: await addUser(household), member: await addUser(household), stranger: await addUser(elsewhere) }
+  users = {
+    keeper: await addUser(household),
+    member: await addUser(household, { role: 'reader' }),
+    stranger: await addUser(elsewhere),
+  }
   taxpayer = await addTaxpayerOf(users.keeper, household)
 })
 
 test.each([
   ['access.household.view', 'keeper', true],
   ['access.user.view', 'member', true],
-  ['access.taxpayer.create', 'member', true],
+  ['access.taxpayer.create', 'keeper', true],
+  ['access.taxpayer.create', 'member', false],
   ['access.household.view', 'stranger', false],
   ['access.user.view', 'stranger', false],
   ['access.taxpayer.create', 'stranger', false],
@@ -35,12 +40,12 @@ test.each([
   expect(await can(action, { household })).toBe(answer)
 })
 
-// The owner is the member, who is not the keeper.
+// The owner is the member, who is not the keeper and only reads.
 test.each([
-  ['under the taxpayer', {}, { keeper: true, member: false, stranger: false }],
+  ['under the taxpayer', {}, { keeper: true, member: true, stranger: false }],
   ['owned by the member', { owned: true }, { keeper: true, member: true, stranger: false }],
   ['private to the member', { owned: true, private: true }, { keeper: false, member: true, stranger: false }],
-  ['private, without an owner', { private: true }, { keeper: true, member: false, stranger: false }],
+  ['private, without an owner', { private: true }, { keeper: true, member: true, stranger: false }],
 ])('a record %s', async (_, { owned, ...rest }: { owned?: boolean; private?: boolean }, answers) => {
   const resource: Resource = { taxpayer, id: randomUUID(), ...(owned && { owner: users.member }), ...rest }
   for (const who of ['keeper', 'member', 'stranger'] as const) {
@@ -95,8 +100,8 @@ test('nobody signed in: `can` is false, and the others redirect', async () => {
 })
 
 test('`authorize` passes or throws, and `guarded` turns only the refusal into an answer', async () => {
-  await signInAs(users.member)
-  await authorize('access.household.view', { household })
+  await signInAs(users.stranger)
+  await authorize('access.household.view', { household: elsewhere })
   await expect(authorize('access.taxpayer.view', { taxpayer })).rejects.toThrow(AccessDenied)
 
   const denied = await guarded(() => authorize('access.taxpayer.view', { taxpayer }))
@@ -110,7 +115,7 @@ test('`filterAllowed` keeps the allowed rows in their order', async () => {
   const rows = []
   for (const name of names) {
     rows.push({ name, id: await addTaxpayerOf(users.keeper, household, name) })
-    rows.push({ name: `not ${name}`, id: await addTaxpayerOf(users.member, household, name) })
+    rows.push({ name: `not ${name}`, id: await addTaxpayerOf(users.stranger, elsewhere, name) })
   }
   await signInAs(users.keeper)
   const allowed = await filterAllowed('access.taxpayer.view', rows, ({ id }) => ({ taxpayer: id }))

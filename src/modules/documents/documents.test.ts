@@ -14,6 +14,7 @@ import {
   addDocument,
   changeDocument,
   documentOf,
+  documentParts,
   documentsOf,
   mayAdd,
   reminderOf,
@@ -35,7 +36,7 @@ const done = { ok: true }
 
 let household: string
 let elsewhere: string
-let users: Record<'keeper' | 'member' | 'stranger', string>
+let users: Awaited<ReturnType<typeof twoHouseholds>>['users']
 let taxpayer: string
 let folder: string
 
@@ -69,13 +70,13 @@ async function rights(id: string) {
 }
 
 describe('who sees and does what', () => {
-  test('a personal document is its keeper’s alone', async () => {
+  test('a personal document is changed by its keeper alone, and closed to the other members', async () => {
     const id = await putDocument(ofPerson(), users.keeper)
     await as('keeper')
     expect(await rights(id)).toEqual([true, true])
     expect(await documentsOf(ofPerson())).toHaveLength(1)
     expect(await mayAdd(ofPerson())).toBe(true)
-    for (const who of ['member', 'stranger'] as const) {
+    for (const who of ['member', 'reader', 'stranger'] as const) {
       await as(who)
       expect(await rights(id)).toBeNull()
       expect(await documentsOf(ofPerson())).toEqual([])
@@ -88,7 +89,34 @@ describe('who sees and does what', () => {
     expect(await events()).toEqual([])
   })
 
-  test('a document of a household belongs to every user of it, and to nobody outside', async () => {
+  test('an admin sees the personal documents of the household and changes none', async () => {
+    const id = await putDocument(ofPerson(), users.keeper)
+    await as('admin')
+    expect(await rights(id)).toEqual([false, false])
+    expect(await addDocument(ofPerson(), fieldsOf())).toEqual(denied)
+    expect(await changeDocument(id, fieldsOf())).toEqual(denied)
+    expect(await removeDocument(id)).toEqual(denied)
+    expect(await documentParts()).toMatchObject({
+      ofHousehold: { documents: [], mayAdd: true },
+      ofTaxpayers: [{ side: ofPerson(), documents: [{ id }], mayAdd: false }],
+    })
+  })
+
+  test('a user who only reads sees the documents of the household, and none of another member', async () => {
+    await putDocument(ofPerson(), users.keeper)
+    const id = await putDocument(ofHousehold(), users.keeper)
+    await as('reader')
+    expect(await rights(id)).toEqual([false, false])
+    expect(await addDocument(ofHousehold(), fieldsOf())).toEqual(denied)
+    expect(await changeDocument(id, fieldsOf())).toEqual(denied)
+    expect(await removeDocument(id)).toEqual(denied)
+    expect(await documentParts()).toMatchObject({
+      ofHousehold: { documents: [{ id }], mayAdd: false },
+      ofTaxpayers: [],
+    })
+  })
+
+  test('a document of a household is changed by its admins and those who manage, and by nobody outside', async () => {
     const id = await putDocument(ofHousehold(), users.keeper)
     for (const who of ['keeper', 'member'] as const) {
       await as(who)
@@ -157,6 +185,8 @@ describe('who sees and does what', () => {
   test('the new keeper of a taxpayer sees its documents, and the one before no longer', async () => {
     const id = await putDocument(ofPerson(), users.keeper)
     await db.updateTable('taxpayers').set({ keeper_user_id: users.stranger, is_self: false }).execute()
+    // An admin of the household would still see them.
+    await db.updateTable('users').set({ role: 'manager' }).where('id', '=', users.keeper).execute()
     await as('stranger')
     expect(await rights(id)).toEqual([true, true])
     await as('keeper')

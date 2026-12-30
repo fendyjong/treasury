@@ -19,6 +19,7 @@ import {
   type Trx,
 } from './requests'
 import { allowReset } from './reset'
+import { ableUsersOf, isOnlyAdmin, lockHousehold, type Role } from './roles'
 import { hashSetupCode, newSetupCode, setupCodeExpiry } from './setup-code'
 import { carryOutHandOver, switchOff } from './succession'
 import { cleanName, cleanUsername } from './username'
@@ -136,10 +137,16 @@ async function switchOn({ subject_user_id, proposer_user_id }: Request, trx: Trx
   await writePeopleEvent(trx, { kind: 'user_switched_on', actor, subject, detail: { household } })
 }
 
+/** Whether the household would be left with able users and no able admin. */
+async function leavesNoAdmin(trx: Trx, user: string, household: string) {
+  const able = await ableUsersOf(trx, household)
+  return able.length > 1 && isOnlyAdmin(able, user)
+}
+
 /** The own record goes with the user, and everything under it, because that names the taxpayer only. */
-async function move(trx: Trx, user: string, household: string, actor: string | null) {
+async function move(trx: Trx, user: string, household: string, role: Role, actor: string | null) {
   const { id: from } = await householdOf(trx, user)
-  await trx.updateTable('users').set({ household_id: household }).where('id', '=', user).execute()
+  await trx.updateTable('users').set({ household_id: household, role }).where('id', '=', user).execute()
   await trx
     .updateTable('taxpayers')
     .set({ household_id: household })
@@ -161,15 +168,9 @@ export async function startHousehold(typed: string, country: string) {
     await trx.selectFrom('users').select('id').where('id', '=', user).forNoKeyUpdate().execute()
     const { id: parent_id } = await householdOf(trx, user)
     // Of two who leave at once, the second waits here and finds themself alone.
-    await trx.selectFrom('households').select('id').where('id', '=', parent_id).forNoKeyUpdate().execute()
-    const other = await trx
-      .selectFrom('users')
-      .select('id')
-      .where('household_id', '=', parent_id)
-      .where('id', '<>', user)
-      .where(isAble)
-      .executeTakeFirst()
-    if (!other) throw new Refusal('move.alone')
+    await lockHousehold(trx, parent_id)
+    if (!(await ableUsersOf(trx, parent_id)).some(({ id }) => id !== user)) throw new Refusal('move.alone')
+    if (await leavesNoAdmin(trx, user, parent_id)) throw new Refusal('role.lastAdmin')
 
     const { id: household } = await trx
       .insertInto('households')
@@ -178,7 +179,7 @@ export async function startHousehold(typed: string, country: string) {
       .executeTakeFirstOrThrow()
     const detail = { household, from: parent_id }
     await writePeopleEvent(trx, { kind: 'household_started', actor: user, subject: user, detail })
-    await move(trx, user, household, user)
+    await move(trx, user, household, 'admin', user)
   })
 }
 
@@ -190,8 +191,11 @@ export async function proposeJoin(typed: string): Promise<Proposed> {
     if (!there.able) throw new Refusal('users.notFound')
     const { id: own } = await householdOf(trx, proposer)
     if (there.household_id === own) throw new Refusal('move.sameHousehold')
+    // Without the lock, only to refuse early: `joinHousehold` counts again under it.
+    if (await leavesNoAdmin(trx, proposer, own)) throw new Refusal('role.lastAdmin')
     const detail = { username: there.username, household: there.household }
-    const asked = await householdApproversOf(trx, there.household_id)
+    // Whoever joins reads the household's books, so nobody of a related household is asked.
+    const asked = (await ableUsersOf(trx, there.household_id)).map(({ id }) => id)
     const about = { household: there.household_id, detail, once: proposer }
     return propose({ kind: 'household_join', proposer, ...about, asked }, trx)
   })
@@ -205,7 +209,12 @@ async function joinHousehold({ proposer_user_id, household_id }: Request, trx: T
     .forKeyShare()
     .executeTakeFirst()
   if (!there) throw new CannotCarryOut('the household is gone')
-  await move(trx, proposer_user_id!, there.id, actor)
+  const user = proposer_user_id!
+  await trx.selectFrom('users').select('id').where('id', '=', user).forNoKeyUpdate().execute()
+  const { id: from } = await householdOf(trx, user)
+  await lockHousehold(trx, from)
+  if (await leavesNoAdmin(trx, user, from)) throw new CannotCarryOut('the household would have no admin')
+  await move(trx, user, there.id, 'reader', actor)
 }
 
 /** Proposes to delete a household to which nothing refers. For a person related to it. */

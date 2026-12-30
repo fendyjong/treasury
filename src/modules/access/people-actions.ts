@@ -11,6 +11,7 @@ import {
   startHousehold,
 } from './request-kinds'
 import { answer, object, Refusal, withdraw, type Proposed } from './requests'
+import { setRole } from './roles'
 import { handOver, nameSuccessor } from './succession'
 
 type MaybeDone = Proposed | Refusing
@@ -37,6 +38,13 @@ export async function switchUser(_: unknown, form: FormData): Promise<MaybeDone>
 export async function saveSuccessor(_: unknown, form: FormData): Promise<Done> {
   return acted(async () => {
     await nameSuccessor(text(form, 'username'))
+    return { ok: true }
+  })
+}
+
+export async function setRoleAction(_: unknown, form: FormData): Promise<Done> {
+  return acted(async () => {
+    await setRole(text(form, 'user'), text(form, 'role'))
     return { ok: true }
   })
 }
