@@ -25,7 +25,10 @@ test('last year stands on a second line, with the change after a dot when there 
   const first = draw([stat('A', { before: '0.00' })])
   expect(first).toContain('Last year 0.00')
   expect(first).not.toContain('·')
-  expect(draw([stat('A', { before: '4.00', change: '+25.0%' })])).toMatch(/Last year 4\.00 · .*\+25\.0%/)
+  // The dot goes to the next line together with the change.
+  expect(draw([stat('A', { before: '4.00', change: '+25.0%' })])).toContain(
+    'Last year 4.00 <span class="whitespace-nowrap">· <span>+25.0%</span></span>'
+  )
 })
 
 test('better and worse have a colour and a hidden word, and any other change has neither', () => {

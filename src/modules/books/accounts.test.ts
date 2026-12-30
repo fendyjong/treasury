@@ -274,6 +274,30 @@ test('the totals of an account: its balance before, what raised and what lowered
   expect(await ledgerTotals(cash, year)).toBeNull()
 })
 
+test('the totals of an expense and of a liability hold the first and the last day of the period', async () => {
+  const at = (date: string, debit: string, credit: string, amount: number) =>
+    enter(taxpayer, date, [
+      [debit, amount],
+      [credit, -amount],
+    ])
+  await at('2025-12-31', '5000', '2500', 100)
+  await at('2026-01-01', '5000', '2500', 20)
+  await at('2026-12-31', '2500', '5000', 3)
+  await at('2027-01-01', '5000', '2500', 400)
+  const year = { from: '2026-01-01', to: '2026-12-31' }
+  for (const code of ['5000', '2500']) {
+    const account = (await stored(code))!
+    // 100 before, 20 on the first day, 3 off on the last; the 400 come a day later.
+    expect(await ledgerTotals(account, year)).toEqual({
+      start: '100.00',
+      added: '20.00',
+      takenOff: '3.00',
+      end: '117.00',
+    })
+    expect((await ledgerOf(account, year, 1)).lines.at(-1)!.balance).toBe('117.00')
+  }
+})
+
 test('an id that is none finds nothing', async () => {
   for (const id of ['x', '', randomUUID()]) {
     expect(await accountOf(taxpayer, id)).toBeNull()

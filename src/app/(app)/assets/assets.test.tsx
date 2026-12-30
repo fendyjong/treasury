@@ -69,6 +69,8 @@ const bought = (date = '2022-05-01', amount = 100) =>
   ])
 const paid = () =>
   enterWith(taxpayer, '2023-05-01', [['5100', 7, asset], ['1000', -7]], { description: 'Pajak Contoh' }) // prettier-ignore
+/** The page below its boxes, so that they cannot stand in for the table. */
+const belowBoxes = (html: string) => html.slice(html.indexOf('</dl>'))
 const count = (html: string, text: string) => html.split(text).length - 1
 /** The text of each box above the list. The page has no other `<dl>`. */
 const boxesOf = (html: string) =>
@@ -105,7 +107,7 @@ test('the list of a year has the asset with what describes it, its amounts and t
     'Each asset is described as it is today.',
   ])
     // prettier-ignore
-    expect(html).toContain(text)
+    expect(belowBoxes(html)).toContain(text)
   expect(html).not.toContain('Other assets')
   expect(await list({ year: '2023' })).not.toContain('IDR 90.00')
 
@@ -268,6 +270,16 @@ test('the list has boxes with the number of assets and their cost, beside those 
   expect(html.indexOf('</dl>')).toBeLessThan(html.indexOf('<table'))
   // The first year an address may ask for still has one before it.
   expect(boxesOf(await list({ year: '1900' }))).toEqual(['Assets 0 Last year 0', 'At cost IDR 0.00 Last year IDR 0.00'])
+  // Sold in 2024: it is still a row of that year's list, with its cost, and gone a year later. 160 / 165 went.
+  await bought('2024-05-01', -160)
+  expect(boxesOf(await list({ year: '2024' }))).toEqual([
+    'Assets 1 Last year 1 · 0.0%',
+    'At cost IDR 165.00 Last year IDR 165.00 · 0.0%',
+  ])
+  expect(boxesOf(await list({ year: '2025' }))).toEqual([
+    'Assets 0 Last year 1 · -100.0%',
+    'At cost IDR 5.00 Last year IDR 165.00 · -97.0%',
+  ])
 })
 
 test('what the year before hides is counted under the boxes, and without the amounts there is no box', async () => {

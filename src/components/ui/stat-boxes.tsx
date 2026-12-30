@@ -32,10 +32,13 @@ export function StatBoxes({ stats }: { stats: Stat[] }) {
                 {t('stat.before', { amount: before })}
                 {change !== undefined && (
                   <>
-                    {' · '}
-                    <span className={tone && colours[tone]}>
-                      {change}
-                      {tone && <span className="sr-only"> {t(`stat.${tone}`)}</span>}
+                    {' '}
+                    <span className="whitespace-nowrap">
+                      {'· '}
+                      <span className={tone && colours[tone]}>
+                        {change}
+                        {tone && <span className="sr-only"> {t(`stat.${tone}`)}</span>}
+                      </span>
                     </span>
                   </>
                 )}

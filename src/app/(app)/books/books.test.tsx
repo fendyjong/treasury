@@ -105,6 +105,8 @@ const boxesOf = (html: string) =>
       .replace(/\s+/g, ' ')
       .trim()
   )
+/** The page below its boxes, so that they cannot stand in for the table. */
+const belowBoxes = (html: string) => html.slice(html.indexOf('</dl>'))
 const YEAR = { from: '2026-01-01', to: '2026-12-31', asOf: '2026-12-31' }
 /**
  * Two years: income 200 and 250, expenses 50 and 60, a loan of 100 of which 40 are paid back in two parts. So cash
@@ -216,8 +218,6 @@ test('the journal lists entries, marks a cancelled one, counts what is hidden an
 
   const html = await books()
   contains(html, [
-    `href="/books/${taxpayer}/entries/${entry}">1</a>`,
-    'IDR 5.00',
     '1 entry is not shown because of an account you may not see.',
     `href="/books/${taxpayer}/entries/new"`,
     `href="/books/${taxpayer}/accounts"`,
@@ -225,10 +225,11 @@ test('the journal lists entries, marks a cancelled one, counts what is hidden an
     `href="/books/${taxpayer}/reports/profit-loss"`,
     `href="/books/${taxpayer}/reports/cash-flow"`,
   ])
+  contains(belowBoxes(html), [`href="/books/${taxpayer}/entries/${entry}">1</a>`, 'IDR 5.00'])
   expect(html.match(/>Cancelled</g)).toHaveLength(1)
   expect(html).not.toContain('IDR 9.00')
   const narrowed = await books(taxpayer, { from: '2026-03-02', to: '2026-03-02' })
-  expect(narrowed).toContain('IDR 7.00')
+  expect(belowBoxes(narrowed)).toContain('IDR 7.00')
   expect(narrowed).not.toContain('IDR 5.00')
   expect(narrowed).not.toContain('not shown')
 })
@@ -298,7 +299,8 @@ test('an account page has the forms its user may use, and links to entries they 
   const cash = await accountId(taxpayer, '1000')
   const entry = await sale()
   const own = await account(cash)
-  contains(own, [`/entries/${entry}">1</a>`, 'IDR 5.00', 'aria-label="Private"', '>Remove<', 'Give access'])
+  contains(own, [`/entries/${entry}">1</a>`, 'aria-label="Private"', '>Remove<', 'Give access'])
+  expect(belowBoxes(own)).toContain('IDR 5.00')
   expect(own).toContain('aria-label="1000 Cash"')
   expect(own).not.toContain('name="flow"')
   const income = await account(await accountId(taxpayer, '4000'))
@@ -309,7 +311,7 @@ test('an account page has the forms its user may use, and links to entries they 
   expect(await account(cash)).toMatch(/<button[^>]* aria-label="Take back: Wati Contoh"/)
   await signInAs(other)
   const seen = await account(cash)
-  expect(seen).toContain('IDR 5.00')
+  expect(belowBoxes(seen)).toContain('IDR 5.00')
   for (const text of [`/entries/${entry}`, 'aria-label="Private"', '>Remove<', 'Give access', 'name="code"'])
     expect(seen).not.toContain(text)
   expect(await account(await accountId(taxpayer, '4000'))).toContain(DENIED)
@@ -348,7 +350,7 @@ test('somebody with one private account sees it and its ledger, and no journal a
   await give(other, ['books.account.view'], cash, owner)
   await signInAs(other)
   expect(await list()).toContain('Toko Contoh')
-  expect(await account(cash)).toContain('IDR 9.00')
+  expect(belowBoxes(await account(cash))).toContain('IDR 9.00')
   const own = await books()
   expect(own).toContain(`href="/books/${taxpayer}/accounts"`)
   for (const text of ['/entries', '/reports', 'IDR 9.00']) expect(own).not.toContain(text)
@@ -360,12 +362,15 @@ test('each report shows its figures, its dates and what is hidden', async () => 
   await sale()
   const dates = { from: '2026-01-01', to: '2026-12-31', asOf: '2026-12-31' }
   const sheet = await report('balance-sheet', dates)
-  contains(sheet, ['Balance sheet: Toko Contoh', '1000 Cash', 'IDR 8.00', 'Result so far', 'name="asOf"'])
+  contains(sheet, ['Balance sheet: Toko Contoh', 'name="asOf"'])
+  contains(belowBoxes(sheet), ['1000 Cash', 'IDR 8.00', 'Result so far'])
   expect(sheet).not.toContain('name="from"')
   const result = await report('profit-loss', dates)
-  contains(result, ['4000 Income', 'IDR 5.00', '>Result<', 'name="from"', 'value="2026-12-31"'])
+  contains(result, ['name="from"', 'value="2026-12-31"'])
+  contains(belowBoxes(result), ['4000 Income', 'IDR 5.00', '>Result<'])
   expect(result).not.toContain('IDR 8.00')
-  contains(await report('cash-flow', dates), ['Cash at the start', 'IDR 3.00', 'Net change', 'IDR 5.00', 'IDR 8.00'])
+  const flow = belowBoxes(await report('cash-flow', dates))
+  contains(flow, ['Cash at the start', 'IDR 3.00', 'Net change', 'IDR 5.00', 'Cash at the end', 'IDR 8.00'])
 
   const cash = await accountId(taxpayer, '1000')
   await give(other, ['books.report.view'])
@@ -416,7 +421,8 @@ test('what touches a private account is counted, named hidden, and linked for no
   expect(page).toContain('This version touches an account you may not see.')
   expect(page).not.toContain('Kas Siti')
   const ledger = await account(cash)
-  contains(ledger, ['IDR 7.00', `/entries/${moved}`])
+  expect(belowBoxes(ledger)).toContain('IDR 7.00')
+  expect(ledger).toContain(`/entries/${moved}`)
   expect(ledger).not.toContain(`/entries/${transfer}`)
 })
 
@@ -525,15 +531,30 @@ test('what last year hides is counted under the boxes, and who is denied gets no
     ['1900', 9],
     ['4000', -9],
   ])
+  // One on the keeper's cash, and one of this year, which last year's note must not count.
+  await enter(taxpayer, '2025-04-01', [
+    ['1000', 7],
+    ['1900', -7],
+  ])
+  await enter(taxpayer, '2026-03-01', [
+    ['1900', 3],
+    ['4000', -3],
+  ])
   await signInAs(keeper)
   const income = await accountId(taxpayer, '4000')
   const cash = await accountId(taxpayer, '1000')
-  const BEFORE = '1 entry of last year'
-  const pages = [books(taxpayer, YEAR), account(income, YEAR), ...['profit-loss', 'balance-sheet', 'cash-flow'].map((name) => report(name, YEAR))] // prettier-ignore
-  for (const html of await Promise.all(pages)) {
-    expect(html).toContain(BEFORE)
-    expect(html.indexOf('</dl>')).toBeLessThan(html.indexOf(BEFORE))
+  const BEFORE = 'of last year'
+  const ONE = '1 entry of last year&#x27;s period is not shown because of an account you may not see.'
+  const TWO = '2 entries of last year&#x27;s period are not shown because of an account you may not see.'
+  const reportPages = ['profit-loss', 'balance-sheet', 'cash-flow'].map((name) => report(name, YEAR))
+  for (const html of await Promise.all([books(taxpayer, YEAR), ...reportPages])) {
+    expect(html).toContain(TWO)
+    expect(html.indexOf('</dl>')).toBeLessThan(html.indexOf(TWO))
   }
+  // Of the two only one is on the income account.
+  const its = await account(income, YEAR)
+  expect(its).toContain(ONE)
+  expect(its.indexOf('</dl>')).toBeLessThan(its.indexOf(ONE))
   // Nothing was asked of last year, and a cash account hides nothing.
   for (const html of [await books(), await account(income), await account(cash, YEAR)])
     expect(html).not.toContain(BEFORE)
