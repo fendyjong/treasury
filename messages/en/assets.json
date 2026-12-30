@@ -1,0 +1,56 @@
+{
+  "title": "Assets",
+  "none": "No assets yet.",
+  "year": "End of the year",
+  "field": {
+    "name": "What it is",
+    "year": "Year acquired",
+    "group": "Group",
+    "status": "Status",
+    "documentType": "Kind of document",
+    "documentNumber": "Document number",
+    "documentPlace": "Where the original is kept",
+    "quantity": "Quantity",
+    "unit": "Unit",
+    "country": "Country",
+    "place": "Place on the map (latitude, longitude)",
+    "checkedOn": "Last checked",
+    "checkedBy": "Checked by",
+    "taxNumber": "Tax object number",
+    "taxName": "Name on the tax notice",
+    "taxAddress": "Address on the tax notice",
+    "notes": "Notes"
+  },
+  "openMap": "Open in Google Maps",
+  "cost": "Cost",
+  "amount": "Amount at the end of the year",
+  "assessed": "Assessed value",
+  "assessedYear": "Year",
+  "paid": "Amount",
+  "addYear": "Add a year",
+  "sold": "Sold in {year}",
+  "payments": "Payments",
+  "noPayments": "No payments yet.",
+  "history": "History of changes",
+  "chainGood": "This history is intact.",
+  "chainBroken": "This history was changed outside the app, from version {version} on.",
+  "unnamed": "Not given to an asset: {account}",
+  "asToday": "Each asset is described as it is today.",
+  "others": "Other assets",
+  "more": "More about it",
+  "unreadable": "The record of this asset cannot be read: {id}",
+  "amountsHidden": "You do not have access to the amounts.",
+  "save": "Save",
+  "asset": {
+    "invalid": "A field is not valid: {field}.",
+    "stale": "Someone else changed this asset. Reload the page."
+  },
+  "actions": {
+    "asset": {
+      "title": "Assets",
+      "view": "View assets",
+      "create": "Add assets",
+      "edit": "Change assets"
+    }
+  }
+}
