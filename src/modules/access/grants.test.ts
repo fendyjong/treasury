@@ -1,0 +1,356 @@
+import { db } from '@/db/client'
+import { resetDatabase } from '@/db/test-reset'
+import { sql } from 'kysely'
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { can, requireUser } from './check'
+import { writeEvent } from './events'
+import {
+  giveAccess,
+  grantsOf,
+  grantsToMe,
+  mayGive,
+  offeredActions,
+  removeRecordGrants,
+  takeBack,
+  type RecordRef,
+} from './grants'
+import { addGrant, addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
+
+vi.mock('next/headers', () => import('./test-support'))
+vi.mock('next/navigation', () => import('./test-support'))
+vi.mock('./events', { spy: true })
+
+const VIEW = 'access.taxpayer.view'
+const EDIT = 'access.taxpayer.edit'
+const invented = ['test.account.create', 'test.account.post', 'test.account.view', 'test.accounts.view']
+
+// The reset keeps the declared actions, so the invented ones are taken out again for the next file.
+beforeAll(() =>
+  db
+    .insertInto('access_actions')
+    .values([...invented.map((name) => ({ name })), { name: 'test.account.close', scope: 'household' }])
+    .execute()
+)
+afterAll(async () => {
+  await resetDatabase()
+  await db.deleteFrom('access_actions').where('name', 'like', 'test.%').execute()
+})
+
+let household: string
+let users: Record<'keeper' | 'owner' | 'member' | 'stranger', string>
+let taxpayer: string
+
+beforeEach(async () => {
+  await resetDatabase()
+  newBrowser()
+  household = await addHousehold()
+  users = {
+    keeper: await addUser(household, { username: 'budi', display_name: 'Budi Contoh' }),
+    owner: await addUser(household, { username: 'siti', display_name: 'Siti Contoh' }),
+    member: await addUser(household, { username: 'wati', display_name: 'Wati Contoh' }),
+    stranger: await addUser(await addHousehold(), { username: 'joko', display_name: 'Joko Contoh' }),
+  }
+  taxpayer = await addTaxpayerOf(users.keeper, household, 'Toko Contoh')
+})
+
+const as = (who: keyof typeof users) => signInAs(users[who])
+/** An account of the owner. */
+const account = (more: Partial<RecordRef> = {}): RecordRef => ({
+  kind: 'test.account',
+  id: randomUUID(),
+  label: 'Kas Contoh',
+  owner: users.owner,
+  ...more,
+})
+const utcDay = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+const refused = (error: string) => ({ ok: false, error })
+const done = { ok: true }
+
+const events = () =>
+  db
+    .selectFrom('access_events')
+    .select(['kind', 'actor_user_id as actor', 'subject_user_id as subject', 'detail'])
+    .orderBy('id')
+    .execute()
+const stored = () =>
+  db
+    .selectFrom('access_grants')
+    .select(['id', 'taken_back_at', sql<string | null>`ends_on::text`.as('ends_on')])
+    .orderBy('created_at')
+    .execute()
+const actionsOf = async (grant: string) => {
+  const rows = await db.selectFrom('access_grant_actions').select('action').where('grant_id', '=', grant).execute()
+  return rows.map(({ action }) => action).sort()
+}
+
+test('who may give: the keeper, and for a private record its owner alone', async () => {
+  const answers = async (record?: RecordRef) => {
+    const may = []
+    for (const who of ['keeper', 'owner', 'member', 'stranger'] as const) {
+      await as(who)
+      if (await mayGive(taxpayer, record)) may.push(who)
+    }
+    return may
+  }
+  expect(await answers()).toEqual(['keeper'])
+  expect(await answers(account())).toEqual(['keeper'])
+  expect(await answers(account({ private: true }))).toEqual(['owner'])
+  // Without an owner nobody keeps it private.
+  expect(await answers(account({ private: true, owner: undefined }))).toEqual(['keeper'])
+})
+
+test('nobody may give access to what is no taxpayer', async () => {
+  await as('keeper')
+  expect(await mayGive(taxpayer.toUpperCase())).toBe(true)
+  for (const id of ['', 'x', `${taxpayer}x`, randomUUID()]) {
+    expect(await mayGive(id)).toBe(false)
+    expect(await grantsOf(id)).toEqual([])
+    expect(await giveAccess({ toUsername: 'joko', taxpayer: id, actions: [VIEW] })).toEqual(refused('denied'))
+  }
+})
+
+test('offers the taxpayer actions, and for a record those of its kind that need no new record', async () => {
+  await as('member')
+  expect(await offeredActions()).toEqual([EDIT, VIEW, ...invented])
+  expect(await offeredActions(account())).toEqual(['test.account.post', 'test.account.view'])
+})
+
+test('gives access: the grant, its actions and the event', async () => {
+  await as('keeper')
+  expect(await giveAccess({ toUsername: ' JOKO ', taxpayer, actions: [VIEW, EDIT, VIEW], endsOn: '' })).toEqual(done)
+
+  const [grant] = await stored()
+  expect(grant).toMatchObject({ taken_back_at: null, ends_on: null })
+  expect(await actionsOf(grant.id)).toEqual([EDIT, VIEW])
+  const nothing = { record_kind: null, record_id: null, ends_on: null }
+  expect(await events()).toEqual([
+    {
+      kind: 'grant_given',
+      actor: users.keeper,
+      subject: users.stranger,
+      detail: { grant: grant.id, taxpayer, actions: [VIEW, EDIT], ...nothing },
+    },
+  ])
+  await as('stranger')
+  expect(await can(EDIT, { taxpayer })).toBe(true)
+})
+
+test('the event holds the ids as they are stored', async () => {
+  await as('keeper')
+  await giveAccess({ toUsername: 'joko', taxpayer: taxpayer.toUpperCase(), actions: [VIEW] })
+  expect((await events())[0].detail).toMatchObject({ taxpayer })
+})
+
+test('gives access to one record until a day', async () => {
+  await as('owner')
+  const record = account({ private: true })
+  const endsOn = utcDay(0)
+  const given = { toUsername: 'wati', taxpayer, record, actions: ['test.account.post'], endsOn }
+  expect(await giveAccess(given)).toEqual(done)
+  expect((await events())[0].detail).toMatchObject({
+    record_kind: 'test.account',
+    record_id: record.id,
+    ends_on: endsOn,
+  })
+  expect(await grantsOf(taxpayer, record)).toMatchObject([
+    { record: { kind: 'test.account', id: record.id, label: 'Kas Contoh' }, endsOn, actions: ['test.account.post'] },
+  ])
+})
+
+test('each refusal says why and stores nothing', async () => {
+  await addUser(household, { username: 'mati', switched_off_at: new Date() })
+  const give = (more: Partial<Parameters<typeof giveAccess>[0]>) =>
+    giveAccess({ toUsername: 'joko', taxpayer, actions: [VIEW], ...more })
+
+  // Whoever may not give learns nothing about user names either.
+  for (const who of ['owner', 'member', 'stranger'] as const) {
+    await as(who)
+    expect(await give({ toUsername: 'nobody' })).toEqual(refused('denied'))
+  }
+  await as('keeper')
+  expect(await give({ record: account({ private: true }), actions: ['test.account.view'] })).toEqual(refused('denied'))
+  for (const toUsername of ['', 'nobody', 'x y', 'mati'])
+    expect(await give({ toUsername })).toEqual(refused('grants.userNotFound'))
+  expect(await give({ toUsername: 'budi' })).toEqual(refused('grants.self'))
+  expect(await give({ actions: [] })).toEqual(refused('grants.noActions'))
+  for (const action of ['access.taxpayer.create', 'test.account.close', 'test.account.burn', ''])
+    expect(await give({ actions: [VIEW, action] })).toEqual(refused('denied'))
+  for (const action of ['test.account.create', 'test.accounts.view', VIEW])
+    expect(await give({ record: account(), actions: [action] })).toEqual(refused('denied'))
+  for (const endsOn of [utcDay(-1), '2999-02-30', '2999-13-01', '2999-1-1', 'tomorrow', `${utcDay(1)}T00:00`])
+    expect(await give({ endsOn })).toEqual(refused('grants.endInPast'))
+
+  expect(await stored()).toEqual([])
+  expect(await events()).toEqual([])
+})
+
+test('the keeper takes back a grant on the whole taxpayer, once', async () => {
+  const grant = { to_user_id: users.stranger, given_by: users.keeper, taxpayer_id: taxpayer }
+  const id = await addGrant({ ...grant, ends_on: utcDay(-3) }, [VIEW])
+  for (const who of ['owner', 'member', 'stranger'] as const) {
+    await as(who)
+    expect(await takeBack(id)).toEqual(refused('denied'))
+  }
+  await as('keeper')
+  for (const unknown of ['', 'x', randomUUID()]) expect(await takeBack(unknown)).toEqual(refused('denied'))
+  // It is no grant on a record.
+  expect(await takeBack(id, account())).toEqual(refused('denied'))
+  expect(await events()).toEqual([])
+
+  expect(await takeBack(id)).toEqual(done)
+  const first = await stored()
+  expect(first[0].taken_back_at).toBeInstanceOf(Date)
+  const nothing = { record_kind: null, record_id: null }
+  expect(await events()).toEqual([
+    {
+      kind: 'grant_taken_back',
+      actor: users.keeper,
+      subject: users.stranger,
+      detail: { grant: id, taxpayer, actions: [VIEW], ends_on: utcDay(-3), ...nothing },
+    },
+  ])
+
+  expect(await takeBack(id)).toEqual(done)
+  expect(await stored()).toEqual(first)
+  expect(await events()).toHaveLength(1)
+})
+
+test('two that take a grant back at once write one event', async () => {
+  const id = await addGrant({ to_user_id: users.stranger, given_by: users.keeper, taxpayer_id: taxpayer }, [VIEW])
+  await as('keeper')
+  expect(await Promise.all([takeBack(id), takeBack(id), takeBack(id)])).toEqual([done, done, done])
+  expect(await events()).toHaveLength(1)
+})
+
+test('giving and taking back are undone when their event cannot be written', async () => {
+  const id = await addGrant({ to_user_id: users.member, given_by: users.keeper, taxpayer_id: taxpayer }, [VIEW])
+  await as('keeper')
+  const before = await stored()
+  for (const change of [() => giveAccess({ toUsername: 'joko', taxpayer, actions: [VIEW] }), () => takeBack(id)]) {
+    vi.mocked(writeEvent).mockImplementationOnce(async (on) => {
+      expect(on.isTransaction).toBe(true)
+      throw new Error('no event')
+    })
+    await expect(change()).rejects.toThrow('no event')
+    expect(await stored()).toEqual(before)
+  }
+})
+
+test('the owner takes back a grant on a private record, and the keeper does not', async () => {
+  const record = account({ private: true })
+  const grant = { to_user_id: users.stranger, given_by: users.keeper, taxpayer_id: taxpayer }
+  const id = await addGrant({ ...grant, record_kind: record.kind, record_id: record.id }, ['test.account.view'])
+
+  await as('keeper')
+  expect(await takeBack(id, record)).toEqual(refused('denied'))
+  // Without the record nobody can tell who owns it.
+  expect(await takeBack(id)).toEqual(refused('denied'))
+  await as('owner')
+  for (const other of [account({ private: true }), { ...record, kind: 'test.accounts' }])
+    expect(await takeBack(id, other)).toEqual(refused('denied'))
+  expect(await takeBack(id, record)).toEqual(done)
+  expect((await events())[0].detail).toMatchObject({ grant: id, record_kind: record.kind, record_id: record.id })
+})
+
+test('lists live grants only, newest first, to whoever may give them and to their holder', async () => {
+  const record = account()
+  const whole = { to_user_id: users.stranger, given_by: users.keeper, taxpayer_id: taxpayer }
+  const at = (minutes: number) => ({ created_at: new Date(Date.now() - minutes * 60_000) })
+  const older = await addGrant({ ...whole, ...at(5) }, [VIEW])
+  const newer = await addGrant({ ...whole, ...at(1), ends_on: utcDay(0) }, [VIEW, EDIT])
+  await addGrant({ ...whole, taken_back_at: new Date() }, [VIEW])
+  await addGrant({ ...whole, ends_on: utcDay(-1) }, [VIEW])
+  const onRecord = await addGrant({ ...whole, ...at(3), record_kind: record.kind, record_id: record.id }, [
+    'test.account.view',
+  ])
+  const other = await addTaxpayerOf(users.keeper, household)
+  await addGrant({ ...whole, taxpayer_id: other, to_user_id: users.member }, [VIEW])
+
+  const ids = (rows: { id: string }[]) => rows.map(({ id }) => id)
+  await as('keeper')
+  const rows = await grantsOf(taxpayer)
+  expect(ids(rows)).toEqual([newer, older])
+  expect(rows[0]).toEqual({
+    id: newer,
+    holder: { username: 'joko', displayName: 'Joko Contoh' },
+    giver: { username: 'budi', displayName: 'Budi Contoh' },
+    taxpayer: { id: taxpayer, name: 'Toko Contoh', household: 'Rumah Contoh' },
+    record: null,
+    actions: [EDIT, VIEW],
+    endsOn: utcDay(0),
+    givenAt: expect.any(Date),
+  })
+  expect(ids(await grantsOf(taxpayer, record))).toEqual([onRecord])
+  expect(await grantsOf(taxpayer, account())).toEqual([])
+  expect(await grantsOf(taxpayer, { ...record, private: true })).toEqual([])
+  expect(await grantsToMe()).toEqual([])
+
+  await as('stranger')
+  expect(ids(await grantsToMe())).toEqual([newer, onRecord, older])
+  expect(await grantsOf(taxpayer)).toEqual([])
+  expect(await grantsOf(taxpayer, record)).toEqual([])
+})
+
+test('removes the grants of one record in the transaction it is given', async () => {
+  const [record, other] = [account(), account()]
+  const grant = { to_user_id: users.stranger, given_by: users.keeper, taxpayer_id: taxpayer }
+  const on = ({ kind, id }: RecordRef) => ({ ...grant, record_kind: kind, record_id: id })
+  await addGrant(on(record), ['test.account.view'])
+  await addGrant({ ...on(record), taken_back_at: new Date() }, ['test.account.view'])
+  const kept = [await addGrant(on(other), ['test.account.view']), await addGrant(grant, [VIEW])].sort()
+  await as('keeper')
+  const user = await requireUser()
+  const remove = ({ kind, id }: RecordRef) => db.transaction().execute((trx) => removeRecordGrants(kind, id, user, trx))
+
+  const undone = db.transaction().execute(async (trx) => {
+    await removeRecordGrants(record.kind, record.id, user, trx)
+    throw new Error('undone')
+  })
+  await expect(undone).rejects.toThrow('undone')
+  expect(await stored()).toHaveLength(4)
+  expect(await events()).toEqual([])
+
+  await remove(record)
+  expect((await stored()).map(({ id }) => id).sort()).toEqual(kept)
+  await remove(record)
+  expect(await events()).toEqual([
+    {
+      kind: 'grants_removed',
+      actor: users.keeper,
+      subject: null,
+      detail: { record_kind: record.kind, record_id: record.id, count: 2 },
+    },
+  ])
+})
+
+test('removing grants waits for no second connection', async () => {
+  const record = account()
+  const grant = { to_user_id: users.stranger, given_by: users.keeper, taxpayer_id: taxpayer }
+  await addGrant({ ...grant, record_kind: record.kind, record_id: record.id }, ['test.account.view'])
+  await as('keeper')
+  const user = await requireUser()
+  await db.transaction().execute(async (trx) => {
+    const others = (['selectFrom', 'insertInto', 'updateTable', 'deleteFrom', 'transaction'] as const).map((start) =>
+      vi.spyOn(db, start)
+    )
+    await removeRecordGrants(record.kind, record.id, user, trx)
+    for (const other of others) {
+      expect(other).not.toHaveBeenCalled()
+      other.mockRestore()
+    }
+  })
+  expect(await stored()).toEqual([])
+})
+
+test('nobody signed in is sent to the sign-in page', async () => {
+  for (const ask of [
+    () => mayGive(taxpayer),
+    () => offeredActions(),
+    () => giveAccess({ toUsername: 'joko', taxpayer, actions: [VIEW] }),
+    () => takeBack(randomUUID()),
+    () => grantsOf(taxpayer),
+    () => grantsToMe(),
+  ])
+    await expect(ask()).rejects.toThrow('redirect to /sign-in')
+})
