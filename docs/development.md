@@ -15,9 +15,9 @@ nothing and say nothing.
    ```
 
    Fill in `DB_PORT`, a free port on your machine, `POSTGRES_PASSWORD`, letters and digits only
-   (`openssl rand -hex 16`), `SECRET_KEY`, which encrypts the authenticator keys and seals the histories of assets
-   (`openssl rand -hex 32`), and `FILES_DIR`, the folder for the files users add, an absolute path outside every
-   checkout. With `XDG_CONFIG_HOME` set, the file is `$XDG_CONFIG_HOME/treasury/dev.env`.
+   (`openssl rand -hex 16`), `SECRET_KEY`, which encrypts the authenticator keys and the households' OpenRouter
+   keys and seals the histories of assets (`openssl rand -hex 32`), and `FILES_DIR`, the folder for the files users add,
+   an absolute path outside every checkout. With `XDG_CONFIG_HOME` set, the file is `$XDG_CONFIG_HOME/treasury/dev.env`.
 2. `bash scripts/db-up.sh` starts the development database.
 3. `npm run check` installs the libraries and runs every check.
 4. `npm run db:migrate` brings the development database up to date.
@@ -97,6 +97,8 @@ How to run treasury for real is in [operations.md](operations.md).
   first. A page with async components inside is rendered with `prerenderToNodeStream` of `react-dom/static`, which
   waits for them. What needs a click, typing or an effect is tested in a browser, in `tests/e2e/`. A rule worth testing
   by itself goes into a function without React.
+- No test calls OpenRouter. A unit test stands in for `fetch` or for `src/modules/assistant/openrouter.ts`; for the
+  browser tests `scripts/e2e.mjs` starts `tests/e2e/openrouter-stand-in.mjs` and names it in `OPENROUTER_URL`.
 - Browser tests run at the same time against one app and one database. Each makes its own users and records, asserts only
   on those, and never empties a table or counts on one being empty. `createUser` and `setUpAndSignIn` of
   `tests/e2e/helpers.ts` make a user and sign them in.

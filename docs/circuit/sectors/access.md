@@ -27,7 +27,7 @@ Users, sign-in, households, taxpayers, and who may do what.
 - The authenticators' keys are encrypted with `SECRET_KEY`, which lies in the settings and not in the database, so a database without the settings has no working authenticator. The histories of assets are sealed with a key made from it. (#11, #19)
 - Each part declares its actions, `<part>.<kind>.<verb>`, in `access_actions` by its own migration, with the scope `taxpayer` or `household`. An action that can be given has its title and its label in the three languages. (#11, #12)
 - A record kept under a taxpayer stores the taxpayer, never the household, so it moves with the taxpayer. (#11)
-- A reference to a user, household or taxpayer never cascades on delete, so the database refuses to delete one that has records. Only `sessions`, `sign_in_attempts` and the actions of a grant cascade. (#11, #12)
+- A reference to a user, household or taxpayer never cascades on delete, so the database refuses to delete one that has records. Only `sessions`, `sign_in_attempts`, the actions of a grant and a household's settings of the assistant cascade. (#11, #12, #48)
 - Wrong passwords lock a user only at the network address they came from, because a lock on the user would let one person shut another out. It relies on a proxy that writes `x-forwarded-for`. (#11)
 - Only a user who has a password and is not switched off counts as able to approve. (#11, #17)
 - Every step that waits for approval is a request in `src/modules/access/requests.ts`; a new kind of step is one more entry in `request-kinds.ts`. (#17)
