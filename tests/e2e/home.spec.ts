@@ -19,20 +19,20 @@ async function save(page: Page, books: string, year: number, debit: string, cred
   await expect(page).toHaveURL(/\/entries\/[0-9a-f-]{36}$/)
 }
 
-/** Looks that nothing is wider than the page, no block runs into the next, and no balance is cut off. */
+/** Looks that nothing is wider than the page, no block runs into the next, and the one table of balances is not cut off. */
 async function expectToFit(page: Page, width: number) {
   await page.setViewportSize({ width, height: 900 })
   const seen = await page.evaluate(() => {
     const blocks = [...document.querySelectorAll('main section, main form, main dl')]
     return {
       page: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-      cut: [...document.querySelectorAll('[aria-label="Saldo kas dan bank"] .overflow-x-auto')].some(
+      cut: [...document.querySelectorAll('[aria-label="Saldo kas dan bank"] .overflow-x-auto')].map(
         (one) => one.scrollWidth > one.clientWidth
       ),
       wide: blocks.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.getAttribute('aria-label')),
     }
   })
-  expect(seen, `at ${width} px`).toEqual({ page: true, cut: false, wide: [] })
+  expect(seen, `at ${width} px`).toEqual({ page: true, cut: [false], wide: [] })
 }
 
 test('the home page shows the figures of the books, follows the year and fits every screen', async ({ page }) => {
@@ -73,6 +73,23 @@ test('the home page shows the figures of the books, follows the year and fits ev
   const ring = page.getByRole('region', { name: 'Pengeluaran per akun' })
   await expect(ring).toContainText('400.000.000,00')
   await expect(ring.getByRole('listitem')).toHaveText('Beban 100% (tahun lalu 100%)')
+  // The bars of January: 1.286.000.000 is the largest and fills the height, for both charts.
+  const heights = async (title: string) => {
+    const bars = page.getByRole('region', { name: title }).locator('[style*="height"]')
+    return [await bars.nth(0).boundingBox(), await bars.nth(1).boundingBox()].map((box) => box!.height)
+  }
+  const [incomeBefore, income] = await heights('Pendapatan per bulan')
+  const [expenseBefore, expense] = await heights('Pengeluaran per bulan')
+  expect(income).toBeGreaterThan(100)
+  expect(incomeBefore / income).toBeCloseTo(0.8)
+  expect(expenseBefore / income).toBeCloseTo(500 / 1286)
+  expect(expense / income).toBeCloseTo(400 / 1286)
+  const balances = page.getByRole('region', { name: 'Saldo kas dan bank' }).getByRole('row')
+  await expect(balances.nth(1)).toHaveText(/^1000 Kas.*528\.800\.000,00.*528\.800\.000,00$/)
+  await expect(balances.nth(2)).toHaveText(/^1100 Bank.*886\.000\.000,00.*\D0,00$/)
+  const latest = page.getByRole('region', { name: 'Entri terbaru' }).getByRole('row')
+  await expect(latest).toHaveCount(5)
+  await expect(latest.nth(1)).toHaveText(new RegExp(`^4${thisYear}-01-01Contoh ${thisYear}.*400\\.000\\.000,00$`))
   for (const width of [375, 1024, 1440]) await expectToFit(page, width)
 
   await page.getByLabel('Tahun').selectOption(String(thisYear - 1))
