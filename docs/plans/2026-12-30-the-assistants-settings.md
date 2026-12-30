@@ -13,13 +13,13 @@
 
 ## Global Constraints
 
-- Spec check: 5 mismatches the code settles, 3 decisions, at 7ec7e16
-- Spec mismatch: the spec says the button `key.remove` asks "as `FileList` asks before it removes a file"; the code has the dialog of `FileList` give the focus back to a button that has left the page with the answer (src/components/ui/pending-button.tsx:33 leaves a dialog out, #44 mends it for `FileList` only), while the circuit says that the focus passes to the heading above (docs/circuit/sectors/platform.md, #31); the plan follows the code: `RemoveKeyForm` puts the focus on the page's heading itself.
+- Spec check: 5 mismatches the code settles, 3 decisions, at 74b6b7d
+- Spec mismatch: the spec says the button `key.remove` asks "as `FileList` asks before it removes a file"; the code has the dialog of `FileList` give the focus back to a button that has left the page with the answer (src/components/ui/pending-button.tsx:33 leaves a dialog out), which `FileList` mends for itself from its list, which stays (src/components/ui/file-list.tsx:49), while here the button and its dialog go as a whole; the circuit says that the focus passes to the heading above (docs/circuit/sectors/platform.md, #31); the plan follows the code: `RemoveKeyForm` puts the focus on the page's heading itself.
 - Spec mismatch: the spec says the forms are sent with `useFormAction` and nothing about the field afterwards; the code has it keep what was typed after a success too (src/components/ui/use-form-action.ts:9), so the key would stay in the page; the plan follows the code and makes the form anew after each stored key, as `AddAccountForm` does (src/modules/books/components/account-form.tsx:105).
 - Spec mismatch: the spec says the page asks `can('assistant.settings.view', …)` and names no check in `settingsOf` and `ready`, which give the opened key; the code has the rule that every function that reads data asks itself (docs/development.md, "Where things go"); the plan follows the code: `settingsOf`, `ready` and `spentIn` throw `AccessDenied` for a household that is not the user's own.
 - Spec mismatch: the spec says which files are edited and leaves out `docs/development.md`; the code has there, in the comment of `.env.example` and in the box at the top of `docs/operations.md` what `SECRET_KEY` protects (docs/development.md:18); the plan follows the code and adds the households' keys to all three, and how the tests stand in for OpenRouter to `docs/development.md`.
 - Spec mismatch: the spec says (§2) that whoever set a key is already held by the event; the code has `access_events` without any reference (db/migrations/20261223220000_access_users_households.sql:69); the plan follows the code: the tables stay as the spec gives them, and what holds the user is `key_set_by`, so somebody whose key is stored can be switched off but not deleted until the key is replaced or removed.
-- Spec decision: the spec limits a request to the tags of the fitting endpoints with `provider.only`. OpenRouter's documentation (guide "Provider selection", "Base Slug Matching") says that a slug there also matches every endpoint whose slug goes on from it: `google-vertex` matches `google-vertex/us-east5`. So a fitting endpoint with the tag `x` lets the request also go to an endpoint `x/y` of the same model with `safety_retention`, which `zdr: true` does not stop. The code below leaves such an `x` out, so a model that has nothing else is not listed; the other way is to accept it and rely on the account's "ZDR only". — decided: open
+- Spec decision: the spec limits a request to the tags of the fitting endpoints with `provider.only`. OpenRouter's documentation (guide "Provider selection", "Base Slug Matching") says that a slug there also matches every endpoint whose slug goes on from it: `google-vertex` matches `google-vertex/us-east5`. So a fitting endpoint with the tag `x` lets the request also go to an endpoint `x/y`, or another `x`, of the same model with `safety_retention`, which `zdr: true` does not stop. The code below leaves such an `x` out, so a model that has nothing else is not listed; the other way is to accept it and rely on the account's "ZDR only". — decided: open
 - Spec decision: the spec has `saveModel` answer `model.gone`, a text that names the model, also when nothing was picked, so the text would name nothing. The code below keeps the answer, with an empty `model`, and the form then shows `model.pick`. — decided: open
 - Spec decision: the spec says that `zdrEndpoints` gives `null` when the answer is not 200, and leaves open what an answer of 200 does whose items are not of the documented form, such as one without `safety_retention`. The code below gives `null` for the whole list, so the page says `model.listFailed` and nothing is sent; the other way is to leave out only the items that are not understood. — decided: open
 - The repository is public: invented examples only. No real name, figure or path of a private file in code, tests, commits or reports.
@@ -435,7 +435,8 @@ export async function zdrEndpoints(key: string): Promise<Endpoint[] | null> {
 }
 
 /**
- * Sends a chat request, only to the endpoints of the model that keep nothing. `provider` of the body is overwritten.
+ * Sends a chat request, only to the endpoints of the model that keep nothing: `model` and `provider` of the body are
+ * overwritten, and `models`, which names others to fall back on, is dropped.
  * Without such an endpoint nothing is sent.
  */
 export async function ask(
@@ -447,7 +448,7 @@ export async function ask(
   const only = await fitting(key, model)
   if (only.length === 0) return { error: 'noProvider' }
   const provider = { only, zdr: true, data_collection: 'deny', allow_fallbacks: false }
-  const got = await call(key, '/chat/completions', timeoutMs, { ...body, model, provider })
+  const got = await call(key, '/chat/completions', timeoutMs, { ...body, models: undefined, model, provider })
   const answer = got?.status === 200 && (got.answer as Record<string, unknown> | null)
   if (answer && !answer.error) return { ok: answer }
   return { error: errorOf[got?.status ?? 0] ?? 'failed' }
@@ -457,6 +458,7 @@ export async function ask(
 File `src/modules/assistant/openrouter.test.ts`:
 
 ````ts
+import { inspect } from 'node:util'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { fitting } from './models'
 import { ask, checkKey, zdrEndpoints } from './openrouter'
@@ -481,7 +483,13 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  expect(JSON.stringify(logs.map((log) => log.mock.calls))).not.toContain(KEY)
+  // `inspect` shows the text of an error too, which JSON leaves out.
+  expect(
+    inspect(
+      logs.map((log) => log.mock.calls),
+      { depth: null }
+    )
+  ).not.toContain(KEY)
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
@@ -564,7 +572,9 @@ test('a question goes to the fitting endpoints only, whatever its body says', as
   const said = { id: 'x', choices: [], usage: { cost: 0.01 } }
   fetched.mockResolvedValue(answer(200, said))
   const provider = { only: ['lain'], zdr: false, data_collection: 'allow', allow_fallbacks: true, order: ['lain'] }
-  expect(await ask(KEY, 'contoh/satu', { ...question, model: 'contoh/lain', provider })).toEqual({ ok: said })
+  expect(
+    await ask(KEY, 'contoh/satu', { ...question, model: 'contoh/lain', models: ['contoh/lain'], provider })
+  ).toEqual({ ok: said })
 
   expect(fitting).toHaveBeenCalledWith(KEY, 'contoh/satu')
   const [address, init] = fetched.mock.calls[0]
@@ -781,7 +791,8 @@ Make each break by itself, see the named test fail, and put the file back.
 
 - `openrouter.ts`, `ask`: put `...body` after `provider` ("a question goes to the fitting endpoints only, whatever its body says" fails)
 - `openrouter.ts`, `ask`: take out the line that returns `noProvider` ("without a fitting endpoint nothing is sent" fails)
-- `openrouter.ts`, `call`: write the error to `console.error` in the `catch` (the check after each test fails)
+- `openrouter.ts`, `call`: write the error to `console.error` in the `catch` (the check after each test fails, for "no answer, and a key that no request can carry, are unreachable" and "a question without an answer in time has failed")
+- `openrouter.ts`, `ask`: take out `models: undefined` ("a question goes to the fitting endpoints only, whatever its body says" fails)
 - `openrouter.ts`, `isEndpoint`: take out the check of `safety_retention` ("the list is what OpenRouter answers, or null when it is not of the known form" fails)
 - `models.ts`, `modelsOf`: take out the line with `covers` ("leaves out an endpoint whose tag also stands for one that may keep prompts" fails)
 - `models.ts`, `modelsFor`: store the copy before the look at `null` as an empty list ("keeps the list for ten minutes, for every key, and never a failed fetch" fails)
@@ -1170,6 +1181,7 @@ import { unseal } from '@/modules/access/secret-box'
 import { addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { refresh } from 'next/cache'
 import { randomBytes } from 'node:crypto'
+import { inspect } from 'node:util'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as actions from './actions'
 import { modelsFor } from './models'
@@ -1209,7 +1221,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   // Whatever a test did: the key is in no event, no log, and nowhere else in the clear.
-  expect(JSON.stringify([await events(), errors.mock.calls])).not.toContain(KEY)
+  expect(inspect([await events(), errors.mock.calls], { depth: null })).not.toContain(KEY)
   const stored = (await rows()).map(({ key_sealed, ...row }) => [key_sealed?.toString('latin1'), row])
   expect(JSON.stringify(stored)).not.toContain(KEY)
   vi.unstubAllEnvs()
@@ -1446,7 +1458,7 @@ import { FormError } from '@/components/ui/form-error'
 import { PendingButton } from '@/components/ui/pending-button'
 import { useFormAction } from '@/components/ui/use-form-action'
 import { useTranslations } from 'next-intl'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Answer } from '../actions'
 
 type Props = { action: (previous: Answer | null, form: FormData) => Promise<Answer> }
@@ -1455,11 +1467,14 @@ type Props = { action: (previous: Answer | null, form: FormData) => Promise<Answ
 export function RemoveKeyForm({ action }: Props) {
   const t = useTranslations('assistant')
   const [asking, setAsking] = useState(false)
+  const removed = useRef(false)
 
   // The answer takes this away with its dialog, which then has no button to give the focus back to.
   useEffect(
     () => () => {
+      if (!removed.current) return
       setTimeout(() => {
+        // A control that is still there keeps the focus.
         if (document.activeElement !== document.body) return
         const heading = document.querySelector<HTMLElement>('main h1')
         heading?.setAttribute('tabindex', '-1')
@@ -1469,13 +1484,19 @@ export function RemoveKeyForm({ action }: Props) {
     []
   )
 
+  const remove: Props['action'] = async (previous, form) => {
+    const answer = await action(previous, form)
+    removed.current = answer.ok
+    return answer
+  }
+
   return (
     <>
       <Button type="button" outline onClick={() => setAsking(true)}>
         {t('key.remove')}
       </Button>
       <Alert open={asking} onClose={setAsking}>
-        <Question action={action} cancel={() => setAsking(false)} />
+        <Question action={remove} cancel={() => setAsking(false)} />
       </Alert>
     </>
   )
@@ -1916,7 +1937,7 @@ Make each break by itself, see the named test fail, and put the file back.
 
 - `src/modules/assistant/settings.ts`, `spentIn`: use `'UTC'` in place of the zone in `to_char` ("what was spent is added up by user and month, where the household is" fails)
 - `src/modules/assistant/settings.ts`, `spentIn`: take out the condition on `household_id` (the same test fails)
-- `page.tsx`: pass `settings.key` in place of `settings.end` to `key.set` (every test with a stored key fails)
+- `page.tsx`: pass `settings.key` in place of `settings.end` to `key.set` (the tests with a key that can be opened fail)
 - `page.tsx`: show the model also in the state `unreadable`, with `models={null}` ("a key that cannot be opened is entered again or removed, and no model is shown" fails)
 
 - [ ] **Step 4: Commit**
