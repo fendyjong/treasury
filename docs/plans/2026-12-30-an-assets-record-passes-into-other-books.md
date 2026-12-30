@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, Kysely, Postgres, next-intl, Vitest.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/93#issuecomment-8224210072 (version 2)
+**Spec:** https://github.com/fendyjong/treasury/issues/93#issuecomment-8224210072 (version 3)
 
 ## Global Constraints
 
@@ -29,7 +29,7 @@
 - Spec mismatch: the spec does not say when a list says "No assets yet."; the code says it when the taxpayer "has no asset at all" (src/app/(app)/books/[taxpayer]/assets/page.tsx:24), which it works out from the lists of one year (line 150), and those now leave an asset out that other books held; the plan follows the code: `assetList` gives `isEmpty` from all assets of the books.
 - Spec mismatch: the spec names no change in `src/modules/assistant/tools.ts`; the code calls `nameOf` with an id and a record typed as `NamedAsset` (src/modules/assistant/tools.ts:118), which gains `passes`; the plan follows the code and narrows that type. What the assistant is sent stays the same.
 - Spec mismatch: the spec names no other test of `asToday` and of asset rows; the code has both in src/modules/tax/workbook.test.ts:132 and 208; the plan follows the code.
-- Spec decision: the spec has `passAsset` throw in three cases, and none is a day before the one on which the asset came into these books. An asset that came on 2025-06-01 and passed on with the day 2024-01-01 would be listed at the end of 2024 by the first books and by the third. The code below throws for such a day as well; the same day is allowed. — decided: open
+- Spec decision: the spec has `passAsset` throw in three cases, and none is a day before the one on which the asset came into these books. An asset that came on 2025-06-01 and passed on with the day 2024-01-01 would be listed at the end of 2024 by the first books and by the third. The code below throws for such a day as well; the same day is allowed. — decided: it throws for such a day, and the same day is allowed (brainstormer, from amendment 1)
 
 ## Laps
 
@@ -823,21 +823,21 @@ Expected: one added line, `passed_from: string | null`.
 Run: `bash scripts/with-env.sh npx vitest run src/modules/assets src/modules/books/entry-assets.test.ts src/modules/tax src/modules/files src/modules/assistant/tools.test.ts`, and beside it `npm run typecheck` and `npm run lint`.
 Expected: PASS.
 
-- [ ] **Step 6: See that the tests hold the access rules**
-
-Make each change alone in `src/modules/assets/assets.ts`, save `git diff` of that file and the test output into the report, and take the change back with `git checkout -p` or by hand before the next one. Each has to make a test of `assets.test.ts` fail:
-
-1. in `partOf`, `own: versions` in place of `own: versions.slice(0, last)`;
-2. in `assetOf`, `broken: fault` in place of the line that hides a later fault;
-3. in `saveAsset`, without the line that compares `asset.taxpayer_id` with `taxpayer`;
-4. in `faultOf`, without the line on `passed_from`.
-
-- [ ] **Step 7: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add db/migrations src/db/types.ts src/modules
 git commit -m "feat: an asset's record passes into another taxpayer's books (#93)"
 ```
+
+- [ ] **Step 7: See that the tests hold the access rules**
+
+Make each change alone in `src/modules/assets/assets.ts`, save `git diff` and the failing test's name and message into the report, and take the change back with `git checkout -- src/modules/assets/assets.ts` before the next one. The task is committed, so nothing else is lost. The tree is clean at the end. Each has to make a test of `assets.test.ts` fail:
+
+1. in `partOf`, `own: versions` in place of `own: versions.slice(0, last)`;
+2. in `assetOf`, `broken: fault` in place of the line that hides a later fault;
+3. in `saveAsset`, without the line that compares `asset.taxpayer_id` with `taxpayer`;
+4. in `faultOf`, without the line on `passed_from`.
 
 ### Task 2: The lists, the tax file and the page
 
@@ -866,10 +866,11 @@ Both diffs were run before this plan was written, on top of Task 1.
 
 ````diff
 diff --git a/src/app/(app)/assets/assets.test.tsx b/src/app/(app)/assets/assets.test.tsx
-index c0af933..963e1f9 100644
+index c0af933..86e28e1 100644
 --- a/src/app/(app)/assets/assets.test.tsx
 +++ b/src/app/(app)/assets/assets.test.tsx
-@@ -1,7 +1,7 @@
+@@ -1,7 +1,8 @@
++import { db } from '@/db/client'
  import { loadMessages } from '@/i18n/messages'
 -import { addGrant, addTaxpayerOf, addUser, signInAs } from '@/modules/access/test-support'
 +import { addGrant, addHousehold, addTaxpayerOf, addUser, signInAs } from '@/modules/access/test-support'
@@ -879,7 +880,7 @@ index c0af933..963e1f9 100644
  import { openBooks } from '@/modules/books/ledger'
  import { addPrivateCash, enter, enterWith, openBooksOfKeeper } from '@/modules/books/test-support'
  import { sql } from 'kysely'
-@@ -104,7 +104,7 @@ test('the list of a year has the asset with what describes it, its amounts and t
+@@ -104,7 +105,7 @@ test('the list of a year has the asset with what describes it, its amounts and t
      'IDR 90.00',
      'IDR 105.00',
      'Not given to an asset: 1600 Investments',
@@ -888,7 +889,7 @@ index c0af933..963e1f9 100644
    ])
      // prettier-ignore
      expect(belowBoxes(html)).toContain(text)
-@@ -315,3 +315,66 @@ test('what the year before hides is counted under the boxes, and without the amo
+@@ -315,3 +316,74 @@ test('what the year before hides is counted under the boxes, and without the amo
    expect(theirs).toContain(NO_AMOUNTS)
    for (const sign of ['<dl', BEFORE]) expect(theirs).not.toContain(sign)
  })
@@ -899,13 +900,19 @@ index c0af933..963e1f9 100644
 +  await bought()
 +  const payment = await paid()
 +  await pass(asset, taxpayer, to, '2024-01-01', keeper)
++  const file = { id: randomUUID(), record_kind: 'assets.asset', record_id: asset, name: 'surat-contoh.pdf' }
++  const content = { type: 'application/pdf', size: 1, sha256: randomBytes(32), uploaded_by: keeper }
++  await db
++    .insertInto('files')
++    .values({ ...file, ...content })
++    .execute()
 +  await bought('2024-01-01', -100)
 +  await enterWith(to, '2024-01-01', [['1500', 100, asset], ['1000', -100]]) // prettier-ignore
 +  await saveAsset(asset, 2, { name: 'Tanah Baru', year: '2020', place: '-6.1,106.8' })
 +
 +  const TO = 'This asset went into the books of '
 +  const REST = ' on 2024-01-01. Shown here is its record as these books last had it.'
-+  const FILES = /type="file"|Add a photo or a file/
++  const FILES = /type="file"|Add a photo or a file|No files yet|surat-contoh/
 +  const there = (of: string, name: string) => new RegExp(`<a [^>]*href="/books/${of}/assets/${asset}"[^>]*>${name}</a>`)
 +
 +  const reader = async (...taxpayers: string[]) => {
@@ -939,14 +946,16 @@ index c0af933..963e1f9 100644
 +  const now = await page(asset, to)
 +  for (const text of ['Tanah Baru</h1>', 'IDR 100.00', 'Version 1, ', 'Version 3, ', '<form', 'google'])
 +    expect(now).toContain(text)
-+  expect(now).toMatch(FILES)
++  for (const text of ['type="file"', 'surat-contoh.pdf']) expect(now).toContain(text)
 +  expect(now).toContain('Went from the books of Toko Contoh into those of ')
 +  expect(now).toMatch(there(to, 'Warung Contoh'))
 +  for (const absent of [TO, 'Pajak Contoh', `/books/${taxpayer}`]) expect(now).not.toContain(absent)
 +  expect(await page()).toContain(DENIED)
 +
 +  await reader(taxpayer, to)
-+  expect(await page()).toMatch(there(to, 'Warung Contoh'))
++  const both = await page()
++  expect(both).toMatch(there(to, 'Warung Contoh'))
++  expect(both).not.toMatch(FILES)
 +  expect(await page(asset, to)).toMatch(there(taxpayer, 'Toko Contoh'))
 +
 +  await reader()
@@ -1405,9 +1414,16 @@ index 4c8ad85..c1d1183 100644
 Run: `bash scripts/with-env.sh npx vitest run src/modules/assets src/modules/tax src/modules/assistant/tools.test.ts src/i18n 'src/app/(app)/assets' 'src/app/(app)/tax'`, and beside it `npm run typecheck` and `npm run lint`.
 Expected: PASS.
 
-- [ ] **Step 5: See that the tests hold the rules**
+- [ ] **Step 5: Commit**
 
-Make each change alone, save its `git diff` and the test output into the report, and take it back before the next one. Each has to make a test fail:
+```bash
+git add src messages
+git commit -m "feat: the lists, the tax file and the page of an asset that passed (#93)"
+```
+
+- [ ] **Step 6: See that the tests hold the rules**
+
+Make each change alone, save its `git diff` and the failing test's name and message into the report, and take it back with `git checkout -- <file>` before the next one. The task is committed, so nothing else is lost. The tree is clean at the end. Each has to make a test fail:
 
 1. in `asset-list.ts`, `const assets = all`;
 2. in `figures.ts`, `const held = await assetsOf(taxpayer)`;
@@ -1415,10 +1431,3 @@ Make each change alone, save its `git diff` and the test output into the report,
 4. on the page of the asset, `mayEdit` without `!passed &&`;
 5. on the page of the asset, `BooksLink` without the line that asks `can`;
 6. on the page of the asset, `standingAt(lines, day)`.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add src messages
-git commit -m "feat: the lists, the tax file and the page of an asset that passed (#93)"
-```
