@@ -3,6 +3,7 @@ import { resetDatabase } from '@/db/test-reset'
 import { loadMessages } from '@/i18n/messages'
 import { seal } from '@/modules/access/secret-box'
 import { addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
+import { append } from '@/modules/assistant/conversations'
 import { modelsFor, type Model } from '@/modules/assistant/models'
 import { NextIntlClientProvider } from 'next-intl'
 import { randomBytes } from 'node:crypto'
@@ -123,6 +124,50 @@ test('the key and what was spent are there before OpenRouter answers', async () 
   expect(rest).not.toContain(LOADING)
 })
 
+test('a question can be asked once there is a key and a model', async () => {
+  await store()
+  expect(await render()).not.toContain('<textarea')
+  await db.updateTable('assistant_settings').set({ model: jambu.id }).execute()
+  const html = await render()
+  expect(html).toMatch(/<textarea[^>]* name="question"/)
+  expect(html).not.toContain('name="conversation"')
+  expect(buttons(html)).toEqual(['Ask', 'Replace the key', 'Remove the key', 'Save the model'])
+  expect(html).toContain('No conversations yet.')
+})
+
+test('the conversations of the user are listed, newest first, also without a key', async () => {
+  const said = [{ role: 'user', content: 'x' } as const]
+  const before = await append(null, 'Dua', said, 0)
+  const after = await append(null, 'Satu <b>?', said, 0)
+  await signInAs(await addUser(household))
+  await append(null, 'Milik orang lain', said, 0)
+  await signInAs(budi)
+  for (const [id, at] of [
+    [before, '2026-12-30T16:59:00Z'],
+    [after, '2026-12-30T17:00:00Z'],
+  ])
+    await db
+      .updateTable('assistant_conversations')
+      .set({ created_at: new Date(at!) })
+      .where('id', '=', id)
+      .execute()
+  const html = await render()
+  expect(
+    [...html.matchAll(/href="\/assistant\/([^"]+)">([^<]*)<\/a> · ([^<]*)/g)].map(([, ...found]) => found)
+  ).toEqual([
+    // The day after, where the household is.
+    [after, 'Satu &lt;b&gt;?', 'Dec 31, 2026'],
+    [before, 'Dua', 'Dec 30, 2026'],
+  ])
+  expect(buttons(html)).toEqual(['Delete', 'Delete', 'Save the key'])
+  expect(html).toContain('aria-label="Delete: Dua"')
+  expect(html).not.toContain('<textarea')
+  expect(html).not.toContain('Milik orang lain')
+
+  vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
+  expect((await render()).match(/>A conversation that cannot be opened</g)).toHaveLength(2)
+})
+
 test('the stored model is picked, or is said to be gone', async () => {
   await store(jambu.id)
   const html = await render()
@@ -140,7 +185,7 @@ test('without the list the stored model is named, and none can be picked', async
   vi.mocked(modelsFor).mockResolvedValue(null)
   const html = await render()
   for (const text of [LIST_FAILED, jambu.id]) expect(html).toContain(text)
-  expect(buttons(html)).toEqual(['Replace the key', 'Remove the key'])
+  expect(buttons(html)).toEqual(['Ask', 'Replace the key', 'Remove the key'])
 })
 
 test('a key that cannot be opened is entered again or removed, and no model is shown', async () => {

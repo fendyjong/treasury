@@ -1,13 +1,16 @@
 import { Subheading } from '@/components/catalyst/heading'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/catalyst/table'
-import { Text } from '@/components/catalyst/text'
+import { Text, TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
 import { PageHeader } from '@/components/ui/page-header'
 import { can, requireUser } from '@/modules/access/check'
-import { removeKey, saveKey, saveModel } from '@/modules/assistant/actions'
+import { askAction, deleteConversation, removeKey, saveKey, saveModel } from '@/modules/assistant/actions'
+import { ChatForm } from '@/modules/assistant/components/chat-form'
+import { DeleteConversationForm } from '@/modules/assistant/components/delete-conversation-form'
 import { KeyForm } from '@/modules/assistant/components/key-form'
 import { ModelForm } from '@/modules/assistant/components/model-form'
 import { RemoveKeyForm } from '@/modules/assistant/components/remove-key-form'
+import { conversationsOf } from '@/modules/assistant/conversations'
 import { modelsFor, type Model } from '@/modules/assistant/models'
 import { settingsOf, spentIn } from '@/modules/assistant/settings'
 import { ownZone } from '@/modules/books/reports'
@@ -35,6 +38,32 @@ async function ModelPart({ list, stored }: { list: Promise<Model[] | null>; stor
         stored={stored}
       />
     </div>
+  )
+}
+
+/** The conversations of the signed-in user. They stay without a key and without a model. */
+async function Conversations({ day }: { day: Intl.DateTimeFormat }) {
+  const t = await getTranslations('assistant.conversations')
+  const conversations = await conversationsOf()
+
+  return (
+    <section aria-label={t('title')} className="space-y-4">
+      <Subheading>{t('title')}</Subheading>
+      {conversations.length === 0 ? (
+        <Text>{t('none')}</Text>
+      ) : (
+        <ul role="list" className="divide-y divide-zinc-950/5 dark:divide-white/5">
+          {conversations.map(({ id, title, at }) => (
+            <li key={id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
+              <Text className="min-w-0 break-words">
+                <TextLink href={`/assistant/${id}`}>{title ?? t('unreadable')}</TextLink> · {day.format(at)}
+              </Text>
+              <DeleteConversationForm action={deleteConversation} conversation={id} listed={title ?? t('unreadable')} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -105,6 +134,8 @@ export default async function AssistantPage() {
       <PageHeader title={t('title')} />
       <div className="mt-8 space-y-10">
         <Text>{t('privacy')}</Text>
+        {settings.state === 'set' && settings.model !== null && <ChatForm action={askAction} />}
+        <Conversations day={day} />
         <div className="space-y-6">
           {settings.state === 'noKey' && <Text>{t('noKey')}</Text>}
           {settings.state === 'unreadable' && <Text>{t('key.unreadable')}</Text>}
