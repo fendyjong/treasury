@@ -84,7 +84,7 @@
     "to": "Kepada (nama pengguna)",
     "own": "Ini catatan orang itu sendiri",
     "confirm": "Saya mengerti: setelah ini pengelola baru yang memutuskan siapa yang boleh melihat pembukuan ini, dan saya sendiri tidak lagi melihatnya. Rekening yang saya miliki tetap milik saya.",
-    "hint": "Kepada orang di rumah tangga Anda, ini langsung berlaku. Kepada orang di rumah tangga lain, orang-orang terkait harus menyetujuinya dahulu.",
+    "hint": "Kepada orang di rumah tangga Anda, ini langsung berlaku. Kepada orang di rumah tangga lain, orang-orang terkait harus menyetujuinya dahulu; jika tidak ada yang dapat menyetujui, ini langsung berlaku.",
     "waits": "Permintaan ini menunggu persetujuan.",
     "hasOwn": "Orang ini sudah memiliki catatan sendiri.",
     "submit": "Serahkan"
