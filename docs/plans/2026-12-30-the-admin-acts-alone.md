@@ -3579,9 +3579,115 @@ git add <the files of this task>
 git commit -m "feat: the server's command resets a sign-in at once (#64)"
 ```
 
+## Sweep
+
+### Task 5: Whoever is switched off takes no setup code along
+
+**Files:**
+
+- Modify: `docs/circuit/sectors/access.md`
+- Modify: `src/modules/access/credentials.ts`
+- Modify: `src/modules/access/request-kinds.ts`
+- Modify: `src/modules/access/succession.ts`
+- Test: `src/modules/access/request-kinds.test.ts`
+
+**Interfaces:**
+
+- Depends: 2, 3
+- Model: standard
+- Consumes: `move` from Task 2 (with its fix 32a8dd9), `endResetsOf` and `switchOff` from Task 3.
+- Produces: `clearSetupCodes(trx: Trx, household: string): Promise<void>` in `credentials.ts`.
+
+Spec, amendment 7: when a user is switched off, the setup codes of every user of that household who has not set up are cleared, as `move` does when somebody leaves. "Has not set up" means `added_by` is set. An admin who stays makes a new code. The clearing moves from `move` into one function that both use.
+
+- [ ] **Step 1: Write the failing test**
+
+In `src/modules/access/request-kinds.test.ts`, inside `describe('whoever added a user and then leaves the household', …)`:
+
+Give the second admin a name to switch them off by:
+
+```ts
+    second = await addAbleUser(household, { username: 'joko' })
+```
+
+Below `ways`, add:
+
+```ts
+  // An admin alone switches off no other admin, so the one who made the code has lost the role since.
+  const switchOffTheMaker = async () => {
+    await db.updateTable('users').set({ role: 'manager' }).where('id', '=', second).execute()
+    await signInAs(budi)
+    expect(await proposeSwitch('joko', 'off')).toEqual(atOnce)
+  }
+```
+
+and let the second `test.each` run over the third way too, with its body unchanged:
+
+```ts
+  test.each([...ways, ['are switched off', switchOffTheMaker] as const])(
+    'takes along a code they made for a user another admin added, when they %s',
+```
+
+- [ ] **Step 2: Run it to see it fail**
+
+Run: `npm test -- src/modules/access/request-kinds.test.ts`
+Expected: one failure, "… when they are switched off", at `expect(await finish('siti', code)).toEqual({ ok: false, error: 'invalid' })`: the setup is finished and the test sees the redirect to `/`. Everything else passes.
+
+- [ ] **Step 3: Write the code**
+
+At the end of `src/modules/access/credentials.ts`:
+
+```ts
+/**
+ * Clears the setup code of every user of the household who has not set up. Whoever leaves it or is switched off may know
+ * one, and could finish that setup to get back in. The caller holds the household.
+ */
+export async function clearSetupCodes(trx: Trx, household: string) {
+  await trx
+    .updateTable('users')
+    .set({ setup_code_hash: null, setup_code_expires_at: null })
+    .where('household_id', '=', household)
+    .where('added_by', 'is not', null)
+    .execute()
+}
+```
+
+In `move` of `src/modules/access/request-kinds.ts`, replace the comment "Whoever leaves may know the code …" and the statement below it with the line below, and import `clearSetupCodes` from `./credentials`:
+
+```ts
+  await clearSetupCodes(trx, from)
+```
+
+In `switchOff` of `src/modules/access/succession.ts`, right after `await endResetsOf(trx, subject, 'lapsed', actor)` and so before `tryDelete`, add the line below, and import `clearSetupCodes` beside `endResetsOf`. `adminAfter` above it has locked the household:
+
+```ts
+  await clearSetupCodes(trx, household)
+```
+
+In `docs/circuit/sectors/access.md`, replace the line "Whoever added a user makes their setup code only while both are of the same household; when they leave it, the codes of those who have not set up are cleared. (#64)" with:
+
+```markdown
+- The setup code of a new user is made by whoever added them or by any admin, of the user's household only. When somebody leaves a household or is switched off, the codes of all its users who have not set up are cleared. (#64)
+```
+
+- [ ] **Step 4: Run the tests**
+
+Run, each a command of its own: `npm test -- src/modules/access/request-kinds.test.ts`, `npm test -- src/modules/access/succession.test.ts`, `npm test -- src/modules/access/reset.test.ts`, `npm test -- src/modules/access/people-pages.test.tsx`
+Expected: all pass.
+
+Then `npm run typecheck`, and `npx eslint` and `npx prettier --check` on the files of this task. Expected: nothing found.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add <the files of this task>
+git commit -m "fix: whoever is switched off takes no setup code along (#64)"
+```
+
 ## Laps
 
 | Lap | Tasks | Rationale |
 | --- | ----- | --------- |
 | 1   | 1, 4  | disjoint files; neither depends on anything |
 | 2   | 2, 3  | both build on 1; disjoint files, and each has its own message file |
+| 3   | 5     | the sweep: one item of review #1 |
