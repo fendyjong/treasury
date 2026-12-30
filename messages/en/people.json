@@ -79,7 +79,7 @@
     "joinWho": "User name of somebody there",
     "alone": "You already have a household of your own.",
     "sameHousehold": "This person is already in your household.",
-    "confirm": "I understand: my own taxpayer record and its books move with me, everything else stays in the old household.",
+    "confirm": "I understand: my own taxpayer record and its books move with me, everything else stays in the old household. Everybody in the new household will be able to read the books that move with me.",
     "confirmNeeded": "Tick the box first.",
     "empty": "Empty households",
     "emptyOne": "Started on {date}",

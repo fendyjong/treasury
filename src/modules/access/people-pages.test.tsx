@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { proposeDeletion, proposeJoin, proposeSwitch, proposeUser, startHousehold } from './request-kinds'
 import { answer, object } from './requests'
+import { setRole } from './roles'
 import { handOver, nameSuccessor } from './succession'
 import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, passDays, signInAs } from './test-support'
 
@@ -108,6 +109,11 @@ test('the people page shows the role of each user, and the choices to an admin o
   // Nobody sets the role of another admin.
   expect(forms(own)).toEqual(['Role of Budi Contoh', 'Role of Siti Contoh'])
   expect(own.split('Role of Siti Contoh').at(-1)).toMatch(/<option value="reader" selected="">/)
+
+  await setRole(budi, 'reader')
+  const given = await roles()
+  expect(given).toContain('Budi Contoh</strong> · Member, reads only')
+  expect(given).not.toContain('<form')
 
   await signInAs(siti)
   const theirs = await roles()
@@ -283,6 +289,9 @@ test('the page to start or join a household offers the countries by name', async
   const page = await html(NewHouseholdPage())
   expect(page).toContain('<option value="AU">Australia</option>')
   expect(page.match(/my own taxpayer record and its books move with me/g)).toHaveLength(2)
+  expect(page.match(/Everybody in the new household will be able to read the books that move with me\./g)).toHaveLength(
+    2
+  )
 })
 
 test('the hand-over page is for the keeper, and says so while a request is open', async () => {
