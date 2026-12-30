@@ -63,13 +63,13 @@ export function PeriodForm(props: {
 /** The links to the page before and the page after, on the same dates. */
 export function Pager({ from, to, page, more }: { from?: string; to?: string; page: number; more: boolean }) {
   const t = useTranslations('books.list')
-  const to_ = (page: number) =>
+  const linkTo = (page: number) =>
     `?${new URLSearchParams({ ...(from && { from }), ...(to && { to }), page: String(page) })}`
 
   return (
     <p className="flex gap-4">
-      {page > 1 && <TextLink href={to_(page - 1)}>{t('previous')}</TextLink>}
-      {more && <TextLink href={to_(page + 1)}>{t('next')}</TextLink>}
+      {page > 1 && <TextLink href={linkTo(page - 1)}>{t('previous')}</TextLink>}
+      {more && <TextLink href={linkTo(page + 1)}>{t('next')}</TextLink>}
     </p>
   )
 }

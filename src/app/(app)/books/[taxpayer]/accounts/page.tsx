@@ -63,8 +63,7 @@ export default async function AccountsPage({ params }: { params: Promise<{ taxpa
         {mayAdd && (
           <section className="space-y-4">
             <Subheading>{t('accounts.add')}</Subheading>
-            {/* The key empties the form once the account is among the others. */}
-            <AddAccountForm key={accounts.length} action={addAccount} taxpayer={taxpayer} owners={owners} />
+            <AddAccountForm action={addAccount} taxpayer={taxpayer} owners={owners} />
           </section>
         )}
       </div>
