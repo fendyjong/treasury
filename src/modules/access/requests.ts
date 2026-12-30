@@ -1,12 +1,12 @@
 import { db } from '@/db/client'
 import type { AccessRequests, DB, JsonObject } from '@/db/types'
-import { sql, type Selectable, type Transaction } from 'kysely'
+import { sql, type Kysely, type Selectable, type Transaction } from 'kysely'
 import { DatabaseError } from 'pg'
 import { cache } from 'react'
 import 'server-only'
 import { AccessDenied, requireUser } from './check'
 import { steps } from './request-kinds'
-import { ANSWER_TIME, outcome, SILENCE_TIME, tally, type Asked, type Outcome } from './request-outcome'
+import { ANSWER_TIME, canBeObjectedTo, outcome, SILENCE_TIME, tally, type Asked, type Outcome } from './request-outcome'
 import { isAlive } from './reset'
 
 // This module and `check.ts`, `request-kinds.ts`, `succession.ts`, `roles.ts` and `reset.ts` import each other. None uses
@@ -43,8 +43,11 @@ export const isId = (text: string) => UUID.test(text)
 /** For a query on `users` without an alias: switched on and with a password, as `access_approvers` tells it. */
 export const isAble = sql<boolean>`(users.switched_off_at is null and users.password_hash is not null)`
 
-/** For a query on `users` and `access_requests`: whether the answer counts. A join is for the household joined alone. */
-const counts = sql<boolean>`(${isAble} and (access_requests.kind <> 'household_join'
+/**
+ * For a query on `users` and `access_requests`: whether the answer counts. Who comes into a household, or back into it, is
+ * for its own users alone.
+ */
+const counts = sql<boolean>`(${isAble} and (access_requests.kind not in ('household_join', 'user_add', 'user_on')
   or users.household_id = access_requests.household_id))`
 
 type PeopleEvent = {
@@ -158,15 +161,28 @@ async function carryOut(trx: Trx, request: Request, actor: string | null) {
   }
 }
 
-/** Decides a locked, open request, and carries it out and closes it when its time has come. */
-async function decide(trx: Trx, request: Request, actor: string | null): Promise<'open' | Outcome> {
-  const people = await trx
+/** The people asked by these requests, as they are now. A `sign_in_reset` stores no household: it is the user's own. */
+async function peopleAsked(on: Kysely<DB>, requests: string[]) {
+  const people = await on
     .selectFrom('access_request_people')
     .innerJoin('users', 'users.id', 'user_id')
     .innerJoin('access_requests', 'access_requests.id', 'request_id')
-    .select(['answer', counts.as('able')])
-    .where('request_id', '=', request.id)
+    .leftJoin('users as subject', 'subject.id', 'subject_user_id')
+    .select(['request_id', 'answer', counts.as('able')])
+    .select(
+      sql<boolean>`users.role = 'admin'
+        and users.household_id is not distinct from coalesce(access_requests.household_id, subject.household_id)`.as(
+        'admin'
+      )
+    )
+    .where('request_id', 'in', requests)
     .execute()
+  return people as (Asked & { request_id: string })[]
+}
+
+/** Decides a locked, open request, and carries it out and closes it when its time has come. */
+async function decide(trx: Trx, request: Request, actor: string | null): Promise<'open' | Outcome> {
+  const people = await peopleAsked(trx, [request.id])
   const proposer =
     request.proposer_user_id === null
       ? null
@@ -180,9 +196,10 @@ async function decide(trx: Trx, request: Request, actor: string | null): Promise
     kind: request.kind,
     createdAt: request.created_at,
     objected: request.objected_at !== null,
+    adminDecides: request.admin_decides,
     proposer: proposer && { able: proposer.able, inHousehold: proposer.household_id === request.household_id },
   }
-  const decided = outcome(state, people as Asked[], new Date())
+  const decided = outcome(state, people, new Date())
   if (decided === 'open') return 'open'
   const ended = decided === 'done' && !(await carryOut(trx, request, actor)) ? 'lapsed' : decided
   await close(trx, request, ended, actor)
@@ -201,6 +218,8 @@ export type NewRequest = {
   detail?: RequestDetail
   once?: string
   asked: string[]
+  /** An admin's answer alone decides it, and with nobody asked it is done at once. The caller has asked `ableAdmins`. */
+  adminDecides?: boolean
 }
 
 /** Makes a request and decides it at once. The caller has asked who may propose it. */
@@ -215,6 +234,7 @@ export async function openRequest(input: NewRequest, trx: Trx): Promise<{ id: st
       household_id: household,
       detail: JSON.stringify(detail ?? {}),
       once,
+      admin_decides: input.adminDecides,
     })
     .returningAll()
     .executeTakeFirstOrThrow()
@@ -274,11 +294,11 @@ export function answer(id: string, given: 'approve' | 'refuse', throughReset = f
   })
 }
 
-/** For the person whom a `user_off` is about. */
+/** For the person whom a step against them is about: it ends the request at once. */
 export function object(id: string) {
   return change(id, async (trx, request, user) => {
-    if (request.kind !== 'user_off' || request.subject_user_id !== user) throw new AccessDenied('not theirs to object')
-    if (request.objected_at) return
+    if (!canBeObjectedTo(request.kind) || request.admin_decides || request.subject_user_id !== user)
+      throw new AccessDenied('not theirs to object')
     const objected = await trx
       .updateTable('access_requests')
       .set({ objected_at: sql`now()` })
@@ -307,8 +327,11 @@ export async function waitingFor(kind: string, once: string, proposer: string) {
   return open !== undefined
 }
 
-/** Closes an open request of this kind for `once` that somebody else made. False when the user's own is in the way. */
-export async function makeWay(kind: string, once: string, proposer: string, trx: Trx) {
+/**
+ * Closes an open request of this kind for `once`, to make place for a new one. False when the user's own is in the way,
+ * unless that one gives way too: what an admin does alone waits for no older request.
+ */
+export async function makeWay(kind: string, once: string, proposer: string, trx: Trx, ownToo = false) {
   const open = await trx
     .selectFrom('access_requests')
     .selectAll()
@@ -318,7 +341,7 @@ export async function makeWay(kind: string, once: string, proposer: string, trx:
     .forUpdate()
     .executeTakeFirst()
   if (!open) return true
-  if (open.proposer_user_id === proposer) return false
+  if (open.proposer_user_id === proposer && !ownToo) return false
   await close(trx, open, 'lapsed', proposer)
   return true
 }
@@ -363,7 +386,6 @@ export type OpenRequest = {
   anybodyAsked: boolean
   /** The day in UTC on which the time given ends; null when nobody counts and time will not carry it out. */
   until: string | null
-  objected: boolean
 }
 
 /** The day of a time, in UTC. */
@@ -411,24 +433,18 @@ export async function openRequests(): Promise<OpenRequest[]> {
     .execute()
   if (rows.length === 0) return []
 
-  const people = await db
-    .selectFrom('access_request_people')
-    .innerJoin('users', 'users.id', 'user_id')
-    .innerJoin('access_requests', 'access_requests.id', 'request_id')
-    .select(['request_id', 'answer', counts.as('able')])
-    .where(
-      'request_id',
-      'in',
-      rows.map(({ id }) => id)
-    )
-    .execute()
+  const people = await peopleAsked(
+    db,
+    rows.map(({ id }) => id)
+  )
 
   return rows.map((row) => {
     const role = row.proposer_user_id === user ? 'proposer' : row.subject_user_id === user ? 'subject' : 'asked'
     const { person, username, household } = row.detail as RequestDetail
-    const asked = people.filter(({ request_id }) => request_id === row.id) as Asked[]
-    const { counting, approved, needed } = tally(row.created_at, asked, new Date())
-    const time = counting > 0 ? ANSWER_TIME : row.kind === 'user_off' ? SILENCE_TIME : null
+    const asked = people.filter(({ request_id }) => request_id === row.id)
+    const { counting, approved, needed } = tally(row.created_at, asked, new Date(), row.admin_decides)
+    const waitsLonger = canBeObjectedTo(row.kind) && !row.admin_decides
+    const time = counting > 0 ? ANSWER_TIME : waitsLonger ? SILENCE_TIME : null
     return {
       id: row.id,
       kind: row.kind,
@@ -441,7 +457,6 @@ export async function openRequests(): Promise<OpenRequest[]> {
       approvals: counting > 0 ? { approved, needed } : null,
       anybodyAsked: asked.length > 0,
       until: time === null ? null : dayOf(new Date(row.created_at.getTime() + time)),
-      objected: row.objected_at !== null,
     }
   })
 }

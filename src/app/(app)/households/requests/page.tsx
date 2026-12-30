@@ -5,6 +5,7 @@ import { requireUser } from '@/modules/access/check'
 import { ClosedNotice } from '@/modules/access/closed-notice'
 import { resetsToAnswer } from '@/modules/access/people-data'
 import { newUsers } from '@/modules/access/request-kinds'
+import { canBeObjectedTo } from '@/modules/access/request-outcome'
 import { openRequests, type OpenRequest } from '@/modules/access/requests'
 import { ResetAnswerForm, StopForm } from '@/modules/access/reset-forms'
 import { getTranslations } from 'next-intl/server'
@@ -53,9 +54,6 @@ export default async function RequestsPage() {
               <Strong>{sentence(request)}</Strong>
             </Text>
             {request.until && <Text>{howItStands(request, request.until)}</Text>}
-            {request.objected && role !== 'proposer' && (
-              <Text>{t('requests.objected', { name: request.person ?? '' })}</Text>
-            )}
             {button(request, sentence(request))}
           </li>
         ))}
@@ -106,9 +104,8 @@ export default async function RequestsPage() {
             )}
             {list(
               'subject',
-              ({ id, kind, objected, anybodyAsked }, about) =>
-                kind === 'user_off' &&
-                !objected && (
+              ({ id, kind, anybodyAsked }, about) =>
+                canBeObjectedTo(kind) && (
                   <>
                     <Text>{t(anybodyAsked ? 'requests.objectHint' : 'requests.objectAlone')}</Text>
                     <ObjectForm id={id} about={about} />

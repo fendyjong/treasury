@@ -1,15 +1,16 @@
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
 import { randomBytes } from 'node:crypto'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { hashPassword } from './password'
 import { answerRequest } from './people-actions'
 import { resetsToAnswer } from './people-data'
-import { openRequests } from './requests'
+import { openRequests, type Request } from './requests'
 import { codeOf, deviceReset } from './reset'
 import { approveReset, askReset, finishReset, refuseReset, startAgain, stopReset } from './reset-actions'
 import { currentUser } from './session'
 import { hashSetupCode } from './setup-code'
+import { switchOff } from './succession'
 import {
   addAbleUser,
   addHousehold,
@@ -254,13 +255,17 @@ test('a signed-in user asks for themself, and stays signed in', async () => {
   expect(await currentUser()).toMatchObject({ id: budi })
 })
 
-test('of four related users three codes are enough and two are not, and it works at once', async () => {
+test('of four related users three codes are enough and two are not, and it waits 7 days however many approved', async () => {
   const others = [siti, await addAbleUser(household), await addAbleUser(household), await addAbleUser(household)]
   const device = await askFromNew()
   for (const user of others.slice(0, 2)) expect(await approve(user, device.code)).toEqual(ok)
   expect(await stateOn(device)).toBe('open')
   expect(await approve(others[2], device.code)).toEqual(ok)
-  expect(await stateOn(device)).toBe('usable')
+  expect(await stateOn(device)).toBe('waits')
+  expect(await finish(device)).toEqual(refused('ended'))
+  await ageResets(6.99)
+  expect(await stateOn(device)).toBe('waits')
+  await ageResets(0.02)
   expect(await events('reset_approved')).toEqual([['reset_approved', null, budi]])
   await finished(device)
 })
@@ -291,21 +296,85 @@ test('one approval waits 7 days also when three were asked and two stayed silent
   expect(await stateOn(device)).toBe('waits')
 })
 
-test('two approvals of two work at once, but not when one of the two was switched off since', async () => {
-  const joko = await addAbleUser(household)
-  const device = await askFromNew()
-  await approve(siti, device.code)
-  await approve(joko, device.code)
-  expect(await stateOn(device)).toBe('usable')
+describe('the reset of a member, where an admin can act', () => {
+  let joko: string
+  beforeEach(async () => {
+    await db.updateTable('users').set({ role: 'manager' }).where('id', '=', budi).execute()
+    joko = await addAbleUser(household)
+    // None of these is asked: no admin, one who cannot sign in, and one of a related household.
+    await addAbleUser(household, { role: 'manager' })
+    await addUser(household)
+    await addAbleUser(await addHousehold(household))
+  })
+  const request = () =>
+    db.selectFrom('access_requests').selectAll().orderBy('created_at', 'desc').executeTakeFirstOrThrow()
 
-  await db.updateTable('access_resets').set({ ended_at: new Date() }).execute()
-  const wati = await addAbleUser(household)
-  const next = await askFromNew()
-  await approve(siti, next.code)
-  await approve(joko, next.code)
-  await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', 'in', [joko, wati]).execute()
-  await ageResets(14)
-  expect(await stateOn(next)).toBe('waits')
+  test('only the admins of the household are asked, and one of them is enough, after 7 days', async () => {
+    const device = await askFromNew()
+    const asked = await db.selectFrom('access_request_people').select('user_id').execute()
+    expect(asked.map(({ user_id }) => user_id).sort()).toEqual([siti, joko].sort())
+    expect(await request()).toMatchObject({ admin_decides: true, household_id: null })
+    await approve(joko, device.code)
+    expect(await stateOn(device)).toBe('waits')
+    await ageResets(6.99)
+    expect(await finish(device)).toEqual(refused('ended'))
+    await ageResets(0.02)
+    await finished(device)
+  })
+
+  test('one refusal ends it, and unanswered it lapses after 14 days', async () => {
+    const device = await askFromNew()
+    await refuse(siti)
+    expect(await stateOn(device)).toBe('refused')
+    const next = await askFromNew()
+    await ageResets(14)
+    expect(await stateOn(next)).toBe('unanswered')
+  })
+
+  test('an admin who has lost the role lets nobody in, and with none left it lapses', async () => {
+    const device = await askFromNew()
+    await db.updateTable('users').set({ role: 'manager' }).where('id', '=', siti).execute()
+    await approve(siti, device.code)
+    expect(await stateOn(device)).toBe('open')
+    await db.updateTable('users').set({ role: 'reader' }).where('id', '=', joko).execute()
+    await approve(joko, device.code)
+    expect((await request()).outcome).toBe('lapsed')
+    expect(await finish(device)).toEqual(refused('ended'))
+  })
+
+  test('the member stops one that an admin asked in their name and approved', async () => {
+    const device = await askFromNew()
+    await approve(siti, device.code)
+    expect(await isWarned()).toBe(true)
+    await stop()
+    await ageResets(7)
+    expect(await finish(device)).toEqual(refused('ended'))
+  })
+
+  test('switching the member off ends one that waits and one that is open, also when they are switched on again', async () => {
+    // Something is kept for them, so they are not deleted.
+    await db.updateTable('users').set({ added_by: budi }).where('id', '=', joko).execute()
+    const waiting = await askFromNew()
+    await approve(siti, waiting.code)
+    const open = await askFromNew()
+    await db.transaction().execute((trx) => switchOff({ subject_user_id: budi } as Request, trx, siti))
+    await db.updateTable('users').set({ switched_off_at: null }).where('id', '=', budi).execute()
+    expect((await outcomes()).filter((outcome) => outcome === 'lapsed')).toHaveLength(1)
+    await ageResets(7)
+    for (const device of [waiting, open]) {
+      expect(await stateOn(device)).toBe('ended')
+      expect(await finish(device)).toEqual(refused('ended'))
+    }
+    expect(await isWarned()).toBe(false)
+  })
+})
+
+test('the reset of an admin asks the related people, not the other admins alone', async () => {
+  const joko = await addAbleUser(household, { role: 'reader' })
+  await askFromNew()
+  const asked = await db.selectFrom('access_request_people').select('user_id').execute()
+  expect(asked.map(({ user_id }) => user_id).sort()).toEqual([siti, joko].sort())
+  expect(await db.selectFrom('access_requests').select('admin_decides').execute()).toEqual([{ admin_decides: false }])
 })
 
 test('approved by one and first opened on day 40, it is usable from day 47', async () => {
@@ -484,14 +553,12 @@ test('with nobody signed in, the page itself settles what is due', async () => {
   expect(await stateOn(device)).toBe('ended')
 })
 
-test('a refused one tells the day of the last resort, and from day 14 that it is there', async () => {
+test('a refused one says so until day 14, and from then on that it was not approved', async () => {
   const device = await askFromNew()
   await refuse(siti)
   await ageResets(5)
   on(device)
-  const state = await deviceReset()
-  if (state.state !== 'refused') throw new Error(state.state)
-  expect((state.from.getTime() - Date.now()) / 86_400_000).toBeCloseTo(9, 2)
+  expect(await deviceReset()).toEqual({ state: 'refused' })
   await ageResets(10)
   expect(await stateOn(device)).toBe('unanswered')
   await ageResets(28)
@@ -508,6 +575,7 @@ test('finishing needs the cookie, works once and within 7 days, and ends whateve
   const second = await askFromNew()
   const third = await askFromNew()
   for (const user of [siti, joko]) for (const { code } of [first, second]) await approve(user, code)
+  await ageResets(7)
   await signInAs(budi)
   const old = cookieOf('session')!.value
   await db.insertInto('sign_in_attempts').values({ user_id: budi, address: 'unknown', attempts: 5 }).execute()

@@ -174,12 +174,14 @@ describe('when the only admin of a household is switched off', () => {
     await db.updateTable('users').set({ role: 'manager' }).where('id', '=', budi).execute()
     ari = await addAbleUser(household, { role: 'reader' })
   })
-  // Ari and Budi are both there, so Ari is asked and answers.
+  // Ari and Budi are both there, so Ari is asked and answers, and the 14 days pass.
   async function sitiIsSwitchedOff() {
     await proposeSwitch('siti', 'off')
     const [{ id }] = await requests()
     await signInAs(ari)
     await answer(id, 'approve')
+    await passDays(14)
+    await settle()
   }
   const after = () => ({ household, role: 'admin', after: siti })
 
@@ -191,7 +193,7 @@ describe('when the only admin of a household is switched off', () => {
       await sitiIsSwitchedOff()
       expect((await user(siti)) === undefined).toBe(how === 'deleted')
       expect([await role(ari), await role(budi)]).toEqual(['admin', 'manager'])
-      expect(await events('role_set')).toEqual([{ actor: ari, subject: ari, detail: after() }])
+      expect(await events('role_set')).toEqual([{ actor: null, subject: ari, detail: after() }])
     }
   )
 
