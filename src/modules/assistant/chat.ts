@@ -1,6 +1,6 @@
 import { db } from '@/db/client'
 import type { Locale } from '@/i18n/locales'
-import { authorize, requireUser } from '@/modules/access/check'
+import { authorize, currentUser, requireUser } from '@/modules/access/check'
 import { cleanText } from '@/modules/access/username'
 import { ownZone } from '@/modules/books/reports'
 import { today } from '@/modules/books/today'
@@ -126,6 +126,9 @@ export async function askAssistant(
         .values({ household_id, user_id, model, cost: String(cost) })
         .execute()
 
+    // Somebody may have been signed out or switched off meanwhile. An action reads the user anew each time.
+    if (!(await currentUser())) return refused('denied')
+
     const message = choices?.[0]?.message
     const calls: ToolCall[] = Array.isArray(message?.tool_calls) ? message.tool_calls : []
     if (calls.length === 0) {
@@ -154,9 +157,12 @@ export async function askAssistant(
         const content = JSON.stringify(fits ? sent : { error: 'too many' })
         messages.push({ role: 'tool', tool_call_id: call.id, content })
       } catch (error) {
+        // A tool sends whoever is no longer signed in to the sign-in page, which is no failure.
+        if (!(await currentUser())) return refused('denied')
         console.error('a tool of the assistant failed:', error)
         return refused('ask.failed')
       }
+      if (!(await currentUser())) return refused('denied')
     }
   }
 }

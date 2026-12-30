@@ -491,6 +491,48 @@ function askAssistantWhile(id: string, act: () => Promise<unknown>) {
   return askAssistant(id, 'Dan?')
 }
 
+test.each([
+  ['signed out', () => db.deleteFrom('sessions').execute()],
+  [
+    'switched off',
+    () => db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', keeper).execute(),
+  ],
+])('whoever is %s while an answer runs gets no more of it', async (_, end) => {
+  const back = async () => {
+    await db.updateTable('users').set({ switched_off_at: null }).where('id', '=', keeper).execute()
+    await signInAs(keeper)
+  }
+  // Between two tools: the second does not run, and the model is not asked again. The first may still end well or not.
+  const tool = vi.spyOn(ledger, 'booksToEnter')
+  for (const rest of [async () => [], () => Promise.reject(new Error('redirect to /sign-in'))]) {
+    script(calls(['list_taxpayers', {}], ['list_taxpayers', {}]), says('Ya.'))
+    requests = []
+    tool.mockReset().mockImplementation(async () => {
+      await end()
+      return rest()
+    })
+    expect(await askAssistant(null, 'Halo?')).toEqual({ ok: false, error: 'denied' })
+    expect(tool).toHaveBeenCalledTimes(1)
+    expect(requests).toHaveLength(1)
+    await back()
+    await nothingStored()
+  }
+
+  // While the model thinks: its tools do not run, and its answer is not stored.
+  tool.mockClear()
+  for (const late of [taxpayers, says('Terlambat.')]) {
+    vi.mocked(ask).mockImplementation(async () => {
+      await end()
+      return late
+    })
+    expect(await askAssistant(null, 'Halo?')).toEqual({ ok: false, error: 'denied' })
+    await back()
+    await nothingStored()
+  }
+  expect(tool).not.toHaveBeenCalled()
+  expect(await costs()).toHaveLength(4)
+})
+
 test('nobody asks without being signed in', async () => {
   script(says('Ya.'))
   newBrowser()
