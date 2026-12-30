@@ -68,5 +68,14 @@
     "allTime": "all time",
     "from": "from {from}",
     "until": "until {to}"
+  },
+  "proposal": {
+    "entry": "Journal entry of {date}: {description}",
+    "entryNoDate": "Journal entry: {description}",
+    "noDescription": "without a description",
+    "document": "Document: {name}",
+    "incomplete": "Some fields were left empty.",
+    "open": "Check and save",
+    "notice": "Filled in by the assistant. Check every field before you save. Opening the link again fills the same form again."
   }
 }

@@ -2,14 +2,16 @@ import { Notices } from '@/app/(app)/@notices/notices'
 import { db } from '@/db/client'
 import { loadMessages } from '@/i18n/messages'
 import { addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
+import { append } from '@/modules/assistant/conversations'
+import type { Proposal } from '@/modules/assistant/proposals'
 import { booksToEnter } from '@/modules/books/ledger'
 import type { Side } from '@/modules/documents/documents'
 import { dayFromNow, open, putDocument, twoHouseholds } from '@/modules/documents/test-support'
 import { NextIntlClientProvider } from 'next-intl'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import type { ReactNode } from 'react'
 import { prerenderToNodeStream } from 'react-dom/static'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import DocumentPage from './[document]/page'
 import NewDocumentPage from './new/page'
 import DocumentsPage from './page'
@@ -28,8 +30,13 @@ let users: Awaited<ReturnType<typeof twoHouseholds>>['users']
 let taxpayer: string
 
 beforeEach(async () => {
+  vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
   ;({ household, elsewhere, users, taxpayer } = await twoHouseholds())
   await signInAs(users.keeper)
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 /** The page as text: some of its components are async, which `renderToStaticMarkup` cannot wait for. */
@@ -235,4 +242,42 @@ test('the bar says how many run out, and stands after the others', async () => {
   await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', users.member).execute()
   await db.updateTable('users').set({ successor_user_id: users.member }).where('id', '=', users.keeper).execute()
   expect((await bars()).match(/href="[^"]*"/g)).toEqual(['href="/documents"'])
+})
+
+const NOTICE = 'Filled in by the assistant.'
+/** The word of a proposal in a conversation of the signed-in user. */
+async function proposedFor(side: Side) {
+  const days = { issuedOn: '2020-01-02', expiresOn: '2030-01-02' }
+  const texts = { name: 'Paspor Budi', number: 'X 123', notes: 'Di lemari' }
+  const proposal: Proposal = { form: 'document', ...side, kind: 'diploma', ...texts, ...days, old: true, empty: false }
+  const said = { role: 'assistant' as const, content: 'Ya.', read: [], proposals: [proposal] }
+  return `${await append(null, 'Catat', [said], 0)}.0.0`
+}
+
+test('a proposal fills in the form of a new document, for its own side alone', async () => {
+  const proposal = await proposedFor(ofPerson())
+  const html = await adding({ taxpayer, proposal })
+  const values = ['Paspor Budi', 'X 123', '2020-01-02', '2030-01-02'].map((value) => `value="${value}"`)
+  for (const text of [NOTICE, ...values, '>Di lemari</textarea>', '<option value="diploma" selected=""'])
+    expect(html).toContain(text)
+  expect(html).toContain('aria-checked="true"')
+  expect(html).not.toContain('name="document"')
+
+  const empty = await adding({ taxpayer })
+  expect(empty).not.toContain(NOTICE)
+  expect(empty).not.toContain('aria-checked="true"')
+  expect(await adding({ household, proposal })).toBe(await adding({ household }))
+  const shared = await proposedFor(ofHousehold())
+  expect(await adding({ household, proposal: shared })).toContain('value="Paspor Budi"')
+  expect(await adding({ taxpayer, proposal: shared })).toBe(empty)
+})
+
+test('an address fills no document in by itself, and nothing for somebody else', async () => {
+  const proposal = await proposedFor(ofHousehold())
+  const empty = await adding({ household })
+  const typed = { name: 'Paspor Budi', number: 'X 123' }
+  expect(await adding({ household, ...typed })).toBe(empty)
+  for (const wrong of ['x', `${randomUUID()}.0.0`]) expect(await adding({ household, proposal: wrong })).toBe(empty)
+  await signInAs(users.admin)
+  expect(await adding({ household, proposal })).toBe(empty)
 })
