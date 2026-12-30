@@ -9,12 +9,12 @@
 
 **Tech Stack:** Next.js 16, React 19, the Catalyst kit, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/43#issuecomment-8208230466 (version 3)
+**Spec:** https://github.com/fendyjong/treasury/issues/43#issuecomment-8208230466 (version 4, Amendment 1 included)
 
 ## Global Constraints
 
 - Spec check: 0 mismatches the code settles, 1 decisions, at 1b42353
-- Spec decision: the spec adds its line to the sector `books` "under its rulings", but the commit de0f52f put it at the end of "How it is built" (docs/circuit/sectors/books.md:31), while its form, "(ruled 2026-12-30, #43)", is that of the section "Rulings"; either it stays there, or this branch moves it, unchanged, to the end of "Rulings" — decided: open
+- Spec decision: the spec adds its line to the sector `books` "under its rulings", but the commit de0f52f put it at the end of "How it is built" (docs/circuit/sectors/books.md:31), while its form, "(ruled 2026-12-30, #43)", is that of the section "Rulings"; either it stays there, or this branch moves it, unchanged, to the end of "Rulings" — decided: move it, unchanged, to the end of "Rulings"; Amendment 1, v4 (brainstormer, from the spec's section "Circuit")
 - The repository is public: invented examples only. No real name, figure or path of a private file in code, tests, commits or reports.
 - No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`.
 - In `src`, only `src/modules/books/components/entry-form.tsx` and the `Version` table of `src/app/(app)/books/[taxpayer]/entries/[entry]/page.tsx` change, with their tests. Files under `src/components/catalyst/` are not edited. No text is added to or removed from `books.json`.
@@ -27,7 +27,7 @@
 - The `Version` table: account, memo, debit, credit, and last the asset where the page shows it. `grid` is not added there.
 - A narrow screen scrolls the table sideways, never the page. Everything can be done with the keyboard.
 - Buttons that wait use `PendingButton`, never `disabled={pending}`.
-- The circuit line is already in `docs/circuit/sectors/books.md`; nobody writes it again.
+- The circuit line in `docs/circuit/sectors/books.md` moves, unchanged, to the end of "Rulings"; nobody rewords it.
 
 **While a lap runs:** run only the commands the task names. Nobody runs `npm run check`. The tests of one checkout share a database and `.next`, so runs of `npm test` and `npm run test:e2e` go one after the other; lint may run beside them.
 
@@ -43,6 +43,7 @@
 - Modify: `src/modules/books/components/entry-form.tsx`
 - Modify: `src/app/(app)/books/[taxpayer]/entries/[entry]/page.tsx`
 - Create: `src/modules/books/components/entry-form.test.tsx`
+- Modify: `docs/circuit/sectors/books.md`
 - Test: `src/app/(app)/books/books.test.tsx`
 - Test: `tests/e2e/books.spec.ts`
 - Test: `tests/e2e/assets.spec.ts`
@@ -531,6 +532,8 @@ index 7fd0248..1836773 100644
    await page.getByRole('button', { name: 'Batalkan jurnal' }).click()
 ````
 
+Then move the last line of `docs/circuit/sectors/books.md`, the one that ends `(ruled 2026-12-30, #43)`, without any change to it, to directly below the last line of its section "Rulings" (the one on the cash-flow report). `git diff --stat docs` shows one line added and one removed.
+
 - [ ] **Step 4: See everything pass**
 
 Run, one after the other:
@@ -546,7 +549,7 @@ Expected: all pass (34 unit tests, 5 browser tests).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src tests
+git add src tests docs/circuit
 git commit -m "feat: the lines of the journal form are a table (#43)"
 ```
 
