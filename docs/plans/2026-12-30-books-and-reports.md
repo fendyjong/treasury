@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, pg, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/5#issuecomment-8001975167 (version 9, Amendments 1 and 2 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/5#issuecomment-8001975167 (version 9, Amendments 1 and 2 included; the sweep: version 12)
 
 ## Global Constraints
 
@@ -28,7 +28,7 @@
 - Forms are sent from `onSubmit` through `useFormAction`, because React empties a form, a chosen option included, after each action it runs itself. Submit buttons use `disabled` while the action runs, as on `main`; #31 changes that later.
 - No REST or JSON endpoint, no route file. No component holds a literal screen text. The screen text is the spec's §9, unchanged. `messages/*/common.json`, `messages/*/access.json`, `src/app/(app)/layout.tsx`, `src/db/client.ts`, `src/modules/access/events.ts` and `src/modules/access/test-support.ts` are not touched.
 - Every page calls `requireUser` as its first statement.
-- The files under `docs/circuit/` are not edited: they already say what this plan builds.
+- The files under `docs/circuit/` are not edited: they already say what this plan builds. One exception, from review #1: the sentence in `sectors/access.md` that Task 8 gives.
 - Nobody weakens, excludes or lowers a security check.
 
 **How a task gives its code:** a line ``File `<path>`:`` is followed by the file's full content, and a line ``Patch `<path>`:`` by a diff for `git apply`. Take them over with the script the dispatch names (`python3 <take.py> <brief> [path...]`; quote a path that holds brackets), not by retyping. The code was run once as a whole before the plan was written: types, lint, all unit tests and all browser tests passed.
