@@ -55,4 +55,5 @@ Rulings that hold across every sector. One line each, ending with the issue that
 | [`operations`](sectors/operations.md) | Installing, the private network, updates, backups and restoring |
 | [`access`](sectors/access.md) | Users, sign-in, households, taxpayers, and who may do what |
 | [`books`](sectors/books.md) | Accounts, entries, reports and who may post |
+| [`files`](sectors/files.md) | Files attached to records: storage, viewing, and who sees them |
 | [`import`](sectors/import.md) | Bringing in the books kept in the old accounting program |

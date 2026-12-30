@@ -110,6 +110,18 @@ export interface BooksLines {
   version_id: string
 }
 
+export interface Files {
+  created_at: Generated<Timestamp>
+  id: string
+  name: string
+  record_id: string
+  record_kind: string
+  sha256: Buffer
+  size: number
+  type: string
+  uploaded_by: string
+}
+
 export interface Households {
   country: string
   created_at: Generated<Timestamp>
@@ -173,6 +185,7 @@ export interface DB {
   books_entry_versions: BooksEntryVersions
   books_ledgers: BooksLedgers
   books_lines: BooksLines
+  files: Files
   households: Households
   schema_migrations: SchemaMigrations
   sessions: Sessions
