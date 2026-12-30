@@ -185,7 +185,7 @@ test('a request has the tools, and nothing of a document but what its tool names
   expect(bodies).not.toContain('RAHASIA')
   const [, , body] = vi.mocked(ask).mock.calls[0]
   expect(Object.keys(body)).toEqual(['messages', 'tools'])
-  expect(body.tools).toHaveLength(8)
+  expect(body.tools).toHaveLength(10)
 })
 
 test('the model gets nothing that the asking user may not see, whatever it asks for', async () => {

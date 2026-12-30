@@ -67,7 +67,7 @@ async function twoEntries() {
   return { open, closed: saved.entry }
 }
 
-test('the model is told of eight tools, each with its input and no more', () => {
+test('the model is told of eight tools that read and two that propose, each with its input and no more', () => {
   expect(
     toolList.map(({ type, function: { name, description, parameters } }) => {
       expect([type, parameters.type, parameters.additionalProperties]).toEqual(['function', 'object', false])
@@ -83,6 +83,13 @@ test('the model is told of eight tools, each with its input and no more', () => 
     ['report', ['taxpayer', 'report', 'asOf', 'from', 'to'], ['taxpayer', 'report']],
     ['asset_list', ['taxpayer', 'year'], ['taxpayer', 'year']],
     ['list_documents', [], []],
+    // They fill a form in and store nothing. A tool that stores something has no place here.
+    ['propose_entry', ['taxpayer', 'lines', 'date', 'description'], ['taxpayer', 'lines']],
+    [
+      'propose_document',
+      ['kind', 'taxpayer', 'household', 'name', 'number', 'issued_on', 'expires_on', 'notes', 'old'],
+      ['kind'],
+    ],
   ])
 })
 

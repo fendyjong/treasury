@@ -19,10 +19,13 @@ import {
 import { isDay, today } from '@/modules/books/today'
 import { hiddenCount, isId, viewableAccounts } from '@/modules/books/visible'
 import { documentParts, type Part } from '@/modules/documents/documents'
+import { kinds } from '@/modules/documents/kinds'
 import 'server-only'
+import { proposeDocument, proposeEntry, type AskedLine, type Proposal } from './proposals'
 
-// What the assistant can read. Each tool asks what its page asks and goes through the functions of that page, as the
-// signed-in user. Whatever a tool gives leaves the server, so each names its fields one by one and never passes a row on.
+// What the assistant can read and propose. Each tool asks what its page asks and goes through the functions of that page,
+// as the signed-in user. Whatever is `sent` leaves the server, so each names its fields one by one and never passes a row
+// on.
 
 type Values = {
   taxpayer: string
@@ -34,6 +37,17 @@ type Values = {
   to: string
   asOf: string
   page: number
+  date: string
+  description: string
+  lines: AskedLine[]
+  household: boolean
+  kind: string
+  name: string
+  number: string
+  issued_on: string
+  expires_on: string
+  notes: string
+  old: boolean
 }
 type Name = keyof Values
 
@@ -45,6 +59,28 @@ const dayOf = (description: string) => ({
   schema: { type: 'string', description: `${description}, as YYYY-MM-DD.` },
   fits: isDay,
 })
+
+/** A text that the tool itself checks, because a wrong one only leaves its field empty. */
+const textOf = (description: string) => ({
+  schema: { type: 'string', description },
+  fits: (value: unknown) => typeof value === 'string',
+})
+const yesOrNo = (description: string) => ({
+  schema: { type: 'boolean', description },
+  fits: (value: unknown) => typeof value === 'boolean',
+})
+const amount = 'digits with at most two decimals after a dot, such as 1500000.50; leave it out when there is none.'
+const lineFields: Record<keyof AskedLine, object> = {
+  account_code: { type: 'string', description: 'The code of an account from list_accounts, not its id.' },
+  debit: { type: 'string', description: `The debit, as ${amount}` },
+  credit: { type: 'string', description: `The credit, as ${amount}` },
+  memo: { type: 'string', description: 'A note on this line, at most 200 characters.' },
+}
+const isLine = (value: unknown) =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.entries(value).every(([name, text]) => Object.hasOwn(lineFields, name) && typeof text === 'string')
 
 /** Each input: what the model is told about it, and whether a value that it sent can be one. */
 const inputs: Record<Name, { schema: object; fits: (value: unknown) => boolean }> = {
@@ -63,15 +99,37 @@ const inputs: Record<Name, { schema: object; fits: (value: unknown) => boolean }
     schema: { type: 'integer', minimum: 1, maximum: 999999, description: 'The page, 1 when it is left out.' },
     fits: (value) => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 999999,
   },
+  date: textOf('The day of the entry, as YYYY-MM-DD.'),
+  description: textOf('What the entry is about, at most 500 characters.'),
+  lines: {
+    schema: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 100,
+      items: { type: 'object', properties: lineFields, additionalProperties: false },
+      description: 'The lines of the entry, whose debits and credits add up to the same.',
+    },
+    fits: (value) => Array.isArray(value) && value.every(isLine),
+  },
+  household: yesOrNo('True for a document of the household itself, instead of a taxpayer.'),
+  kind: { ...textOf('What the document is.'), schema: { type: 'string', enum: kinds } },
+  name: textOf('A name that tells the document from others of its kind, at most 100 characters.'),
+  number: textOf('The number on the document.'),
+  issued_on: textOf('The day of issue, as YYYY-MM-DD.'),
+  expires_on: textOf('The last day it is valid, as YYYY-MM-DD.'),
+  notes: textOf('Notes, at most 1000 characters.'),
+  old: yesOrNo('True for an old document that nobody needs a reminder of.'),
 }
 
 type Input = Partial<Values>
 /** What is sent, and the dates that were used where the input may leave them out. */
-type Found = { sent: object; used?: Input }
+type Found = { sent: object; used?: Input; proposal?: Proposal }
 type Tool = {
   description: string
   needs: Name[]
   may: Name[]
+  /** Set on a tool that reads nothing and gives a filled form for the user to check. */
+  proposes?: true
   /** Null when there is nothing that the user may see, and false for an input that only the tool can tell is wrong. */
   run: (input: Input) => Promise<Found | null | false>
 }
@@ -81,6 +139,7 @@ const tool = <Needs extends Name = never, May extends Name = never>(made: {
   description: string
   needs?: Needs[]
   may?: May[]
+  proposes?: true
   run: (input: Pick<Values, Needs> & Partial<Pick<Values, May>>) => Promise<Found | null | false>
 }): Tool => ({ needs: [], may: [], ...made, run: made.run as Tool['run'] })
 
@@ -295,6 +354,22 @@ const tools = {
       return { sent: { parts: [ofHousehold, ...ofTaxpayers, ...ofOthers].map(documentsIn) } }
     },
   }),
+  propose_entry: tool({
+    description:
+      'Shows the user the form of a new journal entry, filled in for them to check and save, and saves nothing itself; the input is the taxpayer, the lines and, when known, the date and the description.',
+    needs: ['taxpayer', 'lines'],
+    may: ['date', 'description'],
+    proposes: true,
+    run: proposeEntry,
+  }),
+  propose_document: tool({
+    description:
+      'Shows the user the form of a new document, filled in for them to check and save, and saves nothing itself; the input is the kind, either the taxpayer or household as true, and what is known of the document.',
+    needs: ['kind'],
+    may: ['taxpayer', 'household', 'name', 'number', 'issued_on', 'expires_on', 'notes', 'old'],
+    proposes: true,
+    run: proposeDocument,
+  }),
 }
 
 export type ToolName = keyof typeof tools
@@ -335,13 +410,17 @@ function inputOf({ needs, may }: Tool, written: unknown): Input | null {
 }
 
 /** What was read for an answer: a tool with its input and the dates that were used. */
-export type Read = { tool: ToolName; input: Input }
+export type Read = { tool: Exclude<ToolName, 'propose_entry' | 'propose_document'>; input: Input }
 
 /**
  * Runs the tool that the model asked for, as the signed-in user. `sent` is what the model gets. `read` is there only when
- * something was read: not for a wrong input, and not where there is nothing that the user may see.
+ * something was read: not for a wrong input, not where there is nothing that the user may see, and not for a tool that
+ * proposes, which gives a `proposal`.
  */
-export async function callTool(name: unknown, written: unknown): Promise<{ sent: object; read?: Read }> {
+export async function callTool(
+  name: unknown,
+  written: unknown
+): Promise<{ sent: object; read?: Read; proposal?: Proposal }> {
   const wrong = { sent: { error: 'wrong input' } }
   const input = isTool(name) ? inputOf(tools[name], written) : null
   if (!isTool(name) || !input) return wrong
@@ -349,5 +428,6 @@ export async function callTool(name: unknown, written: unknown): Promise<{ sent:
   if (found === false) return wrong
   // The same for what is not allowed and for what is not there.
   if (!found) return { sent: { error: 'nothing to see' } }
-  return { sent: found.sent, read: { tool: name, input: { ...input, ...found.used } } }
+  if (tools[name].proposes) return { sent: found.sent, proposal: found.proposal }
+  return { sent: found.sent, read: { tool: name as Read['tool'], input: { ...input, ...found.used } } }
 }
