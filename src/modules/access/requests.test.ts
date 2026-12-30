@@ -178,6 +178,51 @@ test.each([
   expect(await outcomes()).toEqual(['lapsed', 'refused'])
 })
 
+/** Moves the end of the closed requests back, as if so many days had passed since. */
+const daysSinceClosed = (days: number) =>
+  db
+    .updateTable('access_requests')
+    .set({ closed_at: sql`now() - ${days} * interval '1 day'` })
+    .where('closed_at', 'is not', null)
+    .execute()
+
+test('after an objection nobody proposes the same step for 60 days', async () => {
+  await proposeSwitch('siti', 'off')
+  await as(siti, async () => object((await requests())[0].id))
+  const again = { key: 'users.objectedLately' }
+  for (const user of [budi, joko])
+    await expect(as(user, () => proposeSwitch('siti', 'off'))).rejects.toMatchObject(again)
+  // About somebody else it says nothing.
+  expect(await proposeSwitch('wati', 'off')).toEqual({ ok: true, done: false })
+  await withdraw((await requests())[1].id)
+
+  await daysSinceClosed(59.9)
+  await expect(proposeSwitch('siti', 'off')).rejects.toMatchObject(again)
+  expect(await requests()).toHaveLength(2)
+  await daysSinceClosed(61)
+  expect(await proposeSwitch('siti', 'off')).toEqual({ ok: true, done: false })
+})
+
+test('a proposal made while the person objects to the one before does not slip past the objection', async () => {
+  await proposeSwitch('siti', 'off')
+  const [{ id }] = await requests()
+  // The events are held, so the objection is written and not committed when the next proposal is made.
+  const calls = await db.transaction().execute(async (trx) => {
+    await sql`lock table access_events in share mode`.execute(trx)
+    await signInAs(siti)
+    const objecting = object(id)
+    await connectionsWait(1)
+    await signInAs(joko)
+    const both = Promise.allSettled([objecting, proposeSwitch('siti', 'off')])
+    await connectionsWait(2)
+    return { both }
+  })
+  const [objected, proposed] = await calls.both
+  expect(objected.status).toBe('fulfilled')
+  expect(proposed).toMatchObject({ status: 'rejected', reason: { key: 'users.objectedLately' } })
+  expect(await outcomes()).toEqual(['objected'])
+})
+
 test('nobody objects to a step that an admin decides', async () => {
   const { id } = await db
     .insertInto('access_requests')

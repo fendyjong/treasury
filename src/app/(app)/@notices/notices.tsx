@@ -14,10 +14,11 @@ export async function Notices() {
   const count = others.length + (await resetsToAnswer()).length
   const isReset = requests.some(({ role, kind }) => role === 'subject' && kind === 'sign_in_reset')
   const isToGo = requests.some(({ role, kind }) => role === 'subject' && kind === 'user_off')
+  const isToLoseRole = requests.some(({ role, kind }) => role === 'subject' && kind === 'role_take')
   const isReminded = await lacksSuccessor()
   const documents = await getTranslations('documents')
   const ending = await runningOut()
-  if (!isReset && !isToGo && count === 0 && !isReminded && ending === 0) return null
+  if (!isReset && !isToGo && !isToLoseRole && count === 0 && !isReminded && ending === 0) return null
 
   return (
     <div className="mb-8 space-y-2">
@@ -29,6 +30,11 @@ export async function Notices() {
       {isToGo && (
         <NoticeBar href="/households/requests" red>
           {t('requests.offNotice')}
+        </NoticeBar>
+      )}
+      {isToLoseRole && (
+        <NoticeBar href="/households/requests" red>
+          {t('requests.roleNotice')}
         </NoticeBar>
       )}
       {count > 0 && <NoticeBar href="/households/requests">{t('requests.notice', { count })}</NoticeBar>}
