@@ -212,6 +212,72 @@ test('the model gets nothing that the asking user may not see, whatever it asks 
   ])
 })
 
+const proposed = async (id: string) => {
+  const found = await conversationOf(id)
+  const last = found && !('unreadable' in found) ? found.messages.at(-1) : undefined
+  return last?.role === 'assistant' ? last : undefined
+}
+
+test('what the assistant proposes is kept with its answer in order, and stored nowhere else', async () => {
+  const lines = (debit: string) => [{ account_code: '1000', debit, memo: 'RAHASIA' }]
+  script(
+    calls(['propose_entry', { taxpayer, lines: lines('1') }], ['list_taxpayers', {}]),
+    calls(['propose_document', { household: true, kind: 'diploma' }], ['propose_entry', { taxpayer, lines: [] }]),
+    says('Periksa dan simpan.')
+  )
+  const id = await askWell(null, 'Catat.')
+  expect(requests[0][0].content).toContain('You cannot save, change, send or file anything.')
+  expect(results().map(({ content }) => content)).toEqual([
+    '{"shown":true,"left_empty":0}',
+    expect.stringContaining('Toko Contoh'),
+    '{"shown":true,"left_empty":0}',
+    '{"error":"wrong input"}',
+  ])
+  expect(await proposed(id)).toMatchObject({
+    read: [{ tool: 'list_taxpayers', input: {} }],
+    proposals: [
+      { form: 'entry', lines: [{ debit: '1.00' }] },
+      { form: 'document', kind: 'diploma' },
+    ],
+  })
+  for (const table of ['books_entries', 'documents', 'assets'] as const)
+    expect(await db.selectFrom(table).select('id').execute()).toEqual([])
+
+  // A following question sends the answer again, without what it proposed.
+  requests = []
+  script(says('Ya.'))
+  await askWell(id, 'Dan?')
+  expect(JSON.stringify(requests)).not.toContain('RAHASIA')
+  expect(await proposed(id)).toEqual({ role: 'assistant', content: 'Ya.', read: [] })
+})
+
+test('one answer keeps fifty proposals, and the model is told of one too many', async () => {
+  const one: [string, unknown] = ['propose_document', { household: true, kind: 'diploma' }]
+  script(...Array(6).fill(calls(...Array(8).fill(one))), calls(one, one, one), says('Selesai.'))
+  const id = await askWell(null, 'Catat semua.')
+  const tooMany = results().map(({ content }) => content === '{"error":"too many"}')
+  expect(tooMany).toEqual([...Array(50).fill(false), true])
+  expect((await proposed(id))!.proposals).toHaveLength(50)
+})
+
+test('the proposals of one answer have at most 100,000 characters, and a smaller one still fits', async () => {
+  const entry = (count: number): [string, unknown] => [
+    'propose_entry',
+    { taxpayer, lines: Array(count).fill({ account_code: '1000', memo: 'x'.repeat(200) }) },
+  ]
+  // More than 28,000 characters for a hundred lines.
+  script(calls(entry(100), entry(100), entry(100), entry(100), entry(1)), says('Selesai.'))
+  const id = await askWell(null, 'Catat semua.')
+  expect(results().map(({ content }) => content)).toEqual([
+    ...Array(3).fill('{"shown":true,"left_empty":0}'),
+    '{"error":"too many"}',
+    '{"shown":true,"left_empty":0}',
+  ])
+  const { proposals } = (await proposed(id))!
+  expect(proposals!.map((one) => one.form === 'entry' && one.lines.length)).toEqual([100, 100, 100, 1])
+  expect(JSON.stringify(proposals).length).toBeLessThanOrEqual(100_000)
+})
+
 test('unknown tools and malformed calls get a wrong input and may go on', async () => {
   script(calls(['hapus_semua', {}], ['list_taxpayers', '{']), says('Maaf.'))
   const id = await askWell(null, 'Hapus semua.')
