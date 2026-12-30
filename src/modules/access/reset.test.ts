@@ -393,6 +393,40 @@ test("a refusal passes over one that somebody else's answer closes at that momen
   expect(await refusing.answer).toEqual(refused('requests.closed'))
 })
 
+test('a refusal passes over one that the same person approves at that moment, and refuses the next', async () => {
+  // A third person, so that one approval does not close the request.
+  await addAbleUser(household)
+  const first = await askFromNew()
+  const second = await askFromNew()
+  const { id } = await db.selectFrom('access_requests').select('id').orderBy('created_at').executeTakeFirstOrThrow()
+  const refusing = await db.transaction().execute(async (trx) => {
+    await trx.selectFrom('access_requests').select('id').where('id', '=', id).forUpdate().execute()
+    const answer = refuse(siti)
+    await connectionsWait(1)
+    await trx
+      .updateTable('access_request_people')
+      .set({ answer: 'approve', answered_at: new Date() })
+      .where('request_id', '=', id)
+      .where('user_id', '=', siti)
+      .execute()
+    return { answer }
+  })
+  expect(await refusing.answer).toEqual(ok)
+  expect(await stateOn(first)).toBe('open')
+  expect(await stateOn(second)).toBe('refused')
+})
+
+test.each([
+  ['switched off', () => db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', budi).execute()],
+  ['deleted', () => db.deleteFrom('users').where('id', '=', budi).execute()],
+])('nobody is asked to approve a user who was %s', async (_, change) => {
+  const joko = await addAbleUser(household)
+  await askFromNew()
+  expect(await lines(joko)).toEqual([budi])
+  await change()
+  expect(await lines(joko)).toEqual([])
+})
+
 test('after the right code the line is gone, also for an older request; a newer one brings it back', async () => {
   const joko = await addAbleUser(household)
   const older = await askFromNew()
@@ -551,14 +585,15 @@ test('sent twice at once, one gets through', async () => {
 test.each([
   ['stopped', () => db.updateTable('access_resets').set({ ended_at: new Date() }).execute()],
   ['switched off', () => db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', budi).execute()],
-])('%s while the password is hashed, it changes nothing', async (_, change) => {
+  ['deleted', () => db.deleteFrom('users').where('id', '=', budi).execute()],
+])('%s while the password is hashed, it changes nothing', async (what, change) => {
   const device = await usableOne()
   vi.mocked(hashPassword).mockImplementationOnce(async () => {
     await change()
     return 'new'
   })
   expect(await finish(device)).toEqual(refused('ended'))
-  expect((await userRow()).password_hash).toBe('set')
+  if (what !== 'deleted') expect((await userRow()).password_hash).toBe('set')
   expect(await db.selectFrom('sessions').selectAll().where('user_id', '=', budi).execute()).toEqual([])
 })
 
@@ -579,6 +614,29 @@ test('an approval and a stop at the same moment do not block each other, and the
   expect(await stateOn(device)).toBe('ended')
   expect(await events('reset_stopped')).toHaveLength(1)
 })
+
+test.each([
+  ['the approval', 'done', 'waits', ok],
+  ['starting again', 'withdrawn', 'ended', refused('requests.closed')],
+])(
+  'of an approval and starting again at the same moment the first one holds: %s',
+  async (first, end, state, answer) => {
+    const device = await askFromNew()
+    const acts = [() => approve(siti, device.code), () => (on(device), startAgain())]
+    if (first === 'starting again') acts.reverse()
+    const both = await db.transaction().execute(async (trx) => {
+      await trx.selectFrom('access_requests').select('id').forUpdate().execute()
+      const one = acts[0]()
+      await connectionsWait(1)
+      const two = acts[1]()
+      await connectionsWait(2)
+      return { all: Promise.all([one, two]) }
+    })
+    expect(await both.all).toContainEqual(answer)
+    expect(await outcomes()).toEqual([end])
+    expect(await stateOn(device)).toBe(state)
+  }
+)
 
 test('the user stops it while it is open, after an approval, and after it ended without one', async () => {
   const open = await askFromNew()

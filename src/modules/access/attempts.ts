@@ -45,11 +45,11 @@ export async function useCode(trx: Transaction<DB>, user: User, step: number, ad
     .updateTable('users')
     .set({ totp_last_step: step })
     .where('id', '=', user.id)
-    // A reset in the meantime took this password away.
+    // While the password was checked, a reset or a change of the password can have replaced it,
     .where('password_hash', '=', user.password_hash)
-    // A change of the authenticator made this code one of the old one.
+    // a new authenticator can have taken the place of the one this code is from,
     .where('totp_secret', '=', user.totp_secret)
-    // So did being switched off, which can happen while the password is checked.
+    // and the user can have been switched off.
     .where('switched_off_at', 'is', null)
     .where((eb) => eb.or([eb('totp_last_step', 'is', null), eb('totp_last_step', '<', String(step))]))
     .executeTakeFirst()

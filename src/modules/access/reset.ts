@@ -3,7 +3,7 @@ import { sql } from 'kysely'
 import { cookies, headers } from 'next/headers'
 import { createHash, randomBytes } from 'node:crypto'
 import 'server-only'
-import { requireUser } from './check'
+import { AccessDenied, requireUser } from './check'
 import { readNewKey, readNewPassword, setCredentials } from './credentials'
 import { writeEvent } from './events'
 import { hashPassword } from './password'
@@ -60,9 +60,12 @@ async function setResetCookie(token: string, maxAge: number) {
   ;(await cookies()).set(RESET_COOKIE, token, options)
 }
 
-/** Whoever changes the resets of a user locks the user's row first, so two changes are taken one after the other. */
+/**
+ * To stop or to finish, the user's row is locked first, as asking does, so two of these are taken one after the other. An
+ * answer and starting again lock only their own request: it is closed once.
+ */
 const lockUser = (trx: Trx, id: string) =>
-  trx.selectFrom('users').select(['id', 'locale']).where('id', '=', id).forNoKeyUpdate().executeTakeFirstOrThrow()
+  trx.selectFrom('users').select(['id', 'locale']).where('id', '=', id).forNoKeyUpdate().executeTakeFirst()
 
 /** Closes the open request that this device made, about the given user or about anybody. */
 async function withdrawOwn(trx: Trx, token: string, subject?: string) {
@@ -225,8 +228,9 @@ export async function refuse(subject: string) {
       await answer(id, 'refuse', true)
       refused++
     } catch (error) {
-      // Somebody else's answer closed this one meanwhile.
-      if (!(error instanceof Refusal && error.key === 'requests.closed')) throw error
+      // Meanwhile somebody else's answer closed this one, or the user answered it in another window.
+      const isAnswered = error instanceof AccessDenied || (error instanceof Refusal && error.key === 'requests.closed')
+      if (!isAnswered) throw error
     }
   }
   if (refused === 0) throw new Refusal('requests.closed')
@@ -278,10 +282,11 @@ export async function finish(form: FormData) {
   // Before the transaction, so nothing is hashed while a row is locked.
   const password_hash = await hashPassword(password.password)
   const done = await db.transaction().execute(async (trx) => {
-    const { id, locale } = await lockUser(trx, found.user)
+    const user = await lockUser(trx, found.user)
     // Again, under the lock: of two sent at once the second finds it used, and it may have been stopped.
     const reset = await usable(trx, token).forUpdate('access_resets').executeTakeFirst()
-    if (!reset) return null
+    if (!user || !reset) return null
+    const { id, locale } = user
     const session = await setCredentials(id, password_hash, authenticator.key, authenticator.step, trx)
     await writeEvent(trx, { kind: 'reset_used', actor: id, subject: id, detail: { request: reset.request } })
     return { session, locale }

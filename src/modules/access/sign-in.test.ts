@@ -101,12 +101,12 @@ test('a reset while the password is checked leaves no session', async () => {
   expect(await db.selectFrom('sessions').selectAll().execute()).toEqual([])
 })
 
-test('a new authenticator while the password is checked leaves no session', async () => {
+test.each([
+  ['password', () => ({ password_hash: 'another' })],
+  ['authenticator', () => ({ totp_secret: seal(newKey()) })],
+])('a new %s while the password is checked leaves no session', async (_, changes) => {
   vi.mocked(isPassword).mockImplementationOnce(async () => {
-    await db
-      .updateTable('users')
-      .set({ totp_secret: seal(newKey()) })
-      .execute()
+    await db.updateTable('users').set(changes()).execute()
     return true
   })
   expect(await attempt()).toEqual(answer('failed'))
