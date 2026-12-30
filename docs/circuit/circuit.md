@@ -26,7 +26,7 @@ start households of their own in the same system. (ruled 2026-12-23, #1)
 |---|---|
 | taxpayer | A record in a household: a person who files tax, or a business that files on its own. A person need not have a user account. (ruled 2026-12-23, #1, #11) |
 | keeper | The user who answers for a taxpayer record (#11) |
-| administrator | Whoever keeps the server, database and network running; has no power over users (ruled 2026-12-23, #1) |
+| administrator | Whoever keeps the server, database and network running; resets a sign-in in an urgent case and has no other power over users (ruled 2026-12-23, #1; 2026-12-30, #64) |
 | admin | A user in charge of their own household: sets roles, gives access. Not the administrator, who keeps the server. (#63) |
 | member | A user of a household who is no admin: one who manages, or one who reads only. (#63) |
 

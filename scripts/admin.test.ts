@@ -101,7 +101,7 @@ test.each([
   expect(stderr).toContain(reason)
 })
 
-test('reset gives a user alone in the related households a new setup code and ends every session', async () => {
+test('reset gives a user a new setup code at once and ends every session, whoever could approve a reset', async () => {
   const household = await addHousehold()
   const id = await addUser(household, {
     username: 'budi',
@@ -109,9 +109,8 @@ test('reset gives a user alone in the related households a new setup code and en
     totp_secret: Buffer.from('x'),
     totp_last_step: 1,
   })
-  // Neither can sign in, so neither could approve.
-  await addUser(household, { setup_code_hash: Buffer.from('x') })
-  await addUser(household, { password_hash: 'set', switched_off_at: new Date() })
+  await addAbleUser(household)
+  await addAbleUser(await addHousehold(household))
   await signInAs(id)
   await db.insertInto('sign_in_attempts').values({ user_id: id, address: 'unknown', attempts: 5 }).execute()
 
@@ -127,16 +126,10 @@ test('reset gives a user alone in the related households a new setup code and en
   expect(await events()).toEqual([{ kind: 'admin_reset', actor_user_id: null, subject_user_id: id, detail: null }])
 })
 
-test('reset refuses when another user could approve it, for an unknown user and for a switched-off one', async () => {
-  const household = await addHousehold()
-  await addUser(household, { username: 'budi', password_hash: 'set' })
-  await addUser(await addHousehold(household), { password_hash: 'set' })
+test('reset refuses an unknown user and one who is switched off', async () => {
   await addUser(await addHousehold(), { username: 'siti', password_hash: 'set', switched_off_at: new Date() })
   const before = await users()
-
   for (const [username, reason] of [
-    ['budi', '1 other user(s) could approve'],
-    ['budi', 'was not approved within 14 days of being asked and the user did not stop it, and then for 30 days'],
     ['nobody', 'no such user'],
     ['siti', 'switched off'],
   ]) {
@@ -148,96 +141,40 @@ test('reset refuses when another user could approve it, for an unknown user and 
   expect(await events()).toEqual([])
 })
 
-let budi: string
-let siti: string
-let joko: string
-
-/** Three users of one household. The requests about Budi are stored as the app leaves them. */
-async function threeUsers() {
+test("reset ends every reset of the user that waits, open or approved, and nobody else's", async () => {
   const household = await addHousehold()
-  budi = await addAbleUser(household, { username: 'budi' })
-  siti = await addAbleUser(household)
-  joko = await addAbleUser(household)
-}
+  const budi = await addAbleUser(household, { username: 'budi' })
+  const siti = await addAbleUser(household)
+  const add = async (subject_user_id: string, more: object, usable_from: Date | null) => {
+    const request = { kind: 'sign_in_reset', subject_user_id, ...more }
+    const { id } = await db.insertInto('access_requests').values(request).returning('id').executeTakeFirstOrThrow()
+    const reset = { request_id: id, token_hash: randomBytes(32), code_hash: randomBytes(32), usable_from }
+    await db.insertInto('access_resets').values(reset).execute()
+    return id
+  }
+  const open = await add(budi, {}, null)
+  const approved = await add(budi, { outcome: 'done', closed_at: new Date() }, new Date())
+  const theirs = await add(siti, {}, null)
+  const other = { kind: 'user_off', subject_user_id: budi }
+  const { id: off } = await db.insertInto('access_requests').values(other).returning('id').executeTakeFirstOrThrow()
 
-type Stored = { kind?: string; outcome?: string; ended?: boolean; approved?: string; daysAgo: number }
-
-async function addRequest({ kind = 'sign_in_reset', outcome, ended, approved, daysAgo }: Stored) {
-  const made = new Date(Date.now() - daysAgo * 86_400_000)
-  const { id } = await db
-    .insertInto('access_requests')
-    .values({ kind, subject_user_id: budi, created_at: made, outcome, closed_at: outcome && made })
-    .returning('id')
-    .executeTakeFirstOrThrow()
-  const answers = [siti, joko].map((user_id) =>
-    user_id === approved
-      ? { request_id: id, user_id, answer: 'approve', answered_at: made }
-      : { request_id: id, user_id, answer: null, answered_at: null }
+  expect((await admin('reset', '--username', 'budi')).status).toBe(0)
+  const requests = await db.selectFrom('access_requests').select(['id', 'outcome']).execute()
+  expect(new Map(requests.map(({ id, outcome }) => [id, outcome]))).toEqual(
+    new Map([
+      [open, 'lapsed'],
+      [approved, 'done'],
+      [theirs, null],
+      [off, null],
+    ])
   )
-  await db.insertInto('access_request_people').values(answers).execute()
-  if (kind !== 'sign_in_reset') return
-  const hashes = { token_hash: randomBytes(32), code_hash: randomBytes(32) }
-  const usable_from = outcome === 'done' ? made : null
-  await db
-    .insertInto('access_resets')
-    .values({ request_id: id, ...hashes, usable_from, ended_at: ended ? made : null })
-    .execute()
-}
-
-const resetBudi = async () => (await admin('reset', '--username', 'budi')).status
-
-test.each<[string, Stored[]]>([
-  ['one that nobody answered, not settled yet, on day 14', [{ daysAgo: 14.01 }]],
-  ['one that nobody answered, not settled yet, on day 44', [{ daysAgo: 43.99 }]],
-  ['one that lapsed, on day 15', [{ outcome: 'lapsed', daysAgo: 15 }]],
-  ['one that was refused, on day 14', [{ outcome: 'refused', daysAgo: 14.01 }]],
-  ['one that was approved by one and then refused', [{ outcome: 'refused', approved: 'siti', daysAgo: 20 }]],
-  ['one beside a newer one that is open', [{ outcome: 'lapsed', daysAgo: 20 }, { daysAgo: 1 }]],
-  ['one beside another that was refused', [{ daysAgo: 20 }, { outcome: 'refused', daysAgo: 5 }]],
-])('reset works for %s', async (_, requests) => {
-  await threeUsers()
-  for (const one of requests) await addRequest({ ...one, approved: one.approved && siti })
-  expect(await resetBudi()).toBe(0)
-  expect(await db.selectFrom('users').select('password_hash').where('id', '=', budi).execute()).toEqual([
-    { password_hash: null },
-  ])
-})
-
-test.each<[string, Stored[]]>([
-  ['one that nobody answered, before day 14', [{ daysAgo: 13.99 }]],
-  ['one that nobody answered, after day 44', [{ daysAgo: 44.01 }]],
-  ['one that lapsed, after day 44', [{ outcome: 'lapsed', daysAgo: 44.01 }]],
-  ['one that was refused, before day 14', [{ outcome: 'refused', daysAgo: 13.99 }]],
-  ['one that ended as approved', [{ outcome: 'done', daysAgo: 20 }]],
-  ['one with an approval, not settled yet', [{ approved: 'siti', daysAgo: 20 }]],
-  ['one that the user stopped while it was open', [{ outcome: 'objected', ended: true, daysAgo: 20 }]],
-  ['one that was refused and that the user then stopped', [{ outcome: 'refused', ended: true, daysAgo: 20 }]],
-  [
-    'one that was approved by one and then withdrawn',
-    [{ outcome: 'withdrawn', ended: true, approved: 'siti', daysAgo: 20 }],
-  ],
-  ['a request to switch the user off', [{ kind: 'user_off', daysAgo: 20 }]],
-])('reset refuses for %s', async (_, requests) => {
-  await threeUsers()
-  for (const one of requests) await addRequest({ ...one, approved: one.approved && siti })
-  expect(await resetBudi()).toBe(1)
-  expect(await events()).toEqual([])
-})
-
-test.each([
-  ['was switched off since', { switched_off_at: new Date() }],
-  ['has no password any more', { password_hash: null }],
-])('an approval by somebody who %s does not stand in the way of a reset', async (_, changes) => {
-  await threeUsers()
-  await addRequest({ approved: siti, daysAgo: 15 })
-  expect(await resetBudi()).toBe(1)
-  await db.updateTable('users').set(changes).where('id', '=', siti).execute()
-  expect(await resetBudi()).toBe(0)
-})
-
-test('a request about somebody else does not count', async () => {
-  await threeUsers()
-  await addRequest({ daysAgo: 20 })
-  await db.updateTable('access_requests').set({ subject_user_id: siti }).execute()
-  expect(await resetBudi()).toBe(1)
+  const resets = await db.selectFrom('access_resets').select(['request_id', 'ended_at']).execute()
+  expect(new Map(resets.map(({ request_id, ended_at }) => [request_id, ended_at !== null]))).toEqual(
+    new Map([
+      [open, true],
+      [approved, true],
+      [theirs, false],
+    ])
+  )
+  expect((await events()).map(({ kind }) => kind)).toEqual(['admin_reset'])
 })

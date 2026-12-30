@@ -67,6 +67,7 @@ export interface AccessRequestPeople {
 }
 
 export interface AccessRequests {
+  admin_decides: Generated<boolean>
   closed_at: Timestamp | null
   created_at: Generated<Timestamp>
   detail: Generated<Json>
