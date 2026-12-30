@@ -106,6 +106,24 @@ export interface AssetVersions {
   version: number
 }
 
+export interface AssistantSettings {
+  household_id: string
+  key_end: string | null
+  key_sealed: Buffer | null
+  key_set_at: Timestamp | null
+  key_set_by: string | null
+  model: string | null
+}
+
+export interface AssistantUsage {
+  at: Generated<Timestamp>
+  cost: Numeric
+  household_id: string
+  id: Generated<string>
+  model: string
+  user_id: string
+}
+
 export interface BooksAccounts {
   archived_at: Timestamp | null
   code: string
@@ -251,6 +269,8 @@ export interface DB {
   access_resets: AccessResets
   asset_versions: AssetVersions
   assets: Assets
+  assistant_settings: AssistantSettings
+  assistant_usage: AssistantUsage
   books_accounts: BooksAccounts
   books_entries: BooksEntries
   books_entry_versions: BooksEntryVersions
