@@ -3361,6 +3361,8 @@ Make each break, run the task's test, quote the failure, and put the file back.
 2. In `delete-conversation-form.tsx` leave out the `router.push`. Expect the page not to be left.
 3. In `ask-first-form.tsx` move `document.activeElement !== document.body` into the `setTimeout`, as `if (document.activeElement !== document.body) return`. Expect the focus test after the deletion to fail.
 
+**After the review**, on top of the code above: in `tests/e2e/assistant.spec.ts` reload the page before the deletion from the list, as for a user who has just opened it. Without that the heading still has the focus from the deletion before, and the dialog hands it back itself, so the test could not fail. Prove it: without the effect in `ask-first-form.tsx`, and with the deletion from the conversation's page left out for that run, the last check of the focus must fail.
+
 - [ ] **Step 4: Commit**
 
 ```bash
