@@ -25,3 +25,4 @@ The app's skeleton, the database's migrations, the checks and CI: what every oth
 - Each check that needs a database makes one of its own and drops it, so several worktrees can run the checks at once. The development database is shared by all of them. (#3)
 - The real-data guard judges paths, not contents: that `tests/fixtures/` holds invented data only is for people and reviews. (#3)
 - The dependency audit and the code scan also run on `main` once a week, from a workflow of their own, so that GitHub switching an idle schedule off never switches CI off. (#24)
+- The answer to a page that redirects carries what its layouts rendered, so the app's layout renders nothing but the page while nobody is signed in. (#90)
