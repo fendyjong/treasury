@@ -9,11 +9,11 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/50#issuecomment-8209561942 (version 10, Amendments 1 to 5 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/50#issuecomment-8209561942 (version 11, Amendments 1 to 6 included)
 
 ## Global Constraints
 
-- Spec check: 4 mismatches the code settles, 4 decisions, at 003d735 (`main` with #49; first held at 71743b8 with #49 at 3f3cea5, which `main` has unchanged)
+- Spec check: 5 mismatches the code settles, 4 decisions, at 003d735 (`main` with #49; first held at 71743b8 with #49 at 3f3cea5, which `main` has unchanged)
 - Spec mismatch: the spec says (Amendment 1) that a proposing `run` gives `{ sent: { error: 'wrong input' } }` for a wrong input it finds itself; the code has `false` for that since the sweep of #49, and `callTool` answers it with the same words (src/modules/assistant/tools.ts, the type `Tool` and `callTool`); the plan follows the code.
 - Spec mismatch: the spec says that `description`, `memo`, `name`, `number` and `notes` are cut to their lengths; the code has both actions trim a text with `cleanText` before they measure it (src/modules/books/entries.ts:165, src/modules/documents/documents.ts:185); the plan follows the code: trimmed first, with a line break counted once as `documents.ts` does, then cut, by characters as there.
 - Spec mismatch: the spec says `proposalOf(word: string | undefined)`; the code has an address give a list when a name stands there twice (`string | string[] | undefined`, src/app/(app)/documents/new/page.tsx:9); the plan follows the code: it takes any value, and a list names no proposal.
@@ -25,6 +25,8 @@
 - The assistant may only propose. Nothing is stored in `books`, `documents`, `assets` or `access` until the user has seen the form and saved it, and saving goes through the same checks as a form filled in by hand. Not edited: `saveEntry`, `saveDocument`, `DocumentForm` and every rule of saving.
 - A proposal cannot name books, accounts or documents that the user may not use; what stands in a record or in the model's answer cannot fill in or send a form by itself; a link or a changed address cannot fill in a form for somebody else; amounts and days arrive in the form exactly as proposed or not at all. Each has its test.
 - Amendment 4: the instruction of `chat.ts` gains "Call at most eight tools in one answer."; the tool `report` answers `wrong input` for every date its report does not use, `from` or `to` with the balance sheet and `asOf` with a report of a period, and still for half a period.
+- Amendment 6: when the session has ended or its user is switched off while an answer runs, the question ends as `denied`: no further tool runs, nothing more goes to OpenRouter and nothing of that answer is stored.
+- Spec mismatch: amendment 6 says that the chat reads the signed-in user once for a whole answer; `currentUser` is kept for one render only, and an action, which is where the chat runs, reads it again at each call (src/modules/access/session.ts:50-54); the plan follows the code, so `currentUser` is the read from the database that the amendment asks for.
 - Amendment 5: a blank is as good as nothing and is not counted; the date field of a proposal without a date is empty, not today; the title, the note and the link of a proposal stand each in an element of its own; the texts stay as they are.
 - The proposing tools send the model nothing from the books: only `{"shown":true,"left_empty":<count>}` or an error.
 - At most 50 proposals in one answer, and together at most 100,000 characters of JSON; one more is dropped and answered `{"error":"too many"}`. #49 allows 8 rounds of 8 calls, so the fifty are reached over several rounds.
@@ -52,7 +54,7 @@
 | 1 | 1 | the tools, the type of a proposal and the texts, which all the others need |
 | 2 | 2, 3, 4 | the answer, the forms and the line under the answer: disjoint files, none needs another |
 | 3 | 5, 6 | the browser test needs the whole path; amendment 4, which came while lap 2 ran, needs the code of Tasks 1 and 2: disjoint files |
-| 4 | 7, 8 | the sweep of review #1: the tools beside the pages, disjoint files |
+| 4 | 7, 8, 9 | the sweep of review #1 and amendment 6: the tools, the pages and the chat, disjoint files |
 
 ### Task 1: The two tools that propose, and the word that names a proposal
 
@@ -1958,7 +1960,7 @@ git commit -m "feat: the model knows the limit of its calls, and no report takes
 
 ## Sweep
 
-What review #1 found and the brainstormer approved: amendment 5 of the spec.
+What review #1 found and the brainstormer approved: amendment 5 of the spec. Task 9 is amendment 6, which came before the sweep began.
 
 ### Task 7: A blank is nothing, and the model knows two more fields
 
@@ -2301,4 +2303,144 @@ Make each break, run the test file it is about, quote the failure, and put the f
 ```bash
 git add 'src/app/(app)/assistant/[conversation]/page.tsx' 'src/app/(app)/books/[taxpayer]/entries/new/page.tsx' 'src/app/(app)/assistant/[conversation]/conversation.test.tsx' 'src/app/(app)/books/books.test.tsx' 'src/app/(app)/documents/documents.test.tsx'
 git commit -m "fix: a proposal without a date leaves the date to the user, and its line keeps its parts apart (#50)"
+```
+
+### Task 9: Whoever is signed out or switched off gets no more of an answer
+
+**Files:**
+- Modify: `src/modules/assistant/chat.ts`
+- Test: `src/modules/assistant/chat.test.ts`
+
+**Interfaces:**
+- Depends: none
+- Model: standard
+- Consumes: the code of the spec's laps, already in the tree.
+- Produces: nothing for another task.
+
+An answer can take four minutes. When its user is signed out or switched off meanwhile, some tools answer "nothing to see" and the household pays for the rounds that are left. The chat now asks for the signed-in user after each reply of the model, which is before its tools run or its text is stored, and after each tool, which is before the next tool and the next request.
+
+- [ ] **Step 1: Take the tests over and see them fail** (`tests`)
+
+Patch `src/modules/assistant/chat.test.ts`:
+
+````diff
+diff --git a/src/modules/assistant/chat.test.ts b/src/modules/assistant/chat.test.ts
+index 44b8d77..7ac6c1a 100644
+--- a/src/modules/assistant/chat.test.ts
++++ b/src/modules/assistant/chat.test.ts
+@@ -491,6 +491,44 @@ function askAssistantWhile(id: string, act: () => Promise<unknown>) {
+   return askAssistant(id, 'Dan?')
+ }
+ 
++test.each([
++  ['signed out', () => db.deleteFrom('sessions').execute()],
++  [
++    'switched off',
++    () => db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', keeper).execute(),
++  ],
++])('whoever is %s while an answer runs gets no more of it', async (_, end) => {
++  const back = async () => {
++    await db.updateTable('users').set({ switched_off_at: null }).where('id', '=', keeper).execute()
++    await signInAs(keeper)
++  }
++  // Between two tools: the second does not run, and the model is not asked again.
++  script(calls(['list_taxpayers', {}], ['list_taxpayers', {}]), says('Ya.'))
++  const tool = vi.spyOn(ledger, 'booksToEnter').mockImplementation(async () => {
++    await end()
++    return []
++  })
++  expect(await askAssistant(null, 'Halo?')).toEqual({ ok: false, error: 'denied' })
++  expect(tool).toHaveBeenCalledTimes(1)
++  expect(requests).toHaveLength(1)
++  await back()
++  await nothingStored()
++
++  // While the model thinks: its tools do not run, and its answer is not stored.
++  tool.mockClear()
++  for (const late of [taxpayers, says('Terlambat.')]) {
++    vi.mocked(ask).mockImplementation(async () => {
++      await end()
++      return late
++    })
++    expect(await askAssistant(null, 'Halo?')).toEqual({ ok: false, error: 'denied' })
++    await back()
++    await nothingStored()
++  }
++  expect(tool).not.toHaveBeenCalled()
++  expect(await costs()).toHaveLength(3)
++})
++
+ test('nobody asks without being signed in', async () => {
+   script(says('Ya.'))
+   newBrowser()
+````
+
+Run:
+
+```bash
+npm test -- src/modules/assistant/chat.test.ts
+```
+
+Expected: the two tests "whoever is … while an answer runs gets no more of it" fail.
+
+- [ ] **Step 2: Take the code over** (`code`)
+
+Patch `src/modules/assistant/chat.ts`:
+
+````diff
+diff --git a/src/modules/assistant/chat.ts b/src/modules/assistant/chat.ts
+index 66e0ec6..e2bae38 100644
+--- a/src/modules/assistant/chat.ts
++++ b/src/modules/assistant/chat.ts
+@@ -1,6 +1,6 @@
+ import { db } from '@/db/client'
+ import type { Locale } from '@/i18n/locales'
+-import { authorize, requireUser } from '@/modules/access/check'
++import { authorize, currentUser, requireUser } from '@/modules/access/check'
+ import { cleanText } from '@/modules/access/username'
+ import { ownZone } from '@/modules/books/reports'
+ import { today } from '@/modules/books/today'
+@@ -126,6 +126,9 @@ export async function askAssistant(
+         .values({ household_id, user_id, model, cost: String(cost) })
+         .execute()
+ 
++    // Somebody may have been signed out or switched off meanwhile. An action reads the user anew each time.
++    if (!(await currentUser())) return refused('denied')
++
+     const message = choices?.[0]?.message
+     const calls: ToolCall[] = Array.isArray(message?.tool_calls) ? message.tool_calls : []
+     if (calls.length === 0) {
+@@ -157,6 +160,7 @@ export async function askAssistant(
+         console.error('a tool of the assistant failed:', error)
+         return refused('ask.failed')
+       }
++      if (!(await currentUser())) return refused('denied')
+     }
+   }
+ }
+````
+
+- [ ] **Step 3: Run the checks**
+
+```bash
+npm test -- src/modules/assistant/chat.test.ts
+npx tsc --noEmit
+npx eslint 'src/modules/assistant/chat.ts' 'src/modules/assistant/chat.test.ts'
+npx prettier --check 'src/modules/assistant/chat.ts' 'src/modules/assistant/chat.test.ts'
+```
+
+Expected: everything passes, with no warning.
+
+- [ ] **Step 4: Prove the tests**
+
+Make each break, run the test file, quote the failure, and put the file back.
+
+1. Take the first check away, the one before `const message`. Expect both tests to fail.
+2. Take the second check away, the one after the `catch`. Expect both tests to fail, because the second tool ran.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add 'src/modules/assistant/chat.ts' 'src/modules/assistant/chat.test.ts'
+git commit -m "fix: whoever is signed out or switched off gets no more of an answer (#50)"
 ```
