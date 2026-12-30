@@ -103,6 +103,7 @@ now_doing 'what restic says when files were removed while it ran'
   same "$(excused "$opened" "$denied" "$warning")" no 'a file that was gone beside one that may not be read'
   same "$(excused "$denied" "$warning")" no 'a file that may not be read'
   same "$(excused "$opened" '/work/treasury.dump does not exist, skipping' "$warning")" no 'a file that was gone beside a missing database'
+  same "$(excused 'error: open /work/treasury.dump: no such file or directory' "$warning")" no 'a database that was gone'
   same "$(excused "$warning")" no 'the warning alone'
   : >"$tmp/restic.err"
   ! only_vanished "$tmp/restic.err" || fail 'a backup counts for which restic wrote nothing'
@@ -291,7 +292,8 @@ same "$(compose exec -T backup bash -c 'cd /data/backup-state && echo *')" \
 same "$(compose exec -T backup ls /work)" lock 'what backups leave behind'
 
 now_doing 'a backup while files are removed'
-# Stands in front of restic. It makes the backup, then says that one file could not be read, for the reason in $REASON.
+# Stands in front of restic. It makes the backup, then says that one file could not be read, for the reason in $REASON, and
+# ends with $STATUS.
 # Not with compose, which reads no input.
 bash ops/compose.sh exec -T backup bash -c 'mkdir /tmp/stand-in && cat >/tmp/stand-in/restic && chmod +x /tmp/stand-in/restic' <<'EOT'
 #!/usr/bin/env bash
@@ -299,11 +301,12 @@ bash ops/compose.sh exec -T backup bash -c 'mkdir /tmp/stand-in && cat >/tmp/sta
 [[ " $* " == *' backup '* ]] || exit 0
 echo "error: open /data/files/invented-1: $REASON" >&2
 echo 'Warning: at least one source file could not be read' >&2
-exit 3
+exit "$STATUS"
 EOT
-# backup_beside <reason> <place>: a backup with the stand-in
+# backup_beside <reason> <place> [<status>]: a backup with the stand-in, which ends with 3 when no status is given
 backup_beside() {
-  bash ops/compose.sh exec -T --env "REASON=$1" backup bash -c 'PATH=/tmp/stand-in:$PATH exec bash run.sh "$1"' - "$2"
+  bash ops/compose.sh exec -T --env "REASON=$1" --env "STATUS=${3:-3}" backup \
+    bash -c 'PATH=/tmp/stand-in:$PATH exec bash run.sh "$1"' - "$2"
 }
 last_time() { compose exec -T backup cat "/data/backup-state/$1.ok"; }
 for place in home cloud; do
@@ -313,6 +316,7 @@ for place in home cloud; do
   same "$(snapshots "$place" | wc -l)" "$((count + 1))" "the backups at $place"
   before=$(last_time "$place")
   expect 1 'restic could not finish' '' backup_beside 'permission denied' "$place"
+  expect 1 'restic could not finish' '' backup_beside 'no such file or directory' "$place" 1
   same "$(last_time "$place")" "$before" "the time of the last good backup at $place"
 done
 compose exec -T backup rm -r /tmp/stand-in
