@@ -1,7 +1,7 @@
 // One-time setup codes: twelve characters in three groups, such as 7K2M-04XQ-9ZTB. Only their hash is stored.
 import { createHash, randomBytes } from 'node:crypto'
 
-const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+export const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 const WEEK = 7 * 24 * 60 * 60 * 1000
 
 export function newSetupCode() {

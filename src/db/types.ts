@@ -79,6 +79,14 @@ export interface AccessRequests {
   subject_user_id: string | null
 }
 
+export interface AccessResets {
+  code_hash: Buffer
+  ended_at: Timestamp | null
+  request_id: string
+  token_hash: Buffer
+  usable_from: Timestamp | null
+}
+
 export interface BooksAccounts {
   archived_at: Timestamp | null
   code: string
@@ -205,6 +213,7 @@ export interface DB {
   access_grants: AccessGrants
   access_request_people: AccessRequestPeople
   access_requests: AccessRequests
+  access_resets: AccessResets
   books_accounts: BooksAccounts
   books_entries: BooksEntries
   books_entry_versions: BooksEntryVersions

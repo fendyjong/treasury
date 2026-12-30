@@ -114,6 +114,30 @@ async function close(trx: Trx, request: Request, outcome: Outcome, actor: string
   await writePeopleEvent(trx, { kind: 'request_closed', actor, subject, detail: about(request, { outcome }) })
 }
 
+/**
+ * Closes the open requests of a kind about a user, or only the one with the id, and gives the ids of those it closed. The
+ * caller has asked who may do that.
+ */
+export async function closeOpen(
+  trx: Trx,
+  { kind, subject, id }: { kind: string; subject: string; id?: string },
+  outcome: Outcome,
+  actor: string | null
+) {
+  const open = await trx
+    .selectFrom('access_requests')
+    .selectAll()
+    .where('kind', '=', kind)
+    .where('subject_user_id', '=', subject)
+    .where('closed_at', 'is', null)
+    .$if(id !== undefined, (query) => query.where('id', '=', id!))
+    .orderBy('created_at')
+    .forUpdate()
+    .execute()
+  for (const request of open) await close(trx, request, outcome, actor)
+  return open.map((request) => request.id)
+}
+
 /** Carries the step out; false, with nothing changed, when it can no longer be. */
 async function carryOut(trx: Trx, request: Request, actor: string | null) {
   await sql`savepoint step`.execute(trx)
