@@ -108,11 +108,15 @@ test('after a request is refused the focus is on the heading of its list', async
   await expect(page.getByRole('region', { name: 'Menunggu' }).getByRole('heading')).toBeFocused()
 })
 
-test('a form that is made anew, and a move to another page, leave the focus on the heading above', async ({ page }) => {
+test('a form that is made anew, and a move to another page, leave the focus on the heading above', async ({
+  page,
+  browser,
+}) => {
   const user = await createUser()
   const siti = await createUser({ household: user.household })
-  await setUpAndSignIn(page, siti)
-  await page.context().clearCookies()
+  const others = await browser.newContext()
+  await setUpAndSignIn(await others.newPage(), siti)
+  await others.close()
   await setUpAndSignIn(page, user)
   await addTaxpayer(page)
   await page.goto('/books')
