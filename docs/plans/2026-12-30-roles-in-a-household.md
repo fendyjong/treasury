@@ -2985,6 +2985,11 @@ index b9dca4e..4be0a5e 100644
  
 ```
 
+Then two changes by hand in `src/modules/access/roles.test.ts`, from the review of Task 1:
+
+- In the test of the second migration, after `await seed(0, [cleared], 0)`, add a starter without a password beside an older user who has one, which no case has yet: `await seed(1, [{}, cleared], 1)`. Its break: add `and password_hash is not null` to the starter's clause in `db/migrations/20261230160001_access_roles_first.sql`, see the test fail, and put the file back.
+- The helper `change` takes `values: { role: string }` only; nothing passes it `switched_off_at`.
+
 - [ ] **Step 2: Run the checks**
 
 ```bash
