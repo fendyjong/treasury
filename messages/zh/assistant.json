@@ -1,6 +1,6 @@
 {
   "title": "助手",
-  "privacy": "仅使用不保留数据、也不用数据训练的服务商。您提出的问题会离开家庭服务器，其余内容都留在这里。",
+  "privacy": "仅使用不保留数据、也不用数据训练的服务商。您提出的问题以及助手为回答而读取的记录会离开家庭服务器；证件的号码和备注绝不会发送。其余内容都留在这里。",
   "noKey": "本家庭尚未启用助手。请输入 OpenRouter 密钥以启用。",
   "key": {
     "label": "OpenRouter 密钥",
@@ -28,5 +28,45 @@
     "title": "已用金额",
     "none": "尚无支出。",
     "total": "合计"
+  },
+  "ask": {
+    "label": "您的问题",
+    "send": "提问",
+    "working": "正在查找答案…",
+    "empty": "请先输入问题。",
+    "tooLong": "问题最多 4,000 个字符。",
+    "failed": "助手没有回答，未保存任何内容。请重试。",
+    "busy": "服务商繁忙，请稍后重试。",
+    "noCredits": "OpenRouter 账户余额不足。",
+    "noProvider": "此模型当前没有不保留数据的服务商应答。请重试，或选择其他模型。",
+    "tooManySteps": "此问题需要的步骤过多，请缩小问题范围。",
+    "full": "此对话已过长，请开始新的对话。",
+    "changed": "此对话已在另一个窗口中更改。请刷新页面后再提问。",
+    "unreadable": "由于服务器密钥已更换，此对话无法再打开。您可以将其删除。"
+  },
+  "chat": {
+    "you": "您"
+  },
+  "conversations": {
+    "title": "您的对话",
+    "none": "还没有对话。",
+    "unreadable": "无法打开的对话",
+    "delete": "删除",
+    "deleteConfirm": "删除此对话？此操作无法撤销。"
+  },
+  "read": {
+    "title": "已读取：",
+    "noLonger": "您已无法查看的记录",
+    "list_taxpayers": "纳税人列表",
+    "list_accounts": "{taxpayer} 的科目",
+    "journal": "{taxpayer} 的日记账，{period}",
+    "entry": "{taxpayer} 的一笔分录",
+    "ledger": "{taxpayer} 的 {account} 分类账，{period}",
+    "report": "{taxpayer} 的{report}，{period}",
+    "asset_list": "{taxpayer} 的资产清单，{year}",
+    "list_documents": "证件列表",
+    "allTime": "全部时间",
+    "from": "自 {from} 起",
+    "until": "截至 {to}"
   }
 }

@@ -15,6 +15,7 @@ const IN_OWN_HOUSEHOLD = [
   'documents.household.delete',
   'assistant.settings.view',
   'assistant.settings.edit',
+  'assistant.chat.use',
 ]
 
 // React keeps the answers of the next two for one render, so a page that lists many records of one taxpayer asks the

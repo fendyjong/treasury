@@ -106,6 +106,19 @@ export interface AssetVersions {
   version: number
 }
 
+export interface AssistantConversations {
+  created_at: Generated<Timestamp>
+  id: Generated<string>
+  title_sealed: Buffer
+  user_id: string
+}
+
+export interface AssistantMessages {
+  content_sealed: Buffer
+  conversation_id: string
+  position: number
+}
+
 export interface AssistantSettings {
   household_id: string
   key_end: string | null
@@ -272,6 +285,8 @@ export interface DB {
   access_resets: AccessResets
   asset_versions: AssetVersions
   assets: Assets
+  assistant_conversations: AssistantConversations
+  assistant_messages: AssistantMessages
   assistant_settings: AssistantSettings
   assistant_usage: AssistantUsage
   books_accounts: BooksAccounts
