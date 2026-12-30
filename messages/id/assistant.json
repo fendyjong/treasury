@@ -68,5 +68,14 @@
     "allTime": "seluruh waktu",
     "from": "sejak {from}",
     "until": "sampai {to}"
+  },
+  "proposal": {
+    "entry": "Jurnal {date}: {description}",
+    "entryNoDate": "Jurnal: {description}",
+    "noDescription": "tanpa keterangan",
+    "document": "Dokumen: {name}",
+    "incomplete": "Beberapa isian dikosongkan.",
+    "open": "Periksa dan simpan",
+    "notice": "Diisi oleh asisten. Periksa setiap isian sebelum menyimpan. Membuka tautan ini lagi akan mengisi formulir yang sama lagi."
   }
 }

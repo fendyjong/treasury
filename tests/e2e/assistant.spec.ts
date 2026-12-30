@@ -98,7 +98,7 @@ test('the picker follows a model that was picked elsewhere', async ({ page, cont
   await expect(model).toHaveValue('Contoh: Mawar')
 })
 
-/** The last chat request that the stand-in got. Only one test may ask: the tests run at the same time. */
+/** The last chat request that the stand-in got. The tests of one file run one after the other, so only this file may ask. */
 async function lastRequest() {
   const response = await fetch(`${process.env.OPENROUTER_URL}/last`, { headers: { Authorization: `Bearer ${KEY}` } })
   return (await response.json()) as {
@@ -190,4 +190,67 @@ test('a question is answered with what the assistant read, and the conversation 
   const texts = await sent()
   expect(texts.some((text) => text.includes('Stand-in:'))).toBe(true)
   expect(texts.filter((text) => text.includes(KEY))).toEqual([])
+})
+
+test('what the assistant proposes fills in the form, and is stored only once the user saves it', async ({ page }) => {
+  const user = await createUser()
+  await setUpAndSignIn(page, user)
+  await page.goto('/households')
+  const add = page.getByRole('form', { name: 'Tambah wajib pajak' })
+  await add.getByLabel('Nama').fill('Toko Contoh')
+  await add.getByRole('button').click()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Orang pribadi' })).toContainText('Toko Contoh')
+  await page.goto('/books')
+  await page.getByRole('link', { name: 'Toko Contoh' }).click()
+  await page.getByRole('button', { name: 'Buka', exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Jurnal baru' })).toBeVisible()
+  const books = new URL(page.url()).pathname
+
+  await page.goto('/assistant')
+  await page.getByLabel('Kunci OpenRouter', { exact: true }).and(page.locator('input')).fill(KEY)
+  await page.getByRole('button', { name: 'Simpan kunci' }).click()
+  await page.getByRole('combobox', { name: 'Model' }).fill('awar')
+  await page.getByRole('option', { name: 'Contoh: Mawar' }).click()
+  await page.getByRole('button', { name: 'Simpan model' }).click()
+  const proposal = {
+    taxpayer: books.split('/')[2],
+    date: '2026-03-01',
+    description: 'Asuransi mobil',
+    lines: [
+      { account_code: '5000', debit: '1500000', memo: 'Polis' },
+      { account_code: '1000', credit: '1500000.50' },
+    ],
+  }
+  await page
+    .getByLabel('Pertanyaan Anda', { exact: true })
+    .and(page.locator('textarea'))
+    .fill(`usul ${JSON.stringify(proposal)}`)
+  await page.getByRole('button', { name: 'Tanyakan' }).click()
+  await expect(page.getByText('Stand-in: {"shown":true,"left_empty":0}')).toBeVisible()
+  const line = page.getByText('Jurnal 2026-03-01: Asuransi mobil')
+  await expect(line).toBeVisible()
+  await expect(page.getByText('Dibaca:')).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Periksa dan simpan' }).click()
+  await expect(page.getByText('Diisi oleh asisten.')).toBeVisible()
+  const entry = page.getByRole('form', { name: 'Jurnal baru' })
+  const lines = entry.getByRole('row').filter({ has: page.getByLabel('Akun') })
+  await expect(entry.getByLabel('Tanggal')).toHaveValue('2026-03-01')
+  await expect(entry.getByLabel('Keterangan')).toHaveValue('Asuransi mobil')
+  await expect(lines.nth(0).getByLabel('Akun').locator('option:checked')).toHaveText(/^5000 /)
+  await expect(lines.nth(0).getByLabel('Debit')).toHaveValue('1500000.00')
+  await expect(lines.nth(1).getByLabel('Akun').locator('option:checked')).toHaveText('1000 Kas')
+  await expect(entry.getByText('Selisih')).toContainText('0,50')
+
+  // Opening the form stored nothing.
+  const form = page.url()
+  await page.goto(books)
+  await expect(page.getByText('Belum ada jurnal.')).toBeVisible()
+  await page.goto(form)
+  await lines.nth(1).getByLabel('Kredit').fill('1500000')
+  await entry.getByRole('button', { name: 'Simpan' }).press('Space')
+  await expect(page).toHaveURL(/\/entries\/[0-9a-f-]{36}$/)
+  await expect(page.getByText(new RegExp(`^Versi 1, ${user.username}, `))).toBeVisible()
+  await page.goto(books)
+  await expect(page.getByRole('row').filter({ hasText: 'Asuransi mobil' })).toContainText('1.500.000,00')
 })

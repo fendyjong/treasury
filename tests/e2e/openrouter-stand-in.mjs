@@ -27,16 +27,23 @@ const answers = { '/key': { label: 'contoh' }, '/endpoints/zdr': zdr }
 /** The last body of a chat request. @type {any} */
 let last = null
 
+/** What a question begins with whose rest is the input of `propose_entry`, as JSON. */
+const PROPOSES = 'usul '
+
 /** Asks for one tool, and answers with what that tool gave. */
 function chatAnswer() {
   const { role, content } = last.messages.at(-1)
+  const [name, input] =
+    role === 'user' && content.startsWith(PROPOSES)
+      ? ['propose_entry', content.slice(PROPOSES.length)]
+      : ['list_taxpayers', '{}']
   const message =
     role === 'tool'
       ? { role: 'assistant', content: `Stand-in: ${content}` }
       : {
           role: 'assistant',
           content: null,
-          tool_calls: [{ id: 'panggilan', type: 'function', function: { name: 'list_taxpayers', arguments: '{}' } }],
+          tool_calls: [{ id: 'panggilan', type: 'function', function: { name, arguments: input } }],
         }
   return { choices: [{ message }], usage: { cost: 0.01 } }
 }
