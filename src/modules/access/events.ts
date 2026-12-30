@@ -14,6 +14,8 @@ type Event = {
     | 'grant_given'
     | 'grant_taken_back'
     | 'grants_removed'
+    | 'file_added'
+    | 'file_removed'
   actor?: string
   subject?: string
   detail?: JsonObject

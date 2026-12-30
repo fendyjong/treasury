@@ -77,6 +77,18 @@ export interface AccessRequests {
   subject_user_id: string | null
 }
 
+export interface Files {
+  created_at: Generated<Timestamp>
+  id: string
+  name: string
+  record_id: string
+  record_kind: string
+  sha256: Buffer
+  size: number
+  type: string
+  uploaded_by: string
+}
+
 export interface Households {
   country: string
   created_at: Generated<Timestamp>
@@ -139,6 +151,7 @@ export interface DB {
   access_grants: AccessGrants
   access_request_people: AccessRequestPeople
   access_requests: AccessRequests
+  files: Files
   households: Households
   schema_migrations: SchemaMigrations
   sessions: Sessions
