@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, pg, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/15#issuecomment-8004821064 (version 14, Amendments 1 and 2 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/15#issuecomment-8004821064 (version 16, Amendments 1 to 4 included)
 
 ## Global Constraints
 
@@ -52,6 +52,7 @@
 | 1 | 1 | the table, the types, the texts and the shared functions; everything needs them |
 | 2 | 2, 3, 4 | disjoint files, each on Task 1 alone |
 | 3 | 5 | the pages show what Tasks 3 and 4 made |
+| 4 | 6, 7 | the sweep of review #1: the server and the forms, disjoint files |
 
 ### Task 1: The table, and storing and counting apart from the sign-in
 
@@ -3687,3 +3688,581 @@ git commit -m "feat: the pages to ask for a reset, to approve one and to stop it
 - In the reset page leave the zone's name out: `after one approval …` fails.
 - In the page of requests pass `false` for `isReset` to `list`: `about the user nothing else is said …` fails.
 
+## Sweep
+
+The items of amendment 4 (v16 of the spec), from review #1 at 10028a5. The code was run before it was written here: the tests under `src/modules/access`, every browser test, types and lint passed.
+
+### Task 6: The rare cases of the reset, and tests for the sign-in and the command
+
+**Files:**
+- Test: `scripts/admin.test.ts`
+- Modify: `src/modules/access/attempts.ts`
+- Modify: `src/modules/access/people-data.ts`
+- Test: `src/modules/access/reset.test.ts`
+- Modify: `src/modules/access/reset.ts`
+- Test: `src/modules/access/sign-in.test.ts`
+
+**Interfaces:**
+- Depends: 5
+- Model: standard
+- Consumes: `deviceReset`, `startAgain`, `resetsToAnswer`, `isAlive` and `ageResets` from Tasks 4 and 5's branch, as they are.
+- Produces: nothing another task uses.
+
+- [ ] **Step 1: Take the tests, and see them fail**
+
+Run in the worktree: `python3 <take.py> <brief> 'scripts/admin.test.ts' 'src/modules/access/reset.test.ts' 'src/modules/access/sign-in.test.ts'`
+
+Patch `scripts/admin.test.ts`:
+
+`````diff
+diff --git a/scripts/admin.test.ts b/scripts/admin.test.ts
+index 0554ce9..e8f0b2f 100644
+--- a/scripts/admin.test.ts
++++ b/scripts/admin.test.ts
+@@ -219,11 +219,14 @@ test.each<[string, Stored[]]>([
+   expect(await events()).toEqual([])
+ })
+ 
+-test('an approval by somebody who was switched off since does not stand in the way of a reset', async () => {
++test.each([
++  ['was switched off since', { switched_off_at: new Date() }],
++  ['has no password any more', { password_hash: null }],
++])('an approval by somebody who %s does not stand in the way of a reset', async (_, changes) => {
+   await threeUsers()
+   await addRequest({ approved: siti, daysAgo: 15 })
+   expect(await resetBudi()).toBe(1)
+-  await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', siti).execute()
++  await db.updateTable('users').set(changes).where('id', '=', siti).execute()
+   expect(await resetBudi()).toBe(0)
+ })
+ 
+`````
+
+Patch `src/modules/access/reset.test.ts`:
+
+`````diff
+diff --git a/src/modules/access/reset.test.ts b/src/modules/access/reset.test.ts
+index 9262af8..e999767 100644
+--- a/src/modules/access/reset.test.ts
++++ b/src/modules/access/reset.test.ts
+@@ -393,6 +393,40 @@ test("a refusal passes over one that somebody else's answer closes at that momen
+   expect(await refusing.answer).toEqual(refused('requests.closed'))
+ })
+ 
++test('a refusal passes over one that the same person approves at that moment, and refuses the next', async () => {
++  // A third person, so that one approval does not close the request.
++  await addAbleUser(household)
++  const first = await askFromNew()
++  const second = await askFromNew()
++  const { id } = await db.selectFrom('access_requests').select('id').orderBy('created_at').executeTakeFirstOrThrow()
++  const refusing = await db.transaction().execute(async (trx) => {
++    await trx.selectFrom('access_requests').select('id').where('id', '=', id).forUpdate().execute()
++    const answer = refuse(siti)
++    await connectionsWait(1)
++    await trx
++      .updateTable('access_request_people')
++      .set({ answer: 'approve', answered_at: new Date() })
++      .where('request_id', '=', id)
++      .where('user_id', '=', siti)
++      .execute()
++    return { answer }
++  })
++  expect(await refusing.answer).toEqual(ok)
++  expect(await stateOn(first)).toBe('open')
++  expect(await stateOn(second)).toBe('refused')
++})
++
++test.each([
++  ['switched off', () => db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', budi).execute()],
++  ['deleted', () => db.deleteFrom('users').where('id', '=', budi).execute()],
++])('nobody is asked to approve a user who was %s', async (_, change) => {
++  const joko = await addAbleUser(household)
++  await askFromNew()
++  expect(await lines(joko)).toEqual([budi])
++  await change()
++  expect(await lines(joko)).toEqual([])
++})
++
+ test('after the right code the line is gone, also for an older request; a newer one brings it back', async () => {
+   const joko = await addAbleUser(household)
+   const older = await askFromNew()
+@@ -551,14 +585,15 @@ test('sent twice at once, one gets through', async () => {
+ test.each([
+   ['stopped', () => db.updateTable('access_resets').set({ ended_at: new Date() }).execute()],
+   ['switched off', () => db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', budi).execute()],
+-])('%s while the password is hashed, it changes nothing', async (_, change) => {
++  ['deleted', () => db.deleteFrom('users').where('id', '=', budi).execute()],
++])('%s while the password is hashed, it changes nothing', async (what, change) => {
+   const device = await usableOne()
+   vi.mocked(hashPassword).mockImplementationOnce(async () => {
+     await change()
+     return 'new'
+   })
+   expect(await finish(device)).toEqual(refused('ended'))
+-  expect((await userRow()).password_hash).toBe('set')
++  if (what !== 'deleted') expect((await userRow()).password_hash).toBe('set')
+   expect(await db.selectFrom('sessions').selectAll().where('user_id', '=', budi).execute()).toEqual([])
+ })
+ 
+@@ -580,6 +615,29 @@ test('an approval and a stop at the same moment do not block each other, and the
+   expect(await events('reset_stopped')).toHaveLength(1)
+ })
+ 
++test.each([
++  ['the approval', 'done', 'waits', ok],
++  ['starting again', 'withdrawn', 'ended', refused('requests.closed')],
++])(
++  'of an approval and starting again at the same moment the first one holds: %s',
++  async (first, end, state, answer) => {
++    const device = await askFromNew()
++    const acts = [() => approve(siti, device.code), () => (on(device), startAgain())]
++    if (first === 'starting again') acts.reverse()
++    const both = await db.transaction().execute(async (trx) => {
++      await trx.selectFrom('access_requests').select('id').forUpdate().execute()
++      const one = acts[0]()
++      await connectionsWait(1)
++      const two = acts[1]()
++      await connectionsWait(2)
++      return { all: Promise.all([one, two]) }
++    })
++    expect(await both.all).toContainEqual(answer)
++    expect(await outcomes()).toEqual([end])
++    expect(await stateOn(device)).toBe(state)
++  }
++)
++
+ test('the user stops it while it is open, after an approval, and after it ended without one', async () => {
+   const open = await askFromNew()
+   expect(await isWarned()).toBe(true)
+`````
+
+Patch `src/modules/access/sign-in.test.ts`:
+
+`````diff
+diff --git a/src/modules/access/sign-in.test.ts b/src/modules/access/sign-in.test.ts
+index e64d609..ff37750 100644
+--- a/src/modules/access/sign-in.test.ts
++++ b/src/modules/access/sign-in.test.ts
+@@ -101,12 +101,12 @@ test('a reset while the password is checked leaves no session', async () => {
+   expect(await db.selectFrom('sessions').selectAll().execute()).toEqual([])
+ })
+ 
+-test('a new authenticator while the password is checked leaves no session', async () => {
++test.each([
++  ['password', () => ({ password_hash: 'another' })],
++  ['authenticator', () => ({ totp_secret: seal(newKey()) })],
++])('a new %s while the password is checked leaves no session', async (_, changes) => {
+   vi.mocked(isPassword).mockImplementationOnce(async () => {
+-    await db
+-      .updateTable('users')
+-      .set({ totp_secret: seal(newKey()) })
+-      .execute()
++    await db.updateTable('users').set(changes()).execute()
+     return true
+   })
+   expect(await attempt()).toEqual(answer('failed'))
+`````
+
+Run: `npm test -- src/modules/access/reset.test.ts src/modules/access/sign-in.test.ts scripts/admin.test.ts`
+
+Expected: four fail, each on its own assertion or, for `finish`, with `no result`: `a refusal passes over one that the same person approves at that moment …`, `nobody is asked to approve a user who was switched off`, `… was deleted`, and `deleted while the password is hashed …`. The others pass already: they are the tests that were missing.
+
+- [ ] **Step 2: Take the code**
+
+Run: `python3 <take.py> <brief> 'src/modules/access/attempts.ts' 'src/modules/access/people-data.ts' 'src/modules/access/reset.ts'`
+
+Patch `src/modules/access/attempts.ts`:
+
+`````diff
+diff --git a/src/modules/access/attempts.ts b/src/modules/access/attempts.ts
+index b100b50..04aad28 100644
+--- a/src/modules/access/attempts.ts
++++ b/src/modules/access/attempts.ts
+@@ -45,11 +45,11 @@ export async function useCode(trx: Transaction<DB>, user: User, step: number, ad
+     .updateTable('users')
+     .set({ totp_last_step: step })
+     .where('id', '=', user.id)
+-    // A reset in the meantime took this password away.
++    // While the password was checked, a reset or a change of the password can have replaced it,
+     .where('password_hash', '=', user.password_hash)
+-    // A change of the authenticator made this code one of the old one.
++    // a new authenticator can have taken the place of the one this code is from,
+     .where('totp_secret', '=', user.totp_secret)
+-    // So did being switched off, which can happen while the password is checked.
++    // and the user can have been switched off.
+     .where('switched_off_at', 'is', null)
+     .where((eb) => eb.or([eb('totp_last_step', 'is', null), eb('totp_last_step', '<', String(step))]))
+     .executeTakeFirst()
+`````
+
+Patch `src/modules/access/people-data.ts`:
+
+`````diff
+diff --git a/src/modules/access/people-data.ts b/src/modules/access/people-data.ts
+index 65688f3..3baa80d 100644
+--- a/src/modules/access/people-data.ts
++++ b/src/modules/access/people-data.ts
+@@ -27,6 +27,10 @@ export async function resetsToAnswer() {
+   const rows = await db
+     .selectFrom('access_requests')
+     .innerJoin('access_request_people as mine', 'mine.request_id', 'access_requests.id')
++    // Without a user who is switched off or gone: an approval would be for nothing.
++    .innerJoin('users as subject', (join) =>
++      join.onRef('subject.id', '=', 'subject_user_id').on('subject.switched_off_at', 'is', null)
++    )
+     .distinctOn('subject_user_id')
+     .select(['subject_user_id', 'detail'])
+     .where('kind', '=', 'sign_in_reset')
+`````
+
+Patch `src/modules/access/reset.ts`:
+
+`````diff
+diff --git a/src/modules/access/reset.ts b/src/modules/access/reset.ts
+index 64897bb..eff9132 100644
+--- a/src/modules/access/reset.ts
++++ b/src/modules/access/reset.ts
+@@ -3,7 +3,7 @@ import { sql } from 'kysely'
+ import { cookies, headers } from 'next/headers'
+ import { createHash, randomBytes } from 'node:crypto'
+ import 'server-only'
+-import { requireUser } from './check'
++import { AccessDenied, requireUser } from './check'
+ import { readNewKey, readNewPassword, setCredentials } from './credentials'
+ import { writeEvent } from './events'
+ import { hashPassword } from './password'
+@@ -60,9 +60,12 @@ async function setResetCookie(token: string, maxAge: number) {
+   ;(await cookies()).set(RESET_COOKIE, token, options)
+ }
+ 
+-/** Whoever changes the resets of a user locks the user's row first, so two changes are taken one after the other. */
++/**
++ * To stop or to finish, the user's row is locked first, as asking does, so two of these are taken one after the other. An
++ * answer and starting again lock only their own request: it is closed once.
++ */
+ const lockUser = (trx: Trx, id: string) =>
+-  trx.selectFrom('users').select(['id', 'locale']).where('id', '=', id).forNoKeyUpdate().executeTakeFirstOrThrow()
++  trx.selectFrom('users').select(['id', 'locale']).where('id', '=', id).forNoKeyUpdate().executeTakeFirst()
+ 
+ /** Closes the open request that this device made, about the given user or about anybody. */
+ async function withdrawOwn(trx: Trx, token: string, subject?: string) {
+@@ -225,8 +228,9 @@ export async function refuse(subject: string) {
+       await answer(id, 'refuse', true)
+       refused++
+     } catch (error) {
+-      // Somebody else's answer closed this one meanwhile.
+-      if (!(error instanceof Refusal && error.key === 'requests.closed')) throw error
++      // Meanwhile somebody else's answer closed this one, or the user answered it in another window.
++      const isAnswered = error instanceof AccessDenied || (error instanceof Refusal && error.key === 'requests.closed')
++      if (!isAnswered) throw error
+     }
+   }
+   if (refused === 0) throw new Refusal('requests.closed')
+@@ -278,10 +282,11 @@ export async function finish(form: FormData) {
+   // Before the transaction, so nothing is hashed while a row is locked.
+   const password_hash = await hashPassword(password.password)
+   const done = await db.transaction().execute(async (trx) => {
+-    const { id, locale } = await lockUser(trx, found.user)
++    const user = await lockUser(trx, found.user)
+     // Again, under the lock: of two sent at once the second finds it used, and it may have been stopped.
+     const reset = await usable(trx, token).forUpdate('access_resets').executeTakeFirst()
+-    if (!reset) return null
++    if (!user || !reset) return null
++    const { id, locale } = user
+     const session = await setCredentials(id, password_hash, authenticator.key, authenticator.step, trx)
+     await writeEvent(trx, { kind: 'reset_used', actor: id, subject: id, detail: { request: reset.request } })
+     return { session, locale }
+`````
+
+- [ ] **Step 3: Run**
+
+Run, at the same time: `npm run typecheck`, `npx eslint src scripts`, `npx prettier --check src scripts`, `npm test -- src/modules/access scripts/admin.test.ts`.
+
+Expected: all pass.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add -A
+git commit -m "fix: the rare cases of the reset from review 1 (#15)"
+```
+
+- [ ] **Step 5: Prove the tests**
+
+- In `attempts.ts` drop the `where` on `password_hash`: `a new password while the password is checked …` fails.
+- In `attempts.ts` drop the `where` on `totp_secret`: `a new authenticator while …` fails.
+- In `scripts/admin.ts` drop `users.password_hash is not null`: `an approval by somebody who has no password any more …` fails.
+- In `requests.ts`, in `closeOpen`, drop the `where` on `closed_at`: `of an approval and starting again at the same moment the first one holds: the approval` fails.
+- In `requests.ts`, in `change`, drop the line that throws `requests.closed`: the same test fails for `starting again`.
+- In `reset.ts`, in `refuse`, drop `error instanceof AccessDenied ||`: `a refusal passes over one that the same person approves …` fails.
+- In `people-data.ts` drop `.on('subject.switched_off_at', 'is', null)`: `nobody is asked to approve a user who was switched off` fails, and the one for `deleted` passes.
+
+### Task 7: The forms
+
+**Files:**
+- Modify: `src/app/(app)/account/page.tsx`
+- Modify: `src/modules/access/account-forms.tsx`
+- Modify: `src/modules/access/reset-forms.tsx`
+- Test: `src/modules/access/reset-pages.test.tsx`
+- Modify: `src/modules/access/setup-form.tsx`
+- Test: `tests/e2e/reset.spec.ts`
+
+**Interfaces:**
+- Depends: 5
+- Model: standard
+- Consumes: `SetupLastStep`, `NewKeyFields` and `NewKey` from `setup-form.tsx`, `StartAgainForm`, and the texts of the namespace `account`, as they are.
+- Produces: `NewKeyFields({ start, autoComplete? })`, with `one-time-code` when it is not given.
+
+- [ ] **Step 1: Take the tests, and see them fail**
+
+Run in the worktree: `python3 <take.py> <brief> 'src/modules/access/reset-pages.test.tsx' 'tests/e2e/reset.spec.ts'`
+
+Patch `src/modules/access/reset-pages.test.tsx`:
+
+`````diff
+diff --git a/src/modules/access/reset-pages.test.tsx b/src/modules/access/reset-pages.test.tsx
+index 5d7d406..1af256c 100644
+--- a/src/modules/access/reset-pages.test.tsx
++++ b/src/modules/access/reset-pages.test.tsx
+@@ -200,6 +200,11 @@ test('the account page has both forms and the way to a reset, for the signed-in
+   expect(page.match(/name="currentPassword"/g)).toHaveLength(2)
+   expect(page.match(/name="currentCode"/g)).toHaveLength(2)
+   expect(page.match(/name="key"/g)).toHaveLength(1)
++  // Only the form has the name: a section with the same one would be announced twice.
++  expect(page.match(/aria-label="[^"]*"/g)).toEqual([
++    'aria-label="Change the password"',
++    'aria-label="Change the authenticator"',
++  ])
+   expect(page).toContain('href="/sign-in/reset"')
+   newBrowser()
+   await expect(AccountPage()).rejects.toThrow('redirect to /sign-in')
+`````
+
+Patch `tests/e2e/reset.spec.ts`:
+
+`````diff
+diff --git a/tests/e2e/reset.spec.ts b/tests/e2e/reset.spec.ts
+index e931b25..8330049 100644
+--- a/tests/e2e/reset.spec.ts
++++ b/tests/e2e/reset.spec.ts
+@@ -76,6 +76,11 @@ test('a user gets back in with the approval of another one, after the days of wa
+   )
+   await locked.reload()
+   const key = await locked.locator('input[name=key]').inputValue()
++  // The page is rendered again in the other language, with the key that was scanned.
++  await locked.getByRole('combobox', { name: 'Bahasa' }).selectOption({ label: 'English' })
++  await expect(button(locked, 'Finish')).toBeVisible()
++  await expect(locked.locator('input[name=key]')).toHaveValue(key)
++  await locked.getByRole('combobox', { name: 'Language' }).selectOption({ label: 'Bahasa Indonesia' })
+   const password = randomBytes(12).toString('base64url')
+   const fill = async (typed: string) => {
+     await locked.locator('input[name=password]').fill(password)
+@@ -123,6 +128,59 @@ test('a user who did not ask stops it with one click, and a refusal needs no cod
+   await expect(stranger.getByText('Ada yang menolak permintaan ini.')).toBeVisible()
+ })
+ 
++test('the form to ask says when nobody can approve, and when too many have asked', async ({ page, browser }) => {
++  const budi = await createUser()
++  await setUpAndSignIn(page, budi)
++  const locked = await (await browser.newContext()).newPage()
++  const send = async () => {
++    await locked.goto('/sign-in/reset')
++    await locked.getByLabel('Nama pengguna').fill(budi.username)
++    await button(locked, 'Minta').click()
++  }
++  await send()
++  await expect(locked.getByText('Tidak ada orang yang dapat menyetujui.')).toBeVisible()
++
++  const theirs = await (await browser.newContext()).newPage()
++  await setUpAndSignIn(theirs, await createUser({ household: budi.household }))
++  await query(
++    `insert into access_requests (kind, subject_user_id)
++       select 'sign_in_reset', id from users, generate_series(1, 10) where username = $1`,
++    [budi.username]
++  )
++  await send()
++  await expect(locked.getByText('Terlalu banyak permintaan untuk nama ini.')).toBeVisible()
++})
++
++test('a reset that ends while its last form is open says so and lets the person start again', async ({
++  page,
++  browser,
++}) => {
++  const budi = await createUser()
++  await setUpAndSignIn(page, budi)
++  await setUpAndSignIn(await (await browser.newContext()).newPage(), await createUser({ household: budi.household }))
++  const locked = await (await browser.newContext()).newPage()
++  await ask(locked, budi.username)
++  const theReset = `request_id in
++    (select access_requests.id from access_requests join users on users.id = subject_user_id where username = $1)`
++  await query(
++    `with closed as (update access_requests set outcome = 'done', closed_at = now()
++       where subject_user_id = (select id from users where username = $1))
++     update access_resets set usable_from = now() where ${theReset}`,
++    [budi.username]
++  )
++  await locked.reload()
++  const key = await locked.locator('input[name=key]').inputValue()
++  await query(`update access_resets set ended_at = now() where ${theReset}`, [budi.username])
++  await locked.locator('input[name=password]').fill('another long example')
++  await locked.locator('input[name=repeatPassword]').fill('another long example')
++  await locked.locator('input[name=code]').fill(codeAt(fromBase32(key)!, stepAt()))
++  await button(locked, 'Selesai').click()
++  await expect(locked.getByText('Permintaan ini sudah berakhir.')).toBeVisible()
++  await expect(locked.locator('input[name=key]')).toHaveCount(0)
++  await button(locked, 'Mulai lagi').click()
++  await expect(locked.getByLabel('Nama pengguna')).toBeVisible()
++})
++
+ test('a signed-in user changes their password and their authenticator', async ({ page }) => {
+   const user = await createUser()
+   const old = await setUpAndSignIn(page, user)
+@@ -140,6 +198,7 @@ test('a signed-in user changes their password and their authenticator', async ({
+ 
+   const other = page.getByRole('form', { name: 'Ganti autentikator' })
+   const key = await other.locator('input[name=key]').inputValue()
++  await expect(other.locator('[autocomplete=one-time-code]')).toHaveCount(1)
+   const send = async (present: string) => {
+     await other.getByLabel('Kata sandi sekarang').fill(password)
+     await other.getByLabel('Kode autentikator sekarang').fill(present)
+`````
+
+Run: `npm test -- src/modules/access/reset-pages.test.tsx`, then `npm run test:e2e -- reset.spec.ts`
+
+Expected: the test of the account page fails on the list of labels; in the browser `a user gets back in …` fails on the key after the change of the language, `a reset that ends while its last form is open …` on the field that is still there, and `a signed-in user changes …` on the count of `one-time-code`. `the form to ask says …` passes already: it is a test that was missing.
+
+- [ ] **Step 2: Take the code**
+
+Run: `python3 <take.py> <brief> 'src/app/(app)/account/page.tsx' 'src/modules/access/account-forms.tsx' 'src/modules/access/reset-forms.tsx' 'src/modules/access/setup-form.tsx'`
+
+Patch `src/app/(app)/account/page.tsx`:
+
+`````diff
+diff --git a/src/app/(app)/account/page.tsx b/src/app/(app)/account/page.tsx
+index bb5179d..4513cdb 100644
+--- a/src/app/(app)/account/page.tsx
++++ b/src/app/(app)/account/page.tsx
+@@ -14,11 +14,11 @@ export default async function AccountPage() {
+     <>
+       <PageHeader title={t('title')} />
+       <div className="mt-8 space-y-10">
+-        <section aria-label={t('changePassword')}>
++        <section>
+           <Subheading>{t('changePassword')}</Subheading>
+           <PasswordForm username={user.username} />
+         </section>
+-        <section aria-label={t('changeAuthenticator')}>
++        <section>
+           <Subheading>{t('changeAuthenticator')}</Subheading>
+           <AuthenticatorForm username={user.username} start={await freshKey(user.username)} />
+         </section>
+`````
+
+Patch `src/modules/access/account-forms.tsx`:
+
+`````diff
+diff --git a/src/modules/access/account-forms.tsx b/src/modules/access/account-forms.tsx
+index a600c4d..cf6bb6d 100644
+--- a/src/modules/access/account-forms.tsx
++++ b/src/modules/access/account-forms.tsx
+@@ -23,7 +23,8 @@ export function AuthenticatorForm({ username, start }: { username: string; start
+   const t = useTranslations('account.account')
+   return (
+     <AccountForm title={t('changeAuthenticator')} action={changeAuthenticator} username={username}>
+-      <NewKeyFields start={start} />
++      {/* A password manager fills in the present code, in its own field. */}
++      <NewKeyFields start={start} autoComplete="off" />
+     </AccountForm>
+   )
+ }
+`````
+
+Patch `src/modules/access/reset-forms.tsx`:
+
+`````diff
+diff --git a/src/modules/access/reset-forms.tsx b/src/modules/access/reset-forms.tsx
+index 5a08f28..eed0bfa 100644
+--- a/src/modules/access/reset-forms.tsx
++++ b/src/modules/access/reset-forms.tsx
+@@ -47,7 +47,14 @@ export function FinishForm({ username, start }: { username: string; start: NewKe
+   const t = useTranslations('account.reset')
+   const setup = useTranslations('access.setup')
+   const [answer, submit, pending] = useActionState(finishReset, null)
+-  const error = answer ? (answer.error === 'ended' ? t('ended') : setup(answer.error)) : undefined
++  if (answer?.error === 'ended')
++    return (
++      <>
++        <FormError text={t('ended')} />
++        <StartAgainForm />
++      </>
++    )
++  const error = answer ? setup(answer.error) : undefined
+   return <SetupLastStep action={submit} pending={pending} hidden={{ username }} start={start} error={error} />
+ }
+ 
+`````
+
+Patch `src/modules/access/setup-form.tsx`:
+
+`````diff
+diff --git a/src/modules/access/setup-form.tsx b/src/modules/access/setup-form.tsx
+index bb87cc9..f1fdb9a 100644
+--- a/src/modules/access/setup-form.tsx
++++ b/src/modules/access/setup-form.tsx
+@@ -6,7 +6,7 @@ import { Code, Text } from '@/components/catalyst/text'
+ import { FormError } from '@/components/ui/form-error'
+ import { PendingButton } from '@/components/ui/pending-button'
+ import { useTranslations } from 'next-intl'
+-import { useActionState } from 'react'
++import { useActionState, useState } from 'react'
+ import { finishSetup, startSetup, type SetupStart } from './sign-in'
+ 
+ export function SetupForm() {
+@@ -95,22 +95,24 @@ export function NewPasswordFields() {
+ export type NewKey = { key: string; qr: string }
+ 
+ /** The key to take over into the authenticator app, and a code from there. */
+-export function NewKeyFields({ start }: { start: NewKey }) {
++export function NewKeyFields({ start, autoComplete = 'one-time-code' }: { start: NewKey; autoComplete?: string }) {
+   const t = useTranslations('access.setup')
++  // The first one stays: the page makes another when it is rendered again, as after a change of the language.
++  const [{ key, qr }] = useState(start)
+   return (
+     <>
+-      <input type="hidden" name="key" value={start.key} />
++      <input type="hidden" name="key" value={key} />
+       <div className="space-y-4">
+         <Text>{t('scan')}</Text>
+         {/* The text beside it says the same as the image. */}
+-        <img src={start.qr} alt="" className="rounded-lg" />
++        <img src={qr} alt="" className="rounded-lg" />
+         <Text>
+-          {t('key')}: <Code className="break-all">{start.key}</Code>
++          {t('key')}: <Code className="break-all">{key}</Code>
+         </Text>
+       </div>
+       <Field>
+         <Label>{t('confirmCode')}</Label>
+-        <Input name="code" inputMode="numeric" autoComplete="one-time-code" required />
++        <Input name="code" inputMode="numeric" autoComplete={autoComplete} required />
+       </Field>
+     </>
+   )
+`````
+
+- [ ] **Step 3: Run**
+
+Run, at the same time: `npm run typecheck`, `npx eslint src tests`, `npx prettier --check src tests`, `npm test -- src/modules/access/reset-pages.test.tsx src/modules/access/account.test.ts`. Then `npm run test:e2e`.
+
+Expected: all pass.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add -A
+git commit -m "fix: the forms of the reset and the account from review 1 (#15)"
+```
+
+- [ ] **Step 5: Prove the tests**
+
+- The four failures of Step 1 are the proof; quote them. For `the form to ask says …`: in `reset-forms.tsx` leave `error` out of `AskForm`'s `FormError` (`text={undefined}`): it fails. Run it with `npm run test:e2e -- reset.spec.ts -g 'the form to ask says'`.
