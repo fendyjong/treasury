@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/50#issuecomment-8209561942 (version 7, Amendments 1 and 2 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/50#issuecomment-8209561942 (version 8, Amendments 1 to 3 included)
 
 ## Global Constraints
 
@@ -21,7 +21,7 @@
 - Spec decision: the spec has `debit` and `credit` that `parseAmount` refuses left empty and counted as left out. It refuses zero and an empty text too, and #49's tool `entry` shows the model `"0.00"` on the other side of every line, so a model that writes lines the same way would get "Some fields were left empty" on a proposal that lacks nothing. — decided: a zero, like an empty text, is not given: the field stays empty and is not counted as left out (brainstormer, from §2 and #49's tool `entry`; Amendment 2)
 - Spec decision: the spec cuts a long text and does not say whether `empty` tells of it, though §2 says that `empty` tells of anything left out. — decided: it counts as left out, and what fits stays in the field (brainstormer, from §2; Amendment 2)
 - Spec decision: Amendment 1 has `fits` check only that a line is an object of strings, which leaves open what a field does that a line does not have, such as `account` or `asset`. — decided: `wrong input`, as `inputOf` answers an unknown name, so that the model can correct itself (brainstormer, from §3 and `inputOf` of `tools.ts`; Amendment 2)
-- Spec decision: the spec says nothing about a page that goes from one address to another while it is open. Both forms keep their first values for as long as they stand, so the values of one proposal could stay under the address of another, or of none. The entry page gives `EntryForm` a `key` against that (src/modules/books/components/entry-form.tsx:53); `DocumentForm` has none. The code below gives both forms the word as their `key`; the other way is to give it to neither. Recommended: both. — decided: open
+- Spec decision: the spec says nothing about a page that goes from one address to another while it is open. Both forms keep their first values for as long as they stand, so the values of one proposal could stay under the address of another, or of none. The entry page gives `EntryForm` a `key` against that (src/modules/books/components/entry-form.tsx:53); `DocumentForm` has none. — decided: both forms get the proposal's word as their `key` (brainstormer, from the plan's recommendation; Amendment 3)
 - The assistant may only propose. Nothing is stored in `books`, `documents`, `assets` or `access` until the user has seen the form and saved it, and saving goes through the same checks as a form filled in by hand. Not edited: `saveEntry`, `saveDocument`, `DocumentForm` and every rule of saving.
 - A proposal cannot name books, accounts or documents that the user may not use; what stands in a record or in the model's answer cannot fill in or send a form by itself; a link or a changed address cannot fill in a form for somebody else; amounts and days arrive in the form exactly as proposed or not at all. Each has its test.
 - The proposing tools send the model nothing from the books: only `{"shown":true,"left_empty":<count>}` or an error.
