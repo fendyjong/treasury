@@ -147,23 +147,26 @@ test('the months sum to the profit and loss of the same days', async () => {
 test('a cash account at zero is listed, an archived one only with a balance in one of the two years', async () => {
   await twoYears()
   await addCash('1010')
-  await addCash('1020')
+  await addCash('1020', new Date())
   await addCash('1030')
+  await addCash('1040')
   await move('2025-02-20', '1030', '3000', 5)
   await move('2025-12-01', '1000', '1030', 5)
+  await move('2025-12-02', '1040', '3000', 8)
   await db
     .updateTable('books_accounts')
     .set({ archived_at: new Date() })
-    .where('code', 'in', ['1020', '1030'])
+    .where('code', 'in', ['1030', '1040'])
     .execute()
   const found = await dashboard()
   expect(balances(found)).toEqual([
     ['1000', '272.00', '70.00'],
     ['1010', '0.00', '0.00'],
     ['1030', '0.00', '5.00'],
+    ['1040', '8.00', '0.00'],
     ['1100', '55.00', '40.00'],
   ])
-  expect([found.cash.now, found.cash.before]).toEqual(['327.00', '115.00'])
+  expect([found.cash.now, found.cash.before]).toEqual(['335.00', '115.00'])
 })
 
 test('up to three expense accounts are a part each, with last year beside them', async () => {
@@ -186,9 +189,11 @@ test('up to three expense accounts are a part each, with last year beside them',
 })
 
 test('more accounts are the three largest and the rest, without one that is not above zero', async () => {
-  for (const code of ['5200', '5300', '5400', '5500']) await addExpense(code)
+  for (const code of ['5200', '5300', '5400', '5500', '5600']) await addExpense(code)
   await move('2025-01-02', '5000', '1000', 30)
   await move('2025-01-03', '5300', '1000', 10)
+  await move('2025-01-04', '5600', '1000', 20)
+  await move('2025-01-05', '1000', '5500', 10)
   await move('2026-01-02', '5400', '1000', 2)
   await move('2026-01-02', '5300', '1000', 8)
   await move('2026-01-02', '5200', '1000', 20)
@@ -197,12 +202,12 @@ test('more accounts are the three largest and the rest, without one that is not 
   // More came back than was spent.
   await move('2026-01-03', '1000', '5500', 10)
   const { ring, expense } = await dashboard()
-  // The ring is of 50 + 20 + 20 + 8 + 2 = 100, the box of 90. Last year it was 30 and 10 of 40.
+  // The ring is of 50 + 20 + 20 + 8 + 2 = 100, the box of 90. Last year it was 30 and 10 + 20 of 60.
   expect(ring.parts).toEqual([
-    { name: 'Expenses', share: 0.5, before: 0.75 },
+    { name: 'Expenses', share: 0.5, before: 0.5 },
     { name: 'Taxes', share: 0.2, before: 0 },
     { name: 'Cost 5200', share: 0.2, before: 0 },
-    { name: null, share: 0.1, before: 0.25 },
+    { name: null, share: 0.1, before: 0.5 },
   ])
   expect(ring.parts.reduce((sum, { share }) => sum + share, 0)).toBeCloseTo(1)
   expect([ring.total, expense.now]).toEqual(['100.00', '90.00'])
