@@ -1,5 +1,6 @@
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
+import { requireUser } from '@/modules/access/check'
 import { writeEvent } from '@/modules/access/events'
 import { addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { createHash, randomUUID } from 'node:crypto'
@@ -9,7 +10,7 @@ import path from 'node:path'
 import { text } from 'node:stream/consumers'
 import type { ReadableStream } from 'node:stream/web'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { addFile, filesOf, openFile, removeFile } from './files'
+import { addFile, filesOf, openFile, removeFile, removeFilesOf } from './files'
 import { put, remove } from './store'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
@@ -250,6 +251,51 @@ test('a disk that refuses the removal is only logged, with the id', async () => 
   expect(await removeFile(id)).toEqual({ ok: true })
   expect(await rows()).toEqual([])
   expect(console.error).toHaveBeenCalledWith(expect.stringContaining(id), expect.any(Error))
+})
+
+test('forgets every file of a record in the transaction it is given, and clears the disk only afterwards', async () => {
+  const mine = [await added('satu.pdf'), await added('dua.pdf')]
+  const other = randomUUID()
+  await addFile(KIND, other, pdf('lain.pdf'))
+  const signedIn = await requireUser()
+  const before = (await events()).length
+
+  const undone = db.transaction().execute(async (trx) => {
+    await removeFilesOf(KIND, record, signedIn, trx)
+    throw new Error('undone')
+  })
+  await expect(undone).rejects.toThrow('undone')
+  expect(await rows()).toHaveLength(3)
+  expect(await onDisk()).toHaveLength(3)
+  expect(await events()).toHaveLength(before)
+
+  const clearDisk = await db.transaction().execute(async (trx) => {
+    const spies = (['selectFrom', 'insertInto', 'deleteFrom', 'transaction'] as const).map((start) =>
+      vi.spyOn(db, start)
+    )
+    const clearDisk = await removeFilesOf(KIND, record, signedIn, trx)
+    for (const spy of spies) {
+      expect(spy).not.toHaveBeenCalled()
+      spy.mockRestore()
+    }
+    return clearDisk
+  })
+  expect((await rows()).map(({ record_id }) => record_id)).toEqual([other])
+  expect(await onDisk()).toHaveLength(3)
+  const removed = (await events()).slice(before)
+  expect(removed).toHaveLength(2)
+  for (const file of mine)
+    expect(removed).toContainEqual({
+      kind: 'file_removed',
+      actor_user_id: user,
+      detail: { file, record_kind: KIND, record_id: record },
+    })
+
+  // A disk that refuses one file is only logged, and the others still go.
+  vi.mocked(remove).mockRejectedValueOnce(new Error('the disk refuses'))
+  await clearDisk()
+  expect(await onDisk()).toHaveLength(2)
+  expect(console.error).toHaveBeenCalledTimes(1)
 })
 
 test('opens a file for a user who may see the record, and for nobody else', async () => {

@@ -1,7 +1,9 @@
 import { maxFileSize } from '@/components/ui/file-limits'
 import { db } from '@/db/client'
-import { currentUser } from '@/modules/access/check'
+import type { DB } from '@/db/types'
+import { currentUser, type User } from '@/modules/access/check'
 import { writeEvent } from '@/modules/access/events'
+import type { Transaction } from 'kysely'
 import { createHash, randomUUID } from 'node:crypto'
 import 'server-only'
 import { kindOf } from './kind-of'
@@ -117,6 +119,30 @@ export async function removeFile(id: string): Promise<FileResult> {
   if (!removed) return refused('denied')
   await discard(file.id)
   return { ok: true }
+}
+
+/**
+ * Forgets every file of a record that is being deleted. The part that owns the record has authorised that, and calls this
+ * in the same transaction; it uses no other connection, because the caller may hold a lock. What it returns takes the
+ * files off the disk: call it once the transaction is committed. That never throws.
+ */
+export async function removeFilesOf(
+  kind: string,
+  recordId: string,
+  user: User,
+  trx: Transaction<DB>
+): Promise<() => Promise<void>> {
+  const removed = await trx
+    .deleteFrom('files')
+    .where('record_kind', '=', kind)
+    .where('record_id', '=', recordId)
+    .returning(['id', 'record_kind', 'record_id'])
+    .execute()
+  for (const { id, record_kind, record_id } of removed)
+    await writeEvent(trx, { kind: 'file_removed', actor: user.id, detail: { file: id, record_kind, record_id } })
+  return async () => {
+    for (const { id } of removed) await discard(id)
+  }
 }
 
 /** A file to send; null when there is none that the signed-in user may see. */
