@@ -9,19 +9,19 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, pg, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/48#issuecomment-8208263480 (version 4)
+**Spec:** https://github.com/fendyjong/treasury/issues/48#issuecomment-8208263480 (version 5, Amendment 1 included)
 
 ## Global Constraints
 
-- Spec check: 5 mismatches the code settles, 3 decisions, at 74b6b7d
+- Spec check: 5 mismatches the code settles, 3 decisions, at 46754cb
 - Spec mismatch: the spec says the button `key.remove` asks "as `FileList` asks before it removes a file"; the code has the dialog of `FileList` give the focus back to a button that has left the page with the answer (src/components/ui/pending-button.tsx:33 leaves a dialog out), which `FileList` mends for itself from its list, which stays (src/components/ui/file-list.tsx:49), while here the button and its dialog go as a whole; the circuit says that the focus passes to the heading above (docs/circuit/sectors/platform.md, #31); the plan follows the code: `RemoveKeyForm` puts the focus on the page's heading itself.
 - Spec mismatch: the spec says the forms are sent with `useFormAction` and nothing about the field afterwards; the code has it keep what was typed after a success too (src/components/ui/use-form-action.ts:9), so the key would stay in the page; the plan follows the code and makes the form anew after each stored key, as `AddAccountForm` does (src/modules/books/components/account-form.tsx:105).
 - Spec mismatch: the spec says the page asks `can('assistant.settings.view', …)` and names no check in `settingsOf` and `ready`, which give the opened key; the code has the rule that every function that reads data asks itself (docs/development.md, "Where things go"); the plan follows the code: `settingsOf`, `ready` and `spentIn` throw `AccessDenied` for a household that is not the user's own.
 - Spec mismatch: the spec says which files are edited and leaves out `docs/development.md`; the code has there, in the comment of `.env.example` and in the box at the top of `docs/operations.md` what `SECRET_KEY` protects (docs/development.md:18); the plan follows the code and adds the households' keys to all three, and how the tests stand in for OpenRouter to `docs/development.md`.
 - Spec mismatch: the spec says (§2) that whoever set a key is already held by the event; the code has `access_events` without any reference (db/migrations/20261223220000_access_users_households.sql:69); the plan follows the code: the tables stay as the spec gives them, and what holds the user is `key_set_by`, so somebody whose key is stored can be switched off but not deleted until the key is replaced or removed.
-- Spec decision: the spec limits a request to the tags of the fitting endpoints with `provider.only`. OpenRouter's documentation (guide "Provider selection", "Base Slug Matching") says that a slug there also matches every endpoint whose slug goes on from it: `google-vertex` matches `google-vertex/us-east5`. So a fitting endpoint with the tag `x` lets the request also go to an endpoint `x/y`, or another `x`, of the same model with `safety_retention`, which `zdr: true` does not stop. The code below leaves such an `x` out, so a model that has nothing else is not listed; the other way is to accept it and rely on the account's "ZDR only". — decided: open
-- Spec decision: the spec has `saveModel` answer `model.gone`, a text that names the model, also when nothing was picked, so the text would name nothing. The code below keeps the answer, with an empty `model`, and the form then shows `model.pick`. — decided: open
-- Spec decision: the spec says that `zdrEndpoints` gives `null` when the answer is not 200, and leaves open what an answer of 200 does whose items are not of the documented form, such as one without `safety_retention`. The code below gives `null` for the whole list, so the page says `model.listFailed` and nothing is sent; the other way is to leave out only the items that are not understood. — decided: open
+- Spec decision: the spec limits a request to the tags of the fitting endpoints with `provider.only`. OpenRouter's documentation (guide "Provider selection", "Base Slug Matching") says that a slug there also matches every endpoint whose slug goes on from it: `google-vertex` matches `google-vertex/us-east5`. So a fitting endpoint with the tag `x` lets the request also go to an endpoint `x/y`, or another `x`, of the same model with `safety_retention`, which `zdr: true` does not stop. The code below leaves such an `x` out, so a model that has nothing else is not listed; the other way is to accept it and rely on the account's "ZDR only". — decided: such a tag is left out, and a model with no other fitting tag is not listed (brainstormer, from the owner's ruling that only providers that keep nothing are used, 2026-12-23, #9)
+- Spec decision: the spec has `saveModel` answer `model.gone`, a text that names the model, also when nothing was picked, so the text would name nothing. The code below keeps the answer, with an empty `model`, and the form then shows `model.pick`. — decided: the answer names no model, its `model` is empty, and the form shows `model.pick` (brainstormer, from the spec's text table, which has both texts)
+- Spec decision: the spec says that `zdrEndpoints` gives `null` when the answer is not 200, and leaves open what an answer of 200 does whose items are not of the documented form, such as one without `safety_retention`. The code below gives `null` for the whole list, so the page says `model.listFailed` and nothing is sent; the other way is to leave out only the items that are not understood. — decided: the whole list counts as not fetched: `null`, `model.listFailed`, and nothing is sent (brainstormer, from the same ruling of 2026-12-23, #9)
 - The repository is public: invented examples only. No real name, figure or path of a private file in code, tests, commits or reports.
 - No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`. Never use, ask for or print a real OpenRouter key.
 - No test and nobody who works on this calls openrouter.ai. A test's key is plainly invented text, not key-shaped.
@@ -904,7 +904,7 @@ Patch `docs/circuit/sectors/access.md`:
 
 ````diff
 diff --git a/docs/circuit/sectors/access.md b/docs/circuit/sectors/access.md
-index 869e8da..8caab4a 100644
+index ee4f976..d6e306d 100644
 --- a/docs/circuit/sectors/access.md
 +++ b/docs/circuit/sectors/access.md
 @@ -27,7 +27,7 @@ Users, sign-in, households, taxpayers, and who may do what.
