@@ -8,6 +8,7 @@ import {
   addAccount,
   changeAccount,
   ledgerOf,
+  ledgerTotals,
   removeAccount,
   setPrivate,
   setTaxLine,
@@ -228,6 +229,73 @@ test('the ledger has 100 lines to a page, and the balance goes on over the pages
   expect([first.lines.length, first.more, first.lines[99].balance]).toEqual([100, true, '100.00'])
   const second = await ledgerOf(cash, {}, 2)
   expect([second.more, second.lines.map(({ balance }) => balance)]).toEqual([false, ['101.00', '102.00']])
+  expect((await ledgerTotals(cash, {}))!.end).toBe(second.lines.at(-1)!.balance)
+})
+
+test('the totals of an account: its balance before, what raised and what lowered it, and its balance after', async () => {
+  const at = (date: string, debit: string, credit: string, amount: number) =>
+    enter(taxpayer, date, [
+      [debit, amount],
+      [credit, -amount],
+    ])
+  await at('2025-03-01', '1000', '4000', 3)
+  await at('2026-03-01', '1000', '4000', 5)
+  await at('2026-06-01', '4000', '1000', 1)
+  await cancelEntry(taxpayer, await at('2026-04-01', '1000', '4000', 99), 1)
+  await addPrivateCash(taxpayer, owner)
+  await give(owner, ['books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  await at('2026-03-02', '1000', '1900', 9)
+  await at('2026-03-03', '1900', '4000', 4)
+  await signInAs(keeper)
+
+  const totals = async (code: string, period = {}) => {
+    const found = (await ledgerTotals((await stored(code))!, period))!
+    return [found.start, found.added, found.takenOff, found.end]
+  }
+  const year = { from: '2026-01-01', to: '2026-12-31' }
+  // Cash counts the 9 of the entry the keeper may not see; the income account leaves its 4 out.
+  expect(await totals('1000', year)).toEqual(['3.00', '14.00', '1.00', '16.00'])
+  expect(await totals('4000', year)).toEqual(['3.00', '5.00', '1.00', '7.00'])
+  expect(await totals('1000', { to: year.to })).toEqual(['0.00', '17.00', '1.00', '16.00'])
+  expect(await totals('4000')).toEqual(['0.00', '8.00', '1.00', '7.00'])
+  // Without a line in the period the balance stays, and without any line there is none.
+  expect(await totals('1000', { from: '2027-01-01' })).toEqual(['16.00', '0.00', '0.00', '16.00'])
+  expect(await totals('1100', year)).toEqual(['0.00', '0.00', '0.00', '0.00'])
+
+  for (const code of ['1000', '4000'])
+    for (const period of [year, {}])
+      expect((await ledgerOf((await stored(code))!, period, 1)).lines.at(-1)!.balance).toBe(
+        (await totals(code, period))[3]
+      )
+
+  const cash = (await stored('1000'))!
+  await signInAs(other)
+  expect(await ledgerTotals(cash, year)).toBeNull()
+})
+
+test('the totals of an expense and of a liability hold the first and the last day of the period', async () => {
+  const at = (date: string, debit: string, credit: string, amount: number) =>
+    enter(taxpayer, date, [
+      [debit, amount],
+      [credit, -amount],
+    ])
+  await at('2025-12-31', '5000', '2500', 100)
+  await at('2026-01-01', '5000', '2500', 20)
+  await at('2026-12-31', '2500', '5000', 3)
+  await at('2027-01-01', '5000', '2500', 400)
+  const year = { from: '2026-01-01', to: '2026-12-31' }
+  for (const code of ['5000', '2500']) {
+    const account = (await stored(code))!
+    // 100 before, 20 on the first day, 3 off on the last; the 400 come a day later.
+    expect(await ledgerTotals(account, year)).toEqual({
+      start: '100.00',
+      added: '20.00',
+      takenOff: '3.00',
+      end: '117.00',
+    })
+    expect((await ledgerOf(account, year, 1)).lines.at(-1)!.balance).toBe('117.00')
+  }
 })
 
 test('an id that is none finds nothing', async () => {

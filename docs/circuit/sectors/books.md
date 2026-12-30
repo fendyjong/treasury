@@ -19,6 +19,8 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - The cash-flow report is made the direct way: movements on cash accounts, grouped by the other side of the entry. (ruled 2026-12-24, #5)
 - The lines of the journal form are a table with a header row and a row of totals, with its fields in the cells; no other form takes that look. (ruled 2026-12-30, #43)
 - The home page is a dashboard of one taxpayer's books at a time, picked at the top, with only what the signed-in user may see: cash and bank, income, expenses and result; income and expenses by month; the cash and bank balances; expenses by account; quick links; the latest entries. Every figure stands beside last year's. (ruled 2026-12-30, #45)
+- Every report, and every list that has amounts, has an overview at its top: two to four boxes with the key figures of the table below, each with last year's figure for the same period and the change in percent. (ruled 2026-12-30, #46)
+- A change for the better shows in jade and one for the worse in rose, never by colour alone; a figure that is neither better nor worse has no colour. (ruled 2026-12-30, #46)
 
 ## How it is built
 
@@ -32,3 +34,4 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - A journal line on an asset or expense account may name an asset of the same taxpayer. The part `assets` reads its figures from these lines. (#19)
 - An account may have a tax line, which the part `tax` chooses and `accounts.ts` stores. (#8)
 - A chart is drawn by the page itself, without a chart library, and its figures are also on the page as text. (#45)
+- An amount is compared as whole hundredths; a percent is made only for showing. (#46)
