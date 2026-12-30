@@ -1,0 +1,34 @@
+{
+  "title": "Server",
+  "intro": "Anda admin server. Di sini Anda melihat semua rumah tangga dan penggunanya, tidak pernah pembukuan, dokumen, atau aset mereka. Setiap langkah dicatat.",
+  "from": "berasal dari {household}",
+  "noAdmin": "Tanpa admin",
+  "empty": "Tidak ada pengguna.",
+  "name": "Nama",
+  "username": "Nama pengguna",
+  "role": "Peran",
+  "state": {
+    "label": "Status",
+    "on": "Aktif",
+    "off": "Nonaktif",
+    "new": "Belum disiapkan"
+  },
+  "reset": "Atur ulang masuk",
+  "resetConfirm": "Kata sandi dan autentikator {name} dihapus sekarang, dan semua sesinya diakhiri. Anda mendapat kode penyiapan untuk disampaikan sendiri kepada orang itu.",
+  "codeOnce": "Kode untuk {name}: {code}. Hanya ditampilkan sekali dan berlaku 7 hari. Sampaikan sendiri kepada orang itu.",
+  "switchOff": "Nonaktifkan admin ini",
+  "takeRole": "Cabut peran admin",
+  "overruleConfirm": "{name} berkeberatan atas langkah ini. Anda mengesampingkan keberatan itu: langkah ini berlaku sekarang.",
+  "start": {
+    "title": "Rumah tangga baru",
+    "hint": "Untuk orang yang belum berada di rumah tangga mana pun. Pengguna pertamanya menjadi adminnya.",
+    "household": "Nama rumah tangga",
+    "country": "Negara",
+    "username": "Nama pengguna",
+    "displayName": "Nama",
+    "submit": "Buat rumah tangga"
+  },
+  "confirm": "Lanjutkan",
+  "cancel": "Batal",
+  "done": "Selesai."
+}

@@ -1,0 +1,34 @@
+{
+  "title": "Server",
+  "intro": "You are a server admin. Here you see every household and its users, never their books, documents or assets. Every step is written to the log.",
+  "from": "comes from {household}",
+  "noAdmin": "No admin",
+  "empty": "No users.",
+  "name": "Name",
+  "username": "User name",
+  "role": "Role",
+  "state": {
+    "label": "State",
+    "on": "Switched on",
+    "off": "Switched off",
+    "new": "Not set up yet"
+  },
+  "reset": "Reset the sign-in",
+  "resetConfirm": "The password and authenticator of {name} are removed now and all their sessions end. You get a setup code to tell the person yourself.",
+  "codeOnce": "Code for {name}: {code}. It is shown once and lasts 7 days. Tell it to the person yourself.",
+  "switchOff": "Switch this admin off",
+  "takeRole": "Take the admin role away",
+  "overruleConfirm": "{name} objected to this step. You overrule the objection: it takes effect now.",
+  "start": {
+    "title": "A new household",
+    "hint": "For somebody who is in no household yet. Its first user becomes its admin.",
+    "household": "Household name",
+    "country": "Country",
+    "username": "User name",
+    "displayName": "Name",
+    "submit": "Start the household"
+  },
+  "confirm": "Go on",
+  "cancel": "Cancel",
+  "done": "Done."
+}

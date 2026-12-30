@@ -66,7 +66,9 @@
     "nobody": "Belum ada orang yang dapat menyetujui ini.",
     "notice": "{count} permintaan menunggu jawaban Anda.",
     "offNotice": "Ada permintaan untuk menonaktifkan akun Anda.",
-    "roleNotice": "Seseorang meminta agar peran admin Anda dicabut."
+    "roleNotice": "Seseorang meminta agar peran admin Anda dicabut.",
+    "overruled": "{by} mengesampingkan keberatan Anda pada {date}.",
+    "overruledOf": "{by} mengesampingkan keberatan {name} pada {date}."
   },
   "kinds": {
     "user_add": "{proposer} ingin menambahkan {person} ({username}) ke {household}.",

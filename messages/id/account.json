@@ -15,7 +15,9 @@
     "codeWrong": "Kode salah. Tanyakan langsung kepada orangnya.",
     "code": "Kode yang disebutkan orang itu",
     "notice": "Ada yang meminta masuk ke akun Anda dari perangkat lain. Jika bukan Anda, hentikan.",
-    "stop": "Hentikan"
+    "stop": "Hentikan",
+    "byServer": "Masuk Anda diatur ulang oleh {by} pada {date}. Jika bukan Anda yang memintanya, beri tahu orang-orang di rumah tangga Anda.",
+    "byServerOf": "Masuk {name} diatur ulang oleh {by} pada {date}."
   },
   "resetRequest": "{person} ({username}) tidak bisa masuk. Bicaralah dengan orangnya, lalu ketik kode yang disebutkannya.",
   "account": {

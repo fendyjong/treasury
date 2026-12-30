@@ -15,7 +15,9 @@
     "codeWrong": "Wrong code. Ask the person themselves.",
     "code": "The code the person told you",
     "notice": "Somebody has asked to get into your account from another device. If it was not you, stop it.",
-    "stop": "Stop it"
+    "stop": "Stop it",
+    "byServer": "Your sign-in was reset by {by} on {date}. If you did not ask for it, tell the people of your household.",
+    "byServerOf": "The sign-in of {name} was reset by {by} on {date}."
   },
   "resetRequest": "{person} ({username}) cannot sign in. Talk to them, then type the code they tell you.",
   "account": {

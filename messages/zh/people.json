@@ -66,7 +66,9 @@
     "nobody": "目前没有人可以批准此事。",
     "notice": "有 {count} 个请求等待您的答复。",
     "offNotice": "有人请求停用您的账户。",
-    "roleNotice": "有人请求撤销您的管理员角色。"
+    "roleNotice": "有人请求撤销您的管理员角色。",
+    "overruled": "{by} 已于 {date} 否决了您的反对。",
+    "overruledOf": "{by} 已于 {date} 否决了 {name} 的反对。"
   },
   "kinds": {
     "user_add": "{proposer} 想将 {person}（{username}）加入 {household}。",

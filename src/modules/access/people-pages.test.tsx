@@ -20,6 +20,7 @@ import {
 } from './request-kinds'
 import { answer, object, settle } from './requests'
 import { setRole } from './roles'
+import { overrule, resetNow } from './server'
 import { handOver, nameSuccessor } from './succession'
 import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, passDays, signInAs } from './test-support'
 
@@ -341,6 +342,43 @@ test('the bars: each when it has something to say, the one about being switched 
     bars.indexOf('2 requests wait for your answer.')
   )
   expect(bars.match(/bg-red-500/g)).toHaveLength(2)
+})
+
+test('a reset and an overruling by a server admin each have a red bar, for the person and for the household', async () => {
+  const ani = await addAbleUser(elsewhere, { display_name: 'Ani Contoh', server_admin: true })
+  const joko = await addAbleUser(household, { role: 'reader', display_name: 'Joko Contoh' })
+  await db.updateTable('users').set({ successor_user_id: ani }).where('household_id', '=', household).execute()
+  expect(await html(Notices())).toBe('')
+
+  await proposeRoleTake('siti')
+  await signInAs(siti)
+  await object((await db.selectFrom('access_requests').select('id').executeTakeFirstOrThrow()).id)
+  await signInAs(ani)
+  await resetNow(joko)
+  await overrule(siti, 'take')
+  await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', joko).execute()
+
+  const today = dayIn(0)
+  const barsOf = async (user: string) => {
+    await signInAs(user)
+    const bars = (await html(Notices())).matchAll(/<a [^>]*?class="([^"]*)"[^>]*?href="([^"]*)"[^>]*>([^<]*)/g)
+    return [...bars].filter(([, look]) => look.includes('bg-red-500')).map(([, , href, text]) => [href, text])
+  }
+  const reset = ['/account', `The sign-in of Joko Contoh was reset by Ani Contoh on ${today}.`]
+  const overruled = ['/households/people', `Ani Contoh overruled the objection of Siti Contoh on ${today}.`]
+  expect(await barsOf(budi)).toEqual([overruled, reset])
+  expect(await barsOf(joko)).toEqual([
+    overruled,
+    [
+      '/account',
+      `Your sign-in was reset by Ani Contoh on ${today}. If you did not ask for it, tell the people of your household.`,
+    ],
+  ])
+  expect(await barsOf(siti)).toEqual([
+    ['/households/people', `Ani Contoh overruled your objection on ${today}.`],
+    reset,
+  ])
+  expect(await barsOf(jauh)).toEqual([])
 })
 
 test('the page to start or join a household offers the countries by name', async () => {

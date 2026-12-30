@@ -1,5 +1,5 @@
 import { NoticeBar } from '@/components/ui/notice-bar'
-import { lacksSuccessor, resetsToAnswer } from '@/modules/access/people-data'
+import { byServer, lacksSuccessor, resetsToAnswer } from '@/modules/access/people-data'
 import { openRequests } from '@/modules/access/requests'
 import { runningOut } from '@/modules/documents/documents'
 import { getTranslations } from 'next-intl/server'
@@ -15,10 +15,12 @@ export async function Notices() {
   const isReset = requests.some(({ role, kind }) => role === 'subject' && kind === 'sign_in_reset')
   const isToGo = requests.some(({ role, kind }) => role === 'subject' && kind === 'user_off')
   const isToLoseRole = requests.some(({ role, kind }) => role === 'subject' && kind === 'role_take')
+  const served = await byServer()
   const isReminded = await lacksSuccessor()
   const documents = await getTranslations('documents')
   const ending = await runningOut()
-  if (!isReset && !isToGo && !isToLoseRole && count === 0 && !isReminded && ending === 0) return null
+  const isAnyRed = isReset || isToGo || isToLoseRole || served.length > 0
+  if (!isAnyRed && count === 0 && !isReminded && ending === 0) return null
 
   return (
     <div className="mb-8 space-y-2">
@@ -36,6 +38,17 @@ export async function Notices() {
         <NoticeBar href="/households/requests" red>
           {t('requests.roleNotice')}
         </NoticeBar>
+      )}
+      {served.map(({ kind, name, by, at: date, own }, index) =>
+        kind === 'admin_reset' ? (
+          <NoticeBar key={index} href="/account" red>
+            {own ? account('reset.byServer', { by, date }) : account('reset.byServerOf', { name, by, date })}
+          </NoticeBar>
+        ) : (
+          <NoticeBar key={index} href="/households/people" red>
+            {own ? t('requests.overruled', { by, date }) : t('requests.overruledOf', { name, by, date })}
+          </NoticeBar>
+        )
       )}
       {count > 0 && <NoticeBar href="/households/requests">{t('requests.notice', { count })}</NoticeBar>}
       {isReminded && <NoticeBar href="/households/people">{t('successor.reminder')}</NoticeBar>}

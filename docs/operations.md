@@ -66,7 +66,27 @@ ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scri
   --household "<name>" --country <two letters, such as ID> --username <user name> --display-name "<name>"
 ```
 
-Then see that treasury tells devices apart. On one device, signed out, sign in with a wrong password until it says that there
+This first user is a server admin too.
+
+### The server admins
+
+A server admin is a user like any other, with one more page, "Server". It shows every household and its users, never their
+books, documents or assets. There a server admin
+
+- starts a household for somebody who is in none yet, and tells its first user the setup code;
+- resets a sign-in at once, but not of anybody in their own household, themself included, nor of another server admin;
+- overrules an admin of another household who stopped a step by objecting to it.
+
+Every user of the household concerned sees a reset and an overruling above every page for 30 days, and all of it is in the
+audit log. This command gives the page to a user, and with `--off` at its end takes it away again:
+
+```bash
+ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts server-admin --username <user name>
+```
+
+### After the first sign-in
+
+See that treasury tells devices apart. On one device, signed out, sign in with a wrong password until it says that there
 were too many attempts; this ends by itself after 15 minutes. On another device the same user must still be able to sign in.
 When that one is locked too, Tailscale does not pass on who is asking, and anybody on the network could lock everybody out:
 report it before you enter anything real.
@@ -125,16 +145,18 @@ with them and make a new one. Then the user signs in to treasury on another devi
 
 When the authenticator was on the lost phone, their sign-in has to be reset. They ask for that themselves on the page
 `/sign-in/reset`. An admin of their household approves it; for an admin, and where no admin can act, the people related to
-them do. Then it can be used after 7 days. In an urgent case this prints a new setup code at once, and ends every sign-in of
-that user and every reset of theirs that waits:
+them do. Then it can be used after 7 days. In an urgent case a server admin resets it at once on the page "Server". The page
+resets nobody of the server admin's own household and no other server admin. For those, and when no server admin can sign in,
+this command does the same: it prints a new setup code, and ends every sign-in of that user and every reset of theirs that
+waits:
 
 ```bash
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts reset --username <user name>
 ```
 
-It asks nobody and works for every user who is not switched off. Whoever holds the code gets that user's sign-in, so use it
-only when the person asks you themselves in a way you can be sure of, face to face or by a voice you know, and tell them the
-code the same way.
+It asks nobody, works for every user who is not switched off, and no page tells anybody of it. Whoever holds the code gets
+that user's sign-in, so use it only when the person asks you themselves in a way you can be sure of, face to face or by a
+voice you know, and tell them the code the same way.
 
 **The page cannot be reached and Tailscale's volume or key is lost.** Nothing of treasury is lost. In this order:
 
@@ -191,6 +213,9 @@ After a power cut, run it again.
 
 After the update that brings the roles, each household's admin is whoever started it, and that admin sets the others under
 "Orang dan perubahan". Until then everybody else in the household manages.
+
+After the update that brings the page "Server", no user has it yet. Give it to whoever is to be a server admin with the
+command under [The server admins](#the-server-admins).
 
 **Going back to the version from before the last update.** The database from before is kept under the name
 `treasury_before` until the next update or restore. **Whatever was entered since the update is then no longer seen.**
