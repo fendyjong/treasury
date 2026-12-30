@@ -91,6 +91,11 @@ test('the model is told of eight tools that read and two that propose, each with
       ['kind'],
     ],
   ])
+  const { properties } = toolList.find((tool) => tool.function.name === 'propose_document')!.function.parameters
+  expect(properties).toMatchObject({
+    kind: { description: 'What the document is.', enum: expect.arrayContaining(['passport']) },
+    number: { description: 'The number on the document, at most 100 characters.' },
+  })
 })
 
 test('an unknown tool and an input that breaks a rule are wrong input, and nothing is read', async () => {

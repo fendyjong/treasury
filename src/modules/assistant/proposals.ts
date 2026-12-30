@@ -42,8 +42,9 @@ function checker() {
   return {
     /** What `read` makes of a text; empty when there is none, or when `read` refuses it. */
     keep(text: string | undefined, read: (text: string) => string | null | undefined) {
-      if (!text) return ''
-      const kept = read(text)
+      const trimmed = text?.trim()
+      if (!trimmed) return ''
+      const kept = read(trimmed)
       if (!kept) left += 1
       return kept || ''
     },
