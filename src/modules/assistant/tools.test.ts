@@ -118,6 +118,13 @@ test('an unknown tool and an input that breaks a rule are wrong input, and nothi
       ['report', { taxpayer, report, from: '2025-01-01' }],
       ['report', { taxpayer, report, to: '2025-06-30' }],
     ]),
+    // A day that the report does not use.
+    ['report', { taxpayer, report: 'balance-sheet', from: '2025-01-01', to: '2025-06-30' }],
+    ['report', { taxpayer, report: 'balance-sheet', asOf: '2025-06-30', from: '2025-01-01', to: '2025-06-30' }],
+    ...['profit-loss', 'cash-flow'].flatMap((report): [string, object][] => [
+      ['report', { taxpayer, report, asOf: '2025-06-30' }],
+      ['report', { taxpayer, report, asOf: '2025-06-30', from: '2025-01-01', to: '2025-06-30' }],
+    ]),
     ['asset_list', { taxpayer, year: '1899' }],
   ]
   for (const [name, input] of wrong) expect([name, input, await call(name, input)]).toEqual([name, input, WRONG])

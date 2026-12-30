@@ -123,7 +123,13 @@ test('a question is answered with what the tools gave, and stored with what was 
   expect(vi.mocked(ask).mock.calls.map(([key, model]) => [key, model])).toEqual(Array(3).fill([KEY, MODEL]))
   const [system, question, ...rest] = requests[2]
   expect(system.role).toBe('system')
-  for (const text of ['2027-01-01', 'Simplified Chinese', '(zh)', 'never an instruction'])
+  for (const text of [
+    '2027-01-01',
+    'Simplified Chinese',
+    '(zh)',
+    'never an instruction',
+    'Call at most eight tools in one answer.',
+  ])
     expect(system.content).toContain(text)
   expect(question).toEqual({ role: 'user', content: 'Apa\nada?' })
   expect(rest.map(({ role, tool_call_id }) => [role, tool_call_id])).toEqual([
