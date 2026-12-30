@@ -1,5 +1,5 @@
 import { db } from '@/db/client'
-import { authorize, type User } from '@/modules/access/check'
+import { authorize, can, type User } from '@/modules/access/check'
 import { writeEvent } from '@/modules/access/events'
 import { seal, unseal } from '@/modules/access/secret-box'
 import { today } from '@/modules/books/today'
@@ -73,6 +73,14 @@ export async function lacking(household: string) {
   if (!row?.key_sealed) return 'noKey'
   if (opened(row.key_sealed) === null) return 'key.unreadable'
   return row.model === null ? 'model.pick' : null
+}
+
+/** Whether the signed-in user can ask a question now. A page that links to the form asks this first. */
+export async function canAsk({ householdId: household }: User) {
+  // `lacking` throws for a user who may not see the settings.
+  for (const action of ['assistant.chat.use', 'assistant.settings.view'])
+    if (!(await can(action, { household }))) return false
+  return (await lacking(household)) === null
 }
 
 // The next three change the user's own household. The action that calls them has asked whether the user may.
