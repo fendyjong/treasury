@@ -1,0 +1,31 @@
+{
+  "title": "Assistant",
+  "privacy": "Only providers that keep nothing and train on nothing are used. What you ask leaves the home server; everything else stays here.",
+  "noKey": "This household has no assistant yet. Enter an OpenRouter key to switch it on.",
+  "key": {
+    "label": "OpenRouter key",
+    "save": "Save the key",
+    "replace": "Replace the key",
+    "remove": "Remove the key",
+    "removeConfirm": "Remove the key? The assistant stops working for the whole household.",
+    "set": "A key ending in {end} was set by {name} on {date}.",
+    "empty": "Enter a key.",
+    "invalid": "OpenRouter does not accept this key.",
+    "unreachable": "OpenRouter could not be reached. Try again.",
+    "unreadable": "The stored key can no longer be read. Enter it again."
+  },
+  "cancel": "Cancel",
+  "model": {
+    "label": "Model",
+    "save": "Save the model",
+    "pick": "Pick a model to use the assistant.",
+    "price": "${prompt} in · ${completion} out, per million tokens",
+    "gone": "The model {model} is no longer offered by a provider that keeps nothing. Pick another.",
+    "listFailed": "The list of models could not be fetched from OpenRouter. Try again later."
+  },
+  "spent": {
+    "title": "What was spent",
+    "none": "Nothing was spent yet.",
+    "total": "Total"
+  }
+}

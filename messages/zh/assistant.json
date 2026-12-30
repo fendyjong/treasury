@@ -1,0 +1,31 @@
+{
+  "title": "助手",
+  "privacy": "仅使用不保留数据、也不用数据训练的服务商。您提出的问题会离开家庭服务器，其余内容都留在这里。",
+  "noKey": "本家庭尚未启用助手。请输入 OpenRouter 密钥以启用。",
+  "key": {
+    "label": "OpenRouter 密钥",
+    "save": "保存密钥",
+    "replace": "更换密钥",
+    "remove": "删除密钥",
+    "removeConfirm": "删除密钥？整个家庭的助手将停止工作。",
+    "set": "以 {end} 结尾的密钥由 {name} 于 {date} 设置。",
+    "empty": "请输入密钥。",
+    "invalid": "OpenRouter 不接受此密钥。",
+    "unreachable": "无法连接 OpenRouter，请重试。",
+    "unreadable": "已保存的密钥无法读取，请重新输入。"
+  },
+  "cancel": "取消",
+  "model": {
+    "label": "模型",
+    "save": "保存模型",
+    "pick": "请选择模型以使用助手。",
+    "price": "输入 ${prompt} · 输出 ${completion}，每百万词元",
+    "gone": "模型 {model} 已不再由不保留数据的服务商提供，请另选。",
+    "listFailed": "无法从 OpenRouter 获取模型列表，请稍后重试。"
+  },
+  "spent": {
+    "title": "已用金额",
+    "none": "尚无支出。",
+    "total": "合计"
+  }
+}

@@ -149,6 +149,15 @@ test('switching somebody off, as the proposer, the person and the people asked r
   expect(await requestsAs(budi)).not.toContain('objects')
 })
 
+test('the requests page has an empty place for a refusal above its lists and outside every form', async () => {
+  await proposeSwitch('siti', 'off')
+  const page = await html(RequestsPage())
+  expect(page).toContain('<form')
+  const above = page.split('<section')[0]
+  expect(above).toMatch(/<p role="alert"[^>]*><\/p>$/)
+  expect(above).not.toContain('<form')
+})
+
 test('without anybody to ask, and after 14 days of silence, it tells the 60th day', async () => {
   await proposeSwitch('siti', 'off')
   const alone = await requestsAs(siti)

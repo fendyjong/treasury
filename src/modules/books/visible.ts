@@ -15,6 +15,7 @@ export async function accountsOf(taxpayer: string) {
   return db
     .selectFrom('books_accounts')
     .select(['id', 'taxpayer_id', 'code', 'name', 'is_cash', 'owner_user_id', 'private', 'archived_at'])
+    .select(['tax_line', 'tax_line_by', 'tax_line_at'])
     .select([sql<AccountType>`type`.as('type'), sql<Flow>`flow`.as('flow')])
     .where('taxpayer_id', '=', taxpayer)
     .orderBy(sql`code collate "C"`)
