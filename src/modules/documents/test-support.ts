@@ -7,7 +7,10 @@ import { today } from '@/modules/books/today'
 import type { Insertable } from 'kysely'
 import type { Fields, Side } from './documents'
 
-/** Two households: `keeper` and `member` in one, with the keeper's own taxpayer, and `stranger` in the other. */
+/**
+ * Two households: in one `keeper`, who is an admin, with their own taxpayer, `admin`, `member`, who manages, and `reader`;
+ * in the other `stranger`.
+ */
 export async function twoHouseholds() {
   await resetDatabase()
   newBrowser()
@@ -16,7 +19,9 @@ export async function twoHouseholds() {
   await db.updateTable('households').set({ name: 'Rumah Jauh' }).where('id', '=', elsewhere).execute()
   const users = {
     keeper: await addUser(household, { username: 'budi', display_name: 'Budi Contoh' }),
-    member: await addUser(household, { username: 'siti', display_name: 'Siti Contoh' }),
+    admin: await addUser(household, { username: 'rini', display_name: 'Rini Contoh' }),
+    member: await addUser(household, { username: 'siti', display_name: 'Siti Contoh', role: 'manager' }),
+    reader: await addUser(household, { username: 'tono', display_name: 'Tono Contoh', role: 'reader' }),
     stranger: await addUser(elsewhere, { username: 'joko', display_name: 'Joko Contoh' }),
   }
   const taxpayer = await addTaxpayerOf(users.keeper, household, 'Budi Contoh')

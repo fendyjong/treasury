@@ -3,9 +3,10 @@ import type { DB } from '@/db/types'
 import { sql, type Transaction } from 'kysely'
 import 'server-only'
 import { requireUser, type User } from './check'
-import { keeps } from './decide'
+import { isAdminOf, keeps, roleGives } from './decide'
 import { writeEvent } from './events'
 import { isLive, itsActions } from './grant-sql'
+import type { Role } from './roles'
 import { cleanUsername } from './username'
 
 /**
@@ -35,6 +36,8 @@ export type GrantRow = {
   /** YYYY-MM-DD */
   endsOn: string | null
   givenAt: Date
+  /** Whether the signed-in user may take it back; `grantsOf` alone says so. */
+  mayTakeBack: boolean
 }
 
 /** `error` is a key of the screen text `access`. */
@@ -51,25 +54,38 @@ const sideOf = (grant: { taxpayer_id: string | null; household_id: string | null
 /** Read as text: `pg` would make a date a time in the server's zone. */
 const endsOnText = sql<string | null>`access_grants.ends_on::text`
 
+/** The kind of a person's own documents, whose access the keeper alone gives and takes back. */
+const PERSONAL = 'documents.personal'
+const isPersonal = (action: string) => action.startsWith(`${PERSONAL}.`)
+
+/** Whether the user keeps the taxpayer. False for a text that is no id. */
+const keepsIt = async (user: User, taxpayer: string) => UUID.test(taxpayer) && keeps(user.id, taxpayer.toLowerCase())
+
 /**
- * Whether the signed-in user gives and takes back access: for a record of a household each of its users, for a private
- * record its owner, and else the taxpayer's keeper.
+ * Whether the signed-in user gives and takes back access: for a record of a household its admins, for a private record its
+ * owner, for a personal document the taxpayer's keeper, and else the keeper and the admins of the taxpayer's household.
  */
 export async function mayGive(of: Giving, record?: RecordRef): Promise<boolean> {
   const user = await requireUser()
-  if (typeof of !== 'string') return record !== undefined && of.household.toLowerCase() === user.householdId
+  if (typeof of !== 'string')
+    return record !== undefined && user.role === 'admin' && of.household.toLowerCase() === user.householdId
   if (record?.private && record.owner) return record.owner === user.id
-  return UUID.test(of) && keeps(user.id, of.toLowerCase())
+  if (await keepsIt(user, of)) return true
+  return record?.kind !== PERSONAL && UUID.test(of) && isAdminOf(user, of.toLowerCase())
 }
 
-/** The actions that can be given: for a taxpayer, or for one record that exists. */
-export async function offeredActions(record?: RecordRef): Promise<string[]> {
-  await requireUser()
+/**
+ * The actions that the signed-in user can give: for a taxpayer, or for one record that exists. Those of personal documents
+ * are the keeper's to give.
+ */
+export async function offeredActions(of: Giving, record?: RecordRef): Promise<string[]> {
+  const user = await requireUser()
   const rows = await db.selectFrom('access_actions').select(['name', 'scope']).execute()
   const offered = record
     ? rows.filter(({ name }) => name.startsWith(`${record.kind}.`) && !name.endsWith('.create'))
     : rows.filter(({ scope }) => scope === 'taxpayer')
-  return offered.map(({ name }) => name).sort()
+  const names = offered.map(({ name }) => name).sort()
+  return typeof of !== 'string' || (await keepsIt(user, of)) ? names : names.filter((name) => !isPersonal(name))
 }
 
 /** Whether the text is a day, YYYY-MM-DD, that has not passed in UTC. */
@@ -97,17 +113,19 @@ export async function giveAccess(input: {
     username &&
     (await db
       .selectFrom('users')
-      .select(['id', 'household_id'])
+      .select(['id', 'household_id', sql<Role>`role`.as('role')])
       .where('username', '=', username)
       .where('switched_off_at', 'is', null)
       .executeTakeFirst())
   if (!holder) return refused('grants.userNotFound')
   if (holder.id === giver.id) return refused('grants.self')
-  if (typeof of !== 'string' && holder.household_id === giver.householdId) return refused('grants.hasAlready')
 
   const actions = [...new Set(input.actions)]
   if (actions.length === 0) return refused('grants.noActions')
-  const offered = await offeredActions(record)
+  const isOfGiversHousehold = typeof of !== 'string' && holder.household_id === giver.householdId
+  if (isOfGiversHousehold && actions.every((action) => roleGives(holder.role, action)))
+    return refused('grants.hasAlready')
+  const offered = await offeredActions(of, record)
   if (!actions.every((action) => offered.includes(action))) return refused('denied')
   const ends_on = input.endsOn || null
   if (ends_on && !isDayToCome(ends_on)) return refused('grants.endInPast')
@@ -157,6 +175,13 @@ export async function giveAccess(input: {
   return { ok: true }
 }
 
+/**
+ * Whether somebody who may give access there also takes back a grant with these actions: one that opens personal documents
+ * is the keeper's alone.
+ */
+const mayTakeBack = async (user: User, of: Giving, actions: string[]) =>
+  typeof of !== 'string' || !actions.some(isPersonal) || (await keepsIt(user, of))
+
 /** Takes a grant back. For a grant on one record, the part that owns the record passes it. */
 export async function takeBack(grantId: string, record?: RecordRef): Promise<Result> {
   const user = await requireUser()
@@ -169,7 +194,8 @@ export async function takeBack(grantId: string, record?: RecordRef): Promise<Res
     .executeTakeFirst()
   if (!grant) return refused('denied')
   if (grant.record_kind !== (record?.kind ?? null) || grant.record_id !== (record?.id ?? null)) return refused('denied')
-  if (!(await mayGive(grant.taxpayer_id ?? { household: grant.household_id! }, record))) return refused('denied')
+  const of = grant.taxpayer_id ?? { household: grant.household_id! }
+  if (!(await mayGive(of, record)) || !(await mayTakeBack(user, of, grant.actions))) return refused('denied')
 
   await db.transaction().execute(async (trx) => {
     const taken = await trx
@@ -210,7 +236,9 @@ const liveGrants = () =>
     .where(isLive)
     .orderBy('access_grants.created_at', 'desc')
 
-const toRow = (row: Awaited<ReturnType<ReturnType<typeof liveGrants>['execute']>>[number]): GrantRow => ({
+type LiveGrant = Awaited<ReturnType<ReturnType<typeof liveGrants>['execute']>>[number]
+
+const toRow = (row: LiveGrant, mayTakeBack = false): GrantRow => ({
   id: row.id,
   holder: { username: row.holder_username, displayName: row.holder_name },
   giver: { username: row.giver_username, displayName: row.giver_name },
@@ -222,10 +250,12 @@ const toRow = (row: Awaited<ReturnType<ReturnType<typeof liveGrants>['execute']>
   actions: row.actions,
   endsOn: row.ends_on,
   givenAt: row.created_at,
+  mayTakeBack,
 })
 
 /** The live grants on the whole taxpayer, or on the one record; none for a user who may not give access there. */
 export async function grantsOf(of: Giving, record?: RecordRef): Promise<GrantRow[]> {
+  const user = await requireUser()
   if (!(await mayGive(of, record))) return []
   const grants =
     typeof of === 'string'
@@ -234,13 +264,14 @@ export async function grantsOf(of: Giving, record?: RecordRef): Promise<GrantRow
   const narrowed = record
     ? grants.where('record_kind', '=', record.kind).where('record_id', '=', record.id)
     : grants.where('record_id', 'is', null)
-  return (await narrowed.execute()).map(toRow)
+  const rows = await narrowed.execute()
+  return Promise.all(rows.map(async (row) => toRow(row, await mayTakeBack(user, of, row.actions))))
 }
 
 /** The signed-in user's own live grants. */
 export async function grantsToMe(): Promise<GrantRow[]> {
   const { id } = await requireUser()
-  return (await liveGrants().where('to_user_id', '=', id).execute()).map(toRow)
+  return (await liveGrants().where('to_user_id', '=', id).execute()).map((row) => toRow(row))
 }
 
 /**

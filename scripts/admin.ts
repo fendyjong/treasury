@@ -38,8 +38,8 @@ async function init(client: pg.Client, options: Options) {
     `with household as (
        insert into households (name, country) values ($1, $2) returning id
      ), first_user as (
-       insert into users (username, display_name, household_id, setup_code_hash, setup_code_expires_at)
-       select $3, $4, id, $5, $6 from household returning id, household_id
+       insert into users (username, display_name, household_id, role, setup_code_hash, setup_code_expires_at)
+       select $3, $4, id, 'admin', $5, $6 from household returning id, household_id
      )
      insert into access_events (kind, subject_user_id, detail)
      select 'admin_init', id, jsonb_build_object('household', household_id) from first_user`,

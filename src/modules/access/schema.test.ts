@@ -236,6 +236,7 @@ test('the reset keeps the declared actions', async () => {
     { name: 'access.taxpayer.create', scope: 'household' },
     { name: 'access.taxpayer.edit', scope: 'taxpayer' },
     { name: 'access.taxpayer.view', scope: 'taxpayer' },
+    { name: 'access.user.role', scope: 'household' },
     { name: 'access.user.view', scope: 'household' },
   ])
 })

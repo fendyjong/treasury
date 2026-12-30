@@ -23,7 +23,7 @@ beforeEach(async () => {
   newBrowser()
   household = await addHousehold()
   keeper = await addUser(household)
-  member = await addUser(household)
+  member = await addUser(await addHousehold())
   taxpayer = await addTaxpayerOf(keeper, household, 'Toko Contoh')
   await signInAs(keeper)
 })
@@ -149,6 +149,16 @@ test('lists the taxpayers whose books the user may open, wherever they are', asy
 
   await signInAs(stranger)
   expect(await names()).toEqual(['Bengkel Contoh', 'Rahasia Contoh'])
+})
+
+test('every user of a household reaches its taxpayers and their assets, whatever their role', async () => {
+  await addTaxpayerOf(member, await addHousehold(), 'Rahasia Contoh')
+  await signInAs(await addUser(household, { role: 'reader' }))
+  for (const reached of [await booksToEnter(), await ownersToView()])
+    expect(reached.map(({ id }) => id)).toEqual([taxpayer])
+  expect(await openBooks(taxpayer, 'IDR')).toEqual(refused('denied'))
+  await signInAs(await addUser(household, { role: 'manager' }))
+  expect(await openBooks(taxpayer, 'IDR')).toEqual(ok)
 })
 
 test('a grant for one document opens neither the books nor the assets', async () => {

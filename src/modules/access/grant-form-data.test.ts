@@ -5,7 +5,7 @@ import { createTranslator } from 'next-intl'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { grantFormData } from './grant-form-data'
-import { addHousehold, addUser, newBrowser, signInAs } from './test-support'
+import { addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
@@ -29,17 +29,21 @@ beforeAll(() =>
 )
 afterAll(() => db.deleteFrom('access_actions').where('name', 'like', 'test.%').execute())
 
+let household: string
 let budi: string
+let taxpayer: string
 
 beforeEach(async () => {
   await resetDatabase()
   newBrowser()
-  const household = await addHousehold()
+  household = await addHousehold()
   budi = await addUser(household, { username: 'budi' })
-  await addUser(household, { username: 'wati', display_name: 'Wati Contoh' })
+  await addUser(household, { username: 'wati', display_name: 'Wati Contoh', role: 'reader' })
   await addUser(household, { username: 'siti', display_name: 'Siti Contoh' })
+  await addUser(household, { username: 'rudi', display_name: 'Rudi Contoh', role: 'manager' })
   await addUser(household, { username: 'mati', switched_off_at: new Date() })
   await addUser(await addHousehold(), { username: 'joko' })
+  taxpayer = await addTaxpayerOf(budi, household)
   await signInAs(budi)
 })
 
@@ -59,8 +63,9 @@ const accountGroup = {
 }
 
 test('suggests the others of the household who are switched on, and has one group for each kind of record', async () => {
-  const { users, groups } = await grantFormData()
+  const { users, groups } = await grantFormData(taxpayer)
   expect(users).toEqual([
+    { username: 'rudi', displayName: 'Rudi Contoh' },
     { username: 'siti', displayName: 'Siti Contoh' },
     { username: 'wati', displayName: 'Wati Contoh' },
   ])
@@ -69,14 +74,21 @@ test('suggests the others of the household who are switched on, and has one grou
 })
 
 test('for one record it has the group of its kind alone', async () => {
-  const { users, groups } = await grantFormData({ kind: 'test.account', id: randomUUID(), label: 'Kas Contoh' })
+  const { users, groups } = await grantFormData(taxpayer, {
+    kind: 'test.account',
+    id: randomUUID(),
+    label: 'Kas Contoh',
+  })
   expect(groups).toEqual([accountGroup])
-  expect(users).toHaveLength(2)
+  expect(users).toHaveLength(3)
 })
 
-test('for a record of a household it suggests nobody', async () => {
-  const { users, groups } = await grantFormData({ kind: 'documents.household', id: randomUUID(), label: 'Paspor' })
-  expect(users).toEqual([])
+test('for a record of a household it suggests those who only read', async () => {
+  const { users, groups } = await grantFormData(
+    { household },
+    { kind: 'documents.household', id: randomUUID(), label: 'Paspor' }
+  )
+  expect(users).toEqual([{ username: 'wati', displayName: 'Wati Contoh' }])
   expect(groups).toEqual([
     {
       heading: 'Household documents',
@@ -91,5 +103,5 @@ test('for a record of a household it suggests nobody', async () => {
 
 test('nobody signed in is sent to the sign-in page', async () => {
   newBrowser()
-  await expect(grantFormData()).rejects.toThrow('redirect to /sign-in')
+  await expect(grantFormData(taxpayer)).rejects.toThrow('redirect to /sign-in')
 })

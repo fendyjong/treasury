@@ -24,7 +24,7 @@ const NO_RECORD = 'first add yourself as a taxpayer'
 
 let household: string
 let elsewhere: string
-let users: Record<'keeper' | 'member' | 'stranger', string>
+let users: Awaited<ReturnType<typeof twoHouseholds>>['users']
 let taxpayer: string
 
 beforeEach(async () => {
@@ -53,6 +53,7 @@ const ofPerson = (): Side => ({ taxpayer })
 const ofHousehold = (): Side => ({ household })
 
 test('the list has the household first, then the taxpayers, those the user keeps before the others', async () => {
+  await db.updateTable('users').set({ role: 'manager' }).where('id', '=', users.keeper).execute()
   const theirs = await addTaxpayerOf(users.member, household, 'Ari Contoh')
   const hidden = await addTaxpayerOf(users.member, household, 'Rahasia Contoh')
   await putDocument({ taxpayer: hidden }, users.member, { name: 'Tersembunyi' })
@@ -169,10 +170,39 @@ test('the page of a document shows what is known, and offers what the user may d
   for (const absent of ['type="file"', '<form', '<button', 'Give access']) expect(seen).not.toContain(absent)
 })
 
-test('any user of the household gives access to its document, and nobody is suggested', async () => {
+test('an admin sees the documents of another member, with no form', async () => {
+  const id = await putDocument(ofPerson(), users.keeper, { number: 'X 123' })
+  await signInAs(users.admin)
+  const all = await list()
+  expect(headings(all)).toEqual(['Documents of the household', 'Budi Contoh'])
+  expect(all).not.toContain('new?taxpayer=')
+  const html = await page(id)
+  expect(html).toContain('X 123')
+  for (const absent of ['type="file"', '<form', '<button', 'Give access']) expect(html).not.toContain(absent)
+})
+
+test('a member who only reads sees the documents of the household, with no form', async () => {
+  await putDocument(ofPerson(), users.keeper, { name: 'Tersembunyi' })
+  const id = await putDocument(ofHousehold(), users.keeper, { number: 'X 123' })
+  await signInAs(users.reader)
+  const all = await list()
+  expect(all).toContain(`href="/documents/${id}"`)
+  for (const absent of ['Tersembunyi', 'href="/documents/new']) expect(all).not.toContain(absent)
+  expect(await adding({ household })).toContain(DENIED)
+  const html = await page(id)
+  expect(html).toContain('X 123')
+  for (const absent of ['type="file"', '<form', '<button', 'Give access']) expect(html).not.toContain(absent)
+})
+
+test('an admin gives access to a document of the household, and those who only read are suggested', async () => {
   const id = await putDocument(ofHousehold(), users.keeper)
   await signInAs(users.member)
+  const managed = await page(id)
+  expect(managed).toContain('name="issuedOn"')
+  expect(managed).not.toContain('Give access')
+  await signInAs(users.admin)
   const html = await page(id)
+  expect(html).toContain('<option value="tono">Tono Contoh</option>')
   expect(html).toContain('Passport: Rumah Contoh')
   expect(html).toContain('No access given yet.')
   expect(html).not.toContain('<option value="budi"')
