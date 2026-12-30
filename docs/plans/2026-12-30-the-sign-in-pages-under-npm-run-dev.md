@@ -22,7 +22,8 @@
 - `docs/circuit/` gets no line. Running the browser tests against `next dev` is not in this issue.
 - The repository is public: invented examples only.
 - The pull request closes #84 and #91.
-- Spec check: 0 mismatches the code settles, 0 decisions, at c1f1439
+- Spec mismatch: the spec says the test of somebody signed out first calls `page.context().clearCookies()`; the code has a proxy that sends the session's cookie again with the answer to every GET of a page (`src/proxy.ts:13`), so an answer still on its way after the sign-in puts the cookie back, and the visitor is signed in (seen in CI on 06f723d); the plan follows the code: the test opens a page of its own with `browser.newPage()`, which never had a cookie.
+- Spec check: 1 mismatches the code settles, 0 decisions, at c1f1439
 
 ---
 
@@ -92,12 +93,14 @@ Expected: 2 failed, 1 passed. The first names `/(auth)/sign-in/page`, `/(auth)/s
 Append to `tests/e2e/shell.spec.ts`, after an empty line:
 
 ```ts
-test('an unknown address sends somebody signed out to the sign-in page, without the menu', async ({ page }) => {
-  await page.context().clearCookies()
+test('an unknown address sends somebody signed out to the sign-in page, without the menu', async ({ browser }) => {
+  // Not the page signed in above with its cookies cleared: an answer still on its way sends the session's cookie again.
+  const page = await browser.newPage()
   await page.goto('/nothing-here')
   await expect(page).toHaveURL('/sign-in')
   await expect(page.locator('input[name=username]')).toBeVisible()
   await expect(entries(page)).toHaveCount(0)
+  await page.close()
 })
 
 test('an unknown address is not found inside the menu for somebody signed in', async ({ page }) => {
