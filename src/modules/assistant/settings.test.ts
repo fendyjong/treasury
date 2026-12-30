@@ -27,7 +27,7 @@ let household: string
 let elsewhere: string
 let budi: string
 let stranger: string
-const errors = vi.spyOn(console, 'error')
+const logs = (['log', 'info', 'warn', 'error'] as const).map((name) => vi.spyOn(console, name))
 
 beforeEach(async () => {
   await resetDatabase()
@@ -45,7 +45,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   // Whatever a test did: the key is in no event, no log, and nowhere else in the clear.
-  expect(inspect([await events(), errors.mock.calls], { depth: null })).not.toContain(KEY)
+  expect(inspect([await events(), logs.map((log) => log.mock.calls)], { depth: null })).not.toContain(KEY)
   const stored = (await rows()).map(({ key_sealed, ...row }) => [key_sealed?.toString('latin1'), row])
   expect(JSON.stringify(stored)).not.toContain(KEY)
   vi.unstubAllEnvs()
@@ -85,6 +85,9 @@ test('a key that is empty, not accepted or not checked is not stored, and the ol
   await saveKey(KEY)
   const before = await rows()
   expect(await saveKey(' \n')).toEqual({ ok: false, error: 'key.empty' })
+  // With a character that no request can carry, as a copied text can have between its letters.
+  for (const key of ['kunci\u200blain', 'kunci\nlain'])
+    expect(await saveKey(key)).toEqual({ ok: false, error: 'key.invalid' })
   expect(checkKey).toHaveBeenCalledTimes(1)
   for (const checked of ['invalid', 'unreachable'] as const) {
     vi.mocked(checkKey).mockResolvedValue(checked)

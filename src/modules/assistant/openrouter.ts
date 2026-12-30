@@ -51,11 +51,15 @@ export async function checkKey(key: string): Promise<'ok' | 'invalid' | 'unreach
   return status === 401 || status === 403 ? 'invalid' : 'unreachable'
 }
 
+const isFilled = (text: unknown): text is string => typeof text === 'string' && text.trim() !== ''
+
 function isEndpoint(item: Partial<Endpoint> | null): item is Endpoint {
-  const texts = [item?.model_id, item?.model_name, item?.tag, item?.pricing?.prompt, item?.pricing?.completion]
   return (
-    texts.every((text) => typeof text === 'string') &&
-    Array.isArray(item?.supported_parameters) &&
+    isFilled(item?.model_id) &&
+    isFilled(item.tag) &&
+    typeof item.model_name === 'string' &&
+    [item.pricing?.prompt, item.pricing?.completion].every((price) => isFilled(price) && isFinite(Number(price))) &&
+    Array.isArray(item.supported_parameters) &&
     typeof item.safety_retention === 'boolean'
   )
 }
@@ -68,21 +72,34 @@ export async function zdrEndpoints(key: string): Promise<Endpoint[] | null> {
 }
 
 /**
- * Sends a chat request, only to the endpoints of the model that keep nothing: `model` and `provider` of the body are
- * overwritten, and `models`, which names others to fall back on, is dropped.
- * Without such an endpoint nothing is sent.
+ * What a caller may say in a chat request. Another field can send the content elsewhere, or say who is asking; so can a
+ * tool of another type, which OpenRouter itself would run.
+ */
+type Body = { messages: object[]; tools?: { type: 'function'; function: object }[]; tool_choice?: unknown }
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * Sends a chat request, only to the endpoints of the model that keep nothing, and of the body only the fields of
+ * `Body`. Without such an endpoint nothing is sent.
  */
 export async function ask(
   key: string,
   model: string,
-  body: Record<string, unknown>,
+  { messages, tools, tool_choice }: Body,
   { timeoutMs = 120_000 } = {}
 ): Promise<{ ok: Record<string, unknown> } | { error: AskError }> {
   const only = await fitting(key, model)
   if (only.length === 0) return { error: 'noProvider' }
   const provider = { only, zdr: true, data_collection: 'deny', allow_fallbacks: false }
-  const got = await call(key, '/chat/completions', timeoutMs, { ...body, models: undefined, model, provider })
-  const answer = got?.status === 200 && (got.answer as Record<string, unknown> | null)
-  if (answer && !answer.error) return { ok: answer }
+  const got = await call(key, '/chat/completions', timeoutMs, {
+    messages,
+    tools,
+    tool_choice,
+    model,
+    provider,
+  })
+  if (got?.status === 200 && isObject(got.answer) && !got.answer.error) return { ok: got.answer }
   return { error: errorOf[got?.status ?? 0] ?? 'failed' }
 }
