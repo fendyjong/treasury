@@ -4,12 +4,13 @@ import { Button } from '@/components/catalyst/button'
 import { Field, Label } from '@/components/catalyst/fieldset'
 import { Input } from '@/components/catalyst/input'
 import { Select } from '@/components/catalyst/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/catalyst/table'
 import { Strong, Text } from '@/components/catalyst/text'
 import { AssetFields, type AssetFieldValues } from '@/components/ui/asset-fields'
 import { FormError } from '@/components/ui/form-error'
 import { PendingButton } from '@/components/ui/pending-button'
 import { useLocale, useTranslations } from 'next-intl'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { amountFormat, fromHundredths, parseAmount, sumOf, toHundredths } from '../money'
 import { useFormAction, type FormAction } from './use-form-action'
 
@@ -41,6 +42,8 @@ type Props = {
 const empty: Line = { account: '', debit: '', credit: '', memo: '', asset: '' }
 /** Stands for a new asset among the ids. */
 const NEW = 'new'
+/** The kit's `Input` puts its classes around the field, not on it. */
+const amountField = '[&_input]:text-right [&_input]:tabular-nums'
 
 /** The journal form. A page gives it the version as its `key`, so that it starts again from each saved version. */
 export function EntryForm({ action, taxpayer, currency, accounts, choice, date, entry }: Props) {
@@ -103,97 +106,139 @@ export function EntryForm({ action, taxpayer, currency, accounts, choice, date, 
         </Field>
       </div>
 
-      <ol className="space-y-4">
-        {lines.map(({ key, account, debit, credit, memo, asset, position, was, named, unmade }) => (
-          <li key={key} className="grid gap-2 sm:grid-cols-[2fr_1fr_1fr_2fr_auto]">
-            <input type="hidden" name="position" value={position} />
-            {choice && <input type="hidden" name="asset" value={asset === NEW ? JSON.stringify(unmade) : asset} />}
-            <Select
-              name="account"
-              aria-label={t('entry.account')}
-              value={account}
-              onChange={(event) => changeAccount(key, event.target.value)}
-            >
-              <option value="">{t('entry.account')}</option>
-              {accounts
-                .filter(({ id, archived }) => !archived || id === was)
-                .map(({ id, code, name }) => (
-                  <option key={id} value={id}>
-                    {code} {name}
-                  </option>
-                ))}
-            </Select>
-            <Input
-              name="debit"
-              aria-label={t('entry.debit')}
-              placeholder={t('entry.debit')}
-              inputMode="decimal"
-              autoComplete="off"
-              value={debit}
-              onChange={(event) => change(key, { debit: event.target.value })}
-            />
-            <Input
-              name="credit"
-              aria-label={t('entry.credit')}
-              placeholder={t('entry.credit')}
-              inputMode="decimal"
-              autoComplete="off"
-              value={credit}
-              onChange={(event) => change(key, { credit: event.target.value })}
-            />
-            <Input
-              name="memo"
-              aria-label={t('entry.memo')}
-              placeholder={t('entry.memo')}
-              value={memo}
-              onChange={(event) => change(key, { memo: event.target.value })}
-            />
-            <Button
-              type="button"
-              plain
-              disabled={lines.length <= 2}
-              onClick={() => setLines(lines.filter((line) => line.key !== key))}
-            >
-              {t('entry.removeLine')}
-            </Button>
-            {choice?.accounts.includes(account) && (
-              <div className="space-y-4 sm:col-span-full">
-                <Select
-                  className="sm:max-w-md"
-                  aria-label={t('line.asset')}
-                  value={asset}
-                  onChange={(event) => change(key, { asset: event.target.value })}
-                >
-                  <option value="">{t('line.noAsset')}</option>
-                  {choice.mayCreate && <option value={NEW}>{t('line.newAsset')}</option>}
-                  {choice.assets
-                    .filter(({ id, readable }) => readable || id === named)
-                    .map(({ id, label }) => (
-                      <option key={id} value={id}>
-                        {label}
-                      </option>
-                    ))}
-                </Select>
-                {asset === NEW && (
-                  <AssetFields
-                    values={unmade}
-                    onChange={(changed) => change(key, { unmade: { ...unmade, ...changed } })}
+      <Table dense grid>
+        <TableHead>
+          <TableRow>
+            <TableHeader>{t('entry.account')}</TableHeader>
+            <TableHeader>{t('entry.memo')}</TableHeader>
+            <TableHeader className="text-right">{t('entry.debit')}</TableHeader>
+            <TableHeader className="text-right">{t('entry.credit')}</TableHeader>
+            {/* The hidden text is placed absolutely, so without `relative` it would widen the page and not the table. */}
+            <TableHeader className="relative">
+              <span className="sr-only">{t('entry.removeLine')}</span>
+            </TableHeader>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {lines.map(({ key, account, debit, credit, memo, asset, position, was, named, unmade }) => (
+            <Fragment key={key}>
+              <TableRow>
+                <TableCell className="min-w-48">
+                  <input type="hidden" name="position" value={position} />
+                  {choice && (
+                    <input type="hidden" name="asset" value={asset === NEW ? JSON.stringify(unmade) : asset} />
+                  )}
+                  <Select
+                    name="account"
+                    aria-label={t('entry.account')}
+                    value={account}
+                    onChange={(event) => changeAccount(key, event.target.value)}
+                  >
+                    <option value="">{t('entry.account')}</option>
+                    {accounts
+                      .filter(({ id, archived }) => !archived || id === was)
+                      .map(({ id, code, name }) => (
+                        <option key={id} value={id}>
+                          {code} {name}
+                        </option>
+                      ))}
+                  </Select>
+                </TableCell>
+                <TableCell className="min-w-48">
+                  <Input
+                    name="memo"
+                    aria-label={t('entry.memo')}
+                    value={memo}
+                    onChange={(event) => change(key, { memo: event.target.value })}
                   />
-                )}
-              </div>
-            )}
-          </li>
-        ))}
-      </ol>
+                </TableCell>
+                <TableCell className="min-w-32">
+                  <Input
+                    className={amountField}
+                    name="debit"
+                    aria-label={t('entry.debit')}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={debit}
+                    onChange={(event) => change(key, { debit: event.target.value })}
+                  />
+                </TableCell>
+                <TableCell className="min-w-32">
+                  <Input
+                    className={amountField}
+                    name="credit"
+                    aria-label={t('entry.credit')}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={credit}
+                    onChange={(event) => change(key, { credit: event.target.value })}
+                  />
+                </TableCell>
+                <TableCell>
+                  <Button
+                    type="button"
+                    plain
+                    disabled={lines.length <= 2}
+                    onClick={() => setLines(lines.filter((line) => line.key !== key))}
+                  >
+                    {t('entry.removeLine')}
+                  </Button>
+                </TableCell>
+              </TableRow>
+              {choice?.accounts.includes(account) && (
+                <TableRow>
+                  <TableCell colSpan={5}>
+                    <div className="space-y-4">
+                      <Select
+                        className="sm:max-w-md"
+                        aria-label={t('line.asset')}
+                        value={asset}
+                        onChange={(event) => change(key, { asset: event.target.value })}
+                      >
+                        <option value="">{t('line.noAsset')}</option>
+                        {choice.mayCreate && <option value={NEW}>{t('line.newAsset')}</option>}
+                        {choice.assets
+                          .filter(({ id, readable }) => readable || id === named)
+                          .map(({ id, label }) => (
+                            <option key={id} value={id}>
+                              {label}
+                            </option>
+                          ))}
+                      </Select>
+                      {asset === NEW && (
+                        <AssetFields
+                          values={unmade}
+                          onChange={(changed) => change(key, { unmade: { ...unmade, ...changed } })}
+                        />
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )}
+            </Fragment>
+          ))}
+          <TableRow>
+            <TableCell />
+            <TableCell>{t('entry.total')}</TableCell>
+            <TableCell className="text-right tabular-nums">
+              <Strong>{show(debit)}</Strong>
+            </TableCell>
+            <TableCell className="text-right tabular-nums">
+              <Strong>{show(credit)}</Strong>
+            </TableCell>
+            <TableCell />
+          </TableRow>
+        </TableBody>
+      </Table>
       <Button type="button" outline onClick={add}>
         {t('entry.addLine')}
       </Button>
 
-      <Text>
-        {t('entry.total')}: {t('entry.debit')} <Strong>{show(debit)}</Strong> · {t('entry.credit')}{' '}
-        <Strong>{show(credit)}</Strong> · {t('entry.difference')}{' '}
-        <Strong>{show(fromHundredths(toHundredths(debit) - toHundredths(credit)))}</Strong>
-      </Text>
+      {debit !== credit && (
+        <Text>
+          {t('entry.difference')} <Strong>{show(fromHundredths(toHundredths(debit) - toHundredths(credit)))}</Strong>
+        </Text>
+      )}
       <FormError text={refusal} />
       <PendingButton pending={pending}>{t(entry?.cancelled ? 'entry.restore' : 'save')}</PendingButton>
     </form>

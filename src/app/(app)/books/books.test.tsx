@@ -90,6 +90,8 @@ const sale = (date = '2026-03-01', amount = 5) =>
     ['1000', amount],
     ['4000', -amount],
   ])
+const headersOf = (html: string) =>
+  [...html.matchAll(/<th[ >].*?<\/th>/g)].map(([cell]) => cell.replace(/<[^>]*>/g, ''))
 const contains = (html: string, texts: string[]) => {
   for (const text of texts) expect(html).toContain(text)
 }
@@ -221,6 +223,18 @@ test('the form of a new entry offers the accounts to post to that are not archiv
   expect(html.match(/<select/g)).toHaveLength(2)
   expect(html).toContain('>1000 Cash</option>')
   for (const text of ['4000 Income', 'Kas Siti']) expect(html).not.toContain(text)
+})
+
+test('the lines of the form are one table, with a row for each and one for the totals', async () => {
+  const html = await newEntry()
+  const form = html.match(/<form.*?<\/form>/)![0]
+  expect(form.match(/<table/g)).toHaveLength(1)
+  expect(headersOf(form)).toEqual(['Account', 'Memo', 'Debit', 'Credit', 'Remove line'])
+  const rows = form.match(/<tr.*?<\/tr>/g)!
+  expect(rows).toHaveLength(4)
+  expect(rows.filter((row) => row.includes('name="account"'))).toHaveLength(2)
+  expect(rows[3]).toMatch(/>Total<.*IDR 0\.00.*IDR 0\.00/)
+  expect(form).not.toContain('placeholder=')
 })
 
 test('the page of an entry shows its versions, and the form with the current one', async () => {
@@ -385,6 +399,7 @@ test('the page of an entry links the asset of a line and has the files, and tell
   ]
   const entry = await enterWith(taxpayer, '2026-03-01', lines)
   const html = await entryPage(entry)
+  expect(headersOf(html.match(/<table.*?<\/table>/)![0])).toEqual(['Account', 'Memo', 'Debit', 'Credit', 'Asset'])
   // In the current version and in the timeline.
   expect(html.split(`href="/books/${taxpayer}/assets/${asset}">Tanah Contoh (2020)</a>`)).toHaveLength(3)
   expect(html).toContain(`<input type="hidden" name="asset" value="${asset}"/>`)

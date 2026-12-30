@@ -35,8 +35,9 @@ async function fillEntry(page: Page, books: string, date: string, description: s
   const entry = page.getByRole('form', { name: 'Jurnal baru' })
   await entry.getByLabel('Tanggal').fill(date)
   await entry.getByLabel('Keterangan').fill(description)
+  const rows = entry.getByRole('row').filter({ has: page.getByLabel('Akun') })
   for (const [index, { account, debit, credit }] of lines.entries()) {
-    const line = entry.getByRole('listitem').nth(index)
+    const line = rows.nth(index)
     await line.getByLabel('Akun').selectOption({ label: account })
     if (debit) await line.getByLabel('Debit').fill(debit)
     if (credit) await line.getByLabel('Kredit').fill(credit)
@@ -90,7 +91,11 @@ test('an asset from its purchase to its sale, with its files, a payment and an a
   const paid = payment.getByLabel('Aset', { exact: true })
   await paid.selectOption({ label: 'Tanah Contoh (2023)' })
   // An account that takes no asset clears the choice, so it does not come back with the next one.
-  const account = payment.getByRole('listitem').first().getByLabel('Akun')
+  const account = payment
+    .getByRole('row')
+    .filter({ has: page.getByLabel('Akun') })
+    .first()
+    .getByLabel('Akun')
   await account.selectOption({ label: '1000 Kas' })
   await expect(paid).toHaveCount(0)
   await account.selectOption({ label: '5100 Pajak' })
