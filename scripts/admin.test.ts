@@ -1,9 +1,10 @@
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
 import { hashSetupCode } from '@/modules/access/setup-code'
-import { addHousehold, addUser, signInAs } from '@/modules/access/test-support'
+import { addAbleUser, addHousehold, addUser, signInAs } from '@/modules/access/test-support'
 import { sql } from 'kysely'
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { text } from 'node:stream/consumers'
 import { beforeEach, expect, test, vi } from 'vitest'
 
@@ -130,6 +131,7 @@ test('reset refuses when another user could approve it, for an unknown user and 
 
   for (const [username, reason] of [
     ['budi', '1 other user(s) could approve'],
+    ['budi', 'was not approved within 14 days of being asked and the user did not stop it, and then for 30 days'],
     ['nobody', 'no such user'],
     ['siti', 'switched off'],
   ]) {
@@ -139,4 +141,98 @@ test('reset refuses when another user could approve it, for an unknown user and 
   }
   expect(await users()).toEqual(before)
   expect(await events()).toEqual([])
+})
+
+let budi: string
+let siti: string
+let joko: string
+
+/** Three users of one household. The requests about Budi are stored as the app leaves them. */
+async function threeUsers() {
+  const household = await addHousehold()
+  budi = await addAbleUser(household, { username: 'budi' })
+  siti = await addAbleUser(household)
+  joko = await addAbleUser(household)
+}
+
+type Stored = { kind?: string; outcome?: string; ended?: boolean; approved?: string; daysAgo: number }
+
+async function addRequest({ kind = 'sign_in_reset', outcome, ended, approved, daysAgo }: Stored) {
+  const made = new Date(Date.now() - daysAgo * 86_400_000)
+  const { id } = await db
+    .insertInto('access_requests')
+    .values({ kind, subject_user_id: budi, created_at: made, outcome, closed_at: outcome && made })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  const answers = [siti, joko].map((user_id) =>
+    user_id === approved
+      ? { request_id: id, user_id, answer: 'approve', answered_at: made }
+      : { request_id: id, user_id, answer: null, answered_at: null }
+  )
+  await db.insertInto('access_request_people').values(answers).execute()
+  if (kind !== 'sign_in_reset') return
+  const hashes = { token_hash: randomBytes(32), code_hash: randomBytes(32) }
+  const usable_from = outcome === 'done' ? made : null
+  await db
+    .insertInto('access_resets')
+    .values({ request_id: id, ...hashes, usable_from, ended_at: ended ? made : null })
+    .execute()
+}
+
+const resetBudi = async () => (await admin('reset', '--username', 'budi')).status
+
+test.each<[string, Stored[]]>([
+  ['one that nobody answered, not settled yet, on day 14', [{ daysAgo: 14.01 }]],
+  ['one that nobody answered, not settled yet, on day 44', [{ daysAgo: 43.99 }]],
+  ['one that lapsed, on day 15', [{ outcome: 'lapsed', daysAgo: 15 }]],
+  ['one that was refused, on day 14', [{ outcome: 'refused', daysAgo: 14.01 }]],
+  ['one that was approved by one and then refused', [{ outcome: 'refused', approved: 'siti', daysAgo: 20 }]],
+  ['one beside a newer one that is open', [{ outcome: 'lapsed', daysAgo: 20 }, { daysAgo: 1 }]],
+  ['one beside another that was refused', [{ daysAgo: 20 }, { outcome: 'refused', daysAgo: 5 }]],
+])('reset works for %s', async (_, requests) => {
+  await threeUsers()
+  for (const one of requests) await addRequest({ ...one, approved: one.approved && siti })
+  expect(await resetBudi()).toBe(0)
+  expect(await db.selectFrom('users').select('password_hash').where('id', '=', budi).execute()).toEqual([
+    { password_hash: null },
+  ])
+})
+
+test.each<[string, Stored[]]>([
+  ['one that nobody answered, before day 14', [{ daysAgo: 13.99 }]],
+  ['one that nobody answered, after day 44', [{ daysAgo: 44.01 }]],
+  ['one that lapsed, after day 44', [{ outcome: 'lapsed', daysAgo: 44.01 }]],
+  ['one that was refused, before day 14', [{ outcome: 'refused', daysAgo: 13.99 }]],
+  ['one that ended as approved', [{ outcome: 'done', daysAgo: 20 }]],
+  ['one with an approval, not settled yet', [{ approved: 'siti', daysAgo: 20 }]],
+  ['one that the user stopped while it was open', [{ outcome: 'objected', ended: true, daysAgo: 20 }]],
+  ['one that was refused and that the user then stopped', [{ outcome: 'refused', ended: true, daysAgo: 20 }]],
+  [
+    'one that was approved by one and then withdrawn',
+    [{ outcome: 'withdrawn', ended: true, approved: 'siti', daysAgo: 20 }],
+  ],
+  ['a request to switch the user off', [{ kind: 'user_off', daysAgo: 20 }]],
+])('reset refuses for %s', async (_, requests) => {
+  await threeUsers()
+  for (const one of requests) await addRequest({ ...one, approved: one.approved && siti })
+  expect(await resetBudi()).toBe(1)
+  expect(await events()).toEqual([])
+})
+
+test.each([
+  ['was switched off since', { switched_off_at: new Date() }],
+  ['has no password any more', { password_hash: null }],
+])('an approval by somebody who %s does not stand in the way of a reset', async (_, changes) => {
+  await threeUsers()
+  await addRequest({ approved: siti, daysAgo: 15 })
+  expect(await resetBudi()).toBe(1)
+  await db.updateTable('users').set(changes).where('id', '=', siti).execute()
+  expect(await resetBudi()).toBe(0)
+})
+
+test('a request about somebody else does not count', async () => {
+  await threeUsers()
+  await addRequest({ daysAgo: 20 })
+  await db.updateTable('access_requests').set({ subject_user_id: siti }).execute()
+  expect(await resetBudi()).toBe(1)
 })
