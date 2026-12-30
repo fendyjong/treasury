@@ -24,10 +24,34 @@ const zdr = [
 /** @type {Record<string, unknown>} */
 const answers = { '/key': { label: 'contoh' }, '/endpoints/zdr': zdr }
 
-createServer((request, response) => {
+/** The last body of a chat request. @type {any} */
+let last = null
+
+/** Asks for one tool, and answers with what that tool gave. */
+function chatAnswer() {
+  const { role, content } = last.messages.at(-1)
+  const message =
+    role === 'tool'
+      ? { role: 'assistant', content: `Stand-in: ${content}` }
+      : {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ id: 'panggilan', type: 'function', function: { name: 'list_taxpayers', arguments: '{}' } }],
+        }
+  return { choices: [{ message }], usage: { cost: 0.01 } }
+}
+
+createServer(async (request, response) => {
   const accepted = request.headers.authorization === `Bearer ${acceptedKey}`
-  const data = answers[request.url ?? '']
-  const status = accepted ? (data ? 200 : 404) : 401
+  let sent = ''
+  for await (const part of request.setEncoding('utf8')) sent += part
+  let answer
+  if (request.url === '/last') answer = last
+  else if (request.method === 'POST' && request.url === '/chat/completions') {
+    if (accepted) last = JSON.parse(sent)
+    answer = accepted && chatAnswer()
+  } else if (answers[request.url ?? '']) answer = { data: answers[request.url ?? ''] }
+  const status = accepted ? (answer ? 200 : 404) : 401
   response.writeHead(status, { 'Content-Type': 'application/json' })
-  response.end(JSON.stringify(status === 200 ? { data } : { error: { code: status, message: 'refused' } }))
+  response.end(JSON.stringify(status === 200 ? answer : { error: { code: status, message: 'refused' } }))
 }).listen(Number(process.argv[2]), '127.0.0.1', () => console.log('listening'))

@@ -1,6 +1,6 @@
 {
   "title": "Asisten",
-  "privacy": "Asisten memakai penyedia yang tidak menyimpan data dan tidak memakainya untuk mengembangkan model. Pertanyaan Anda keluar dari server rumah; semua yang lain tetap di sini.",
+  "privacy": "Asisten memakai penyedia yang tidak menyimpan data dan tidak memakainya untuk mengembangkan model. Pertanyaan Anda dan catatan yang dibaca asisten untuk menjawabnya keluar dari server rumah; nomor dan catatan dokumen tidak pernah dikirim. Semua yang lain tetap di sini.",
   "noKey": "Rumah tangga ini belum punya asisten. Masukkan kunci OpenRouter untuk menyalakannya.",
   "key": {
     "label": "Kunci OpenRouter",
@@ -28,5 +28,45 @@
     "title": "Yang dipakai",
     "none": "Belum ada yang dipakai.",
     "total": "Jumlah"
+  },
+  "ask": {
+    "label": "Pertanyaan Anda",
+    "send": "Tanyakan",
+    "working": "Sedang mencari jawaban…",
+    "empty": "Tulis pertanyaan dahulu.",
+    "tooLong": "Pertanyaan paling banyak 4.000 karakter.",
+    "failed": "Asisten tidak menjawab. Tidak ada yang disimpan. Coba lagi.",
+    "busy": "Penyedia sedang sibuk. Coba lagi sebentar lagi.",
+    "noCredits": "Saldo akun OpenRouter habis.",
+    "noProvider": "Tidak ada penyedia yang tidak menyimpan data yang menjawab untuk model ini. Coba lagi, atau pilih model lain.",
+    "tooManySteps": "Pertanyaan ini perlu terlalu banyak langkah. Coba pertanyaan yang lebih sempit.",
+    "full": "Percakapan ini sudah terlalu panjang. Mulai percakapan baru.",
+    "changed": "Percakapan ini berubah di jendela lain. Muat ulang halaman, lalu tanyakan lagi.",
+    "unreadable": "Percakapan ini tidak dapat dibuka lagi karena kunci server berganti. Anda dapat menghapusnya."
+  },
+  "chat": {
+    "you": "Anda"
+  },
+  "conversations": {
+    "title": "Percakapan Anda",
+    "none": "Belum ada percakapan.",
+    "unreadable": "Percakapan yang tidak dapat dibuka",
+    "delete": "Hapus",
+    "deleteConfirm": "Hapus percakapan ini? Tindakan ini tidak dapat dibatalkan."
+  },
+  "read": {
+    "title": "Dibaca:",
+    "noLonger": "catatan yang tidak lagi dapat Anda lihat",
+    "list_taxpayers": "daftar wajib pajak",
+    "list_accounts": "akun {taxpayer}",
+    "journal": "jurnal {taxpayer}, {period}",
+    "entry": "satu entri jurnal {taxpayer}",
+    "ledger": "buku besar {account} milik {taxpayer}, {period}",
+    "report": "{report} {taxpayer}, {period}",
+    "asset_list": "daftar aset {taxpayer}, {year}",
+    "list_documents": "daftar dokumen",
+    "allTime": "seluruh waktu",
+    "from": "sejak {from}",
+    "until": "sampai {to}"
   }
 }
