@@ -925,8 +925,8 @@ export type Month = {
   /** 1 to 12, or null for the total of the year. */
   month: number | null
   turnover: string
-  /** Since January; it says nothing in the total. */
-  turnoverSoFar: string
+  /** Since January; null in the total. */
+  turnoverSoFar: string | null
   wages: string
   withheld: string
   paidOver: string
@@ -969,7 +969,9 @@ async function monthsOf(lines: Lines, accounts: Counted[]) {
     with lines as (${lines})
     select month,
       ${exact(sql`sum(credit - debit) filter (where ${turnover})`)} as turnover,
-      ${exact(sql`sum(sum(credit - debit) filter (where ${turnover})) over (order by month)`)} as "turnoverSoFar",
+      case when month is not null
+        then ${exact(sql`sum(sum(credit - debit) filter (where ${turnover})) over (order by month)`)}
+      end as "turnoverSoFar",
       ${exact(sql`sum(debit - credit) filter (where ${wages})`)} as wages,
       ${exact(sql`sum(credit) filter (where ${withheld})`)} as withheld,
       ${exact(sql`sum(debit) filter (where ${withheld})`)} as "paidOver",
@@ -1234,7 +1236,7 @@ const assetsOf = ({ file }: Figures) =>
 const month = (month: number | null, more: Partial<Month> = {}): Month => ({
   month,
   turnover: '0.00',
-  turnoverSoFar: '0.00',
+  turnoverSoFar: month === null ? null : '0.00',
   wages: '0.00',
   withheld: '0.00',
   paidOver: '0.00',
@@ -1290,8 +1292,7 @@ test('the months, and the income and costs of the year', async () => {
     month(7, { turnoverSoFar: '1350.25', income: '5.00', result: '5.00' }),
     ...[8, 9, 10, 11, 12].map((one) => month(one, { turnoverSoFar: '1350.25' })),
     // Income: 1000 - 150 + 500.25 + 70 + 5. Expenses: 400 + 8.
-    expect.objectContaining({
-      month: null,
+    month(null, {
       turnover: '1350.25',
       wages: '400.00',
       withheld: '40.00',
@@ -1561,7 +1562,8 @@ Run at the same time: `npm test -- src/modules/tax`, `npx next typegen && npx ts
 | Break in `figures.ts` | Test that must fail (`src/modules/tax/figures.test.ts`) |
 |---|---|
 | `monthsOf`: `counts` without the condition on `NOT_FOR_TAX` | accounts that do not count are in no figure |
-| `monthsOf`: `turnoverSoFar` without `over (order by month)` | the months, and the income and costs |
+| `monthsOf`: `turnoverSoFar` without its `case`, so that the total has one | the months, and the income and costs |
+| `monthsOf`: `turnoverSoFar` as the plain sum of the month | the months, and the income and costs |
 | `monthsOf`: `wages` and `withheld` swapped | the months, and the income and costs |
 | `linesUpTo`: without `v.cancelled` | the months, and the income and costs |
 | `linesUpTo`: without `isVisible` | what rests on an account the user may not see |
@@ -2023,7 +2025,7 @@ export async function workbook(file: Figures['file'], { name, country, currency,
     [null, ...figures.map((line) => (['turnover', 'wages', 'withheld'].includes(line) ? formOf(line) : null))],
     ...file.months.map(({ month, ...row }) => [
       text(month ? monthName.format(new Date(Date.UTC(Number(year), month - 1))) : t('total')),
-      ...figures.map((key) => (key === 'turnoverSoFar' && !month ? null : amount(row[key]))),
+      ...figures.map((key) => (row[key] === null ? null : amount(row[key]))),
     ]),
   ]
 
@@ -2130,7 +2132,7 @@ type File = Figures['file']
 const months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, null].map((month): Month => ({
   month,
   turnover: '0.00',
-  turnoverSoFar: '0.00',
+  turnoverSoFar: month === null ? null : '0.00',
   wages: '0.00',
   withheld: '0.00',
   paidOver: '0.00',
@@ -2659,6 +2661,8 @@ async function render(page: Promise<ReactNode>) {
   for await (const chunk of prelude) html += chunk
   return html.replaceAll('<!-- -->', '').replaceAll('\u00a0', ' ')
 }
+/** The text between the tags. */
+const textOf = (html: string) => [...html.matchAll(/>([^<]+)/g)].map(([, text]) => text).join('')
 const list = () => render(TaxPage())
 const page = (of = taxpayer, address: Record<string, string | string[]> = {}) =>
   render(TaxpayerTaxPage({ params: Promise.resolve({ taxpayer: of }), searchParams: Promise.resolve(address) }))
@@ -2673,7 +2677,7 @@ async function fileOn(html: string) {
 /** The accounts of the form in their order, each with its texts and the line chosen, and `null` for one shown as text. */
 const accountsOn = (html: string) =>
   [...html.slice(html.indexOf('aria-label="Accounts and tax lines"')).matchAll(/<li.*?<\/li>/g)].map(([item]) => {
-    const text = /<p[^>]*>(.*?)<\/p>/.exec(item)![1].replace(/<[^>]*>/g, '')
+    const text = textOf(/<p[^>]*>.*?<\/p>/.exec(item)![0])
     const chosen = /<option[^>]*selected=""[^>]*>([^<]*)/.exec(item)
     return [text, chosen && chosen[1]]
   })
@@ -2789,7 +2793,7 @@ test('the accounts left out are on the page with total, name and day, and in no 
   await enter(taxpayer, '2025-03-02', [['1000', 5], ['4100', -5]]) // prettier-ignore
   const html = await page(taxpayer, { year: '2025' })
   expect(html).toContain('Not in the tax file')
-  const text = html.replace(/<[^>]*>/g, '')
+  const text = textOf(html)
   for (const account of ['1100 Bank', '4000 Income'])
     expect(text).toContain(`${account} · IDR 1,234.00Set by Siti Contoh on 2026-03-02`)
   const { content } = await fileOn(html)
