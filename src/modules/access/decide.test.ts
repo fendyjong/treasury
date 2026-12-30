@@ -113,6 +113,7 @@ describe('what a role gives under a taxpayer of the household', () => {
 
   test('a grant gives a reader what their role does not', async () => {
     await give('reader', 'keeper', {}, ['books.entry.create', 'documents.personal.edit'])
+    expect(await asks('stranger', 'books.entry.create', { taxpayer })).toBe(false)
     expect(await byRole('books.entry.create', { taxpayer })).toEqual(EVERYBODY)
     expect(await byRole('documents.personal.edit', { taxpayer })).toEqual(['reader'])
     expect(await asks('reader', 'books.entry.edit', { taxpayer })).toBe(false)
