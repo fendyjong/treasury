@@ -3575,7 +3575,7 @@ Expected: everything passes, with no warning.
 
 - [ ] **Step 4: Prove the tests**
 
-Make each break, run the task's test, quote the failure, and put the file back.
+Make each break, run the task's test, quote the failure, and put the file back. A break in a file that is not listed above is allowed for that moment only; it is never committed.
 
 1. In `report` drop the line with `!asked.from !== !asked.to`. Expect the test of wrong inputs to fail.
 2. In `asset_list` drop the line with `year !== asked`. Expect the test of wrong inputs, or the one of a report without dates, to fail.
@@ -3586,7 +3586,7 @@ Make each break, run the task's test, quote the failure, and put the file back.
 
 ```bash
 git add 'src/modules/assistant/tools.ts' 'src/modules/assistant/tools.test.ts'
-git commit -m "fix: a tool never covers another period than asked (#49)"
+git commit -m "fix: half a period and an unknown year are wrong input (#49)"
 ```
 
 ### Task 9: A limit of tool calls in one answer
@@ -3721,7 +3721,7 @@ Expected: everything passes, with no warning.
 
 - [ ] **Step 4: Prove the tests**
 
-Make each break, run the task's test, quote the failure, and put the file back.
+Make each break, run the task's test, quote the failure, and put the file back. A break in a file that is not listed above is allowed for that moment only; it is never committed.
 
 1. `calls.length >= CALLS`. Expect "eight tools of one answer" to fail.
 2. Move the check of `calls.length` into the loop over the calls, after `callTool`, as a count. Expect the same test to fail, because tools ran.
