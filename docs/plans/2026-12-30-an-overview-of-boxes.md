@@ -56,6 +56,7 @@
 - Modify: `messages/id/books.json`
 - Modify: `messages/en/books.json`
 - Modify: `messages/zh/books.json`
+- Modify: `.prettierignore`
 - Test: `src/components/ui/stat-boxes.test.tsx`
 - Test: `src/modules/books/compare.test.ts`
 
@@ -404,6 +405,8 @@ export function HiddenBefore({ count }: { count: number }) {
   return count > 0 && <Text>{t('stat.hiddenBefore', { count })}</Text>
 }
 ```
+
+In `.prettierignore` add the line `prototype/` after `docs/`: the drawings are kept as they were shown to the owner, and `npm run lint` refuses their format otherwise.
 
 - [ ] **Step 5: Run the tests, the types and the lint**
 
