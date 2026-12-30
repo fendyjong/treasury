@@ -53,3 +53,19 @@ test('on a phone the way to the own account closes the menu', async ({ page }) =
   await expect(page).toHaveURL('/account')
   await expect(page.getByRole('button', { name: 'Tutup navigasi' })).toHaveCount(0)
 })
+
+test('an unknown address sends somebody signed out to the sign-in page, without the menu', async ({ browser }) => {
+  // Not the page signed in above with its cookies cleared: an answer still on its way sends the session's cookie again.
+  const page = await browser.newPage()
+  await page.goto('/nothing-here')
+  await expect(page).toHaveURL('/sign-in')
+  await expect(page.locator('input[name=username]')).toBeVisible()
+  await expect(entries(page)).toHaveCount(0)
+  await page.close()
+})
+
+test('an unknown address is not found inside the menu for somebody signed in', async ({ page }) => {
+  expect((await page.goto('/nothing-here'))?.status()).toBe(404)
+  await expect(page.getByText('This page could not be found.')).toBeVisible()
+  await expect(entries(page)).toHaveCount(7)
+})
