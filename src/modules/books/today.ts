@@ -42,3 +42,9 @@ export function yearOf(day: string) {
   const year = day.slice(0, 4)
   return { from: `${year}-01-01`, to: `${year}-12-31` }
 }
+
+/** The same day one year earlier; 28 February for 29 February. In the year 1 the answer is no day (`isDay`). */
+export function yearBefore(day: string): string {
+  const year = String(Number(day.slice(0, 4)) - 1).padStart(4, '0')
+  return `${year}${day.slice(4).replace('-02-29', '-02-28')}`
+}
