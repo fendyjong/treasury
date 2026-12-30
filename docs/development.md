@@ -15,9 +15,10 @@ nothing and say nothing.
    ```
 
    Fill in `DB_PORT`, a free port on your machine, `POSTGRES_PASSWORD`, letters and digits only
-   (`openssl rand -hex 16`), `SECRET_KEY`, which encrypts the authenticator keys, the households' OpenRouter keys and the
-   conversations with the assistant and seals the histories of assets (`openssl rand -hex 32`), and `FILES_DIR`, the
-   folder for the files users add, an absolute path outside every checkout. With `XDG_CONFIG_HOME` set, the file is `$XDG_CONFIG_HOME/treasury/dev.env`.
+   (`openssl rand -hex 16`), `SECRET_KEY`, which encrypts the authenticator keys, the households' OpenRouter keys and
+   the conversations with the assistant and seals the histories of assets (`openssl rand -hex 32`), and `FILES_DIR`, the
+   folder for the files users add, an absolute path outside every checkout. With `XDG_CONFIG_HOME` set, the file is
+   `$XDG_CONFIG_HOME/treasury/dev.env`.
 2. `bash scripts/db-up.sh` starts the development database.
 3. `npm run check` installs the libraries and runs every check.
 4. `npm run db:migrate` brings the development database up to date.
@@ -85,8 +86,8 @@ How to run treasury for real is in [operations.md](operations.md).
   form and with a time zone. A part that deletes such a record calls `removeFilesOf` in the same transaction, and after
   the commit it calls what that returned, which takes the files off the disk.
 - A tool of the assistant, in `src/modules/assistant/tools.ts`, asks what its page asks, reads through the functions of
-  that page, and names one by one the fields that it sends, because they leave the server. The spec that adds a tool lists
-  them, and the tool's test compares its whole result.
+  that page, and names one by one the fields that it sends, because they leave the server. The spec that adds a tool
+  lists them, and the tool's test compares its whole result.
 - `src/db/client.ts` is the one database client. It works on the server only.
 - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not
   copied. `src/components/catalyst/` holds the UI kit; its `README.md` says when a file there may be edited.
