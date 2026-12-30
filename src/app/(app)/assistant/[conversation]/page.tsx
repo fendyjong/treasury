@@ -6,15 +6,18 @@ import { askAction, deleteConversation } from '@/modules/assistant/actions'
 import { ChatForm } from '@/modules/assistant/components/chat-form'
 import { DeleteConversationForm } from '@/modules/assistant/components/delete-conversation-form'
 import { conversationOf, type Message } from '@/modules/assistant/conversations'
-import type { Proposal } from '@/modules/assistant/proposals'
+import type { EntryProposal, Proposal } from '@/modules/assistant/proposals'
 import { lacking } from '@/modules/assistant/settings'
 import type { Read } from '@/modules/assistant/tools'
+import { bookedAlready } from '@/modules/books/entries'
 import { booksOf } from '@/modules/books/ledger'
 import { reportTitle } from '@/modules/books/reports'
 import type { Period } from '@/modules/books/today'
 import { viewableAccounts } from '@/modules/books/visible'
 import type { kinds } from '@/modules/documents/kinds'
+import { fileInfo } from '@/modules/files/files'
 import { getTranslations } from 'next-intl/server'
+import { Fragment } from 'react'
 
 /** What was read, in words, with the names that the signed-in user may see now. */
 async function textOf({ tool, input }: Read) {
@@ -57,6 +60,23 @@ const addressOf = (proposal: Proposal, household: string, word: string) => {
   return `/documents/new?${side}&proposal=${word}`
 }
 
+/** The entry that a proposal looks like, found by its one line with an amount on a cash or bank account. */
+async function Booked({ proposal: { taxpayer, date, lines } }: { proposal: EntryProposal }) {
+  if (!date) return null
+  const cash = (await viewableAccounts(taxpayer)).filter(({ is_cash }) => is_cash).map(({ id }) => id)
+  const paid = lines.filter(({ account, debit, credit }) => cash.includes(account) && (debit || credit))
+  const found = paid.length === 1 ? await bookedAlready(taxpayer, { date, ...paid[0] }) : null
+  if (!found) return null
+  const t = await getTranslations('assistant')
+  return (
+    <Text>
+      <TextLink href={`/books/${taxpayer}/entries/${found.id}`}>
+        {t('proposal.booked', { number: String(found.number) })}
+      </TextLink>
+    </Text>
+  )
+}
+
 /** A question or an answer. What the model wrote is shown as the characters it is. */
 async function Said({ message, conversation, position, household }: SaidProps) {
   const t = await getTranslations('assistant')
@@ -77,25 +97,36 @@ async function Said({ message, conversation, position, household }: SaidProps) {
         <Strong>{message.role === 'user' ? t('chat.you') : t('title')}</Strong>
       </h2>
       <Text className="break-words whitespace-pre-wrap">{message.content}</Text>
+      {message.role === 'user' && message.file && (
+        <Text className="break-words">{t('file.sent', { name: message.file })}</Text>
+      )}
       {read.length > 0 && (
         <Text>
           {t('read.title')} {read.join('; ')}
         </Text>
       )}
       {proposals.map((proposal, index) => (
-        <Text key={index} className="break-words">
-          <span className="block">{titleOf(proposal)}</span>
-          {proposal.empty && <span className="block">{t('proposal.incomplete')}</span>}
-          <TextLink href={addressOf(proposal, household, `${conversation}.${position}.${index}`)}>
-            {t('proposal.open')}
-          </TextLink>
-        </Text>
+        <Fragment key={index}>
+          <Text className="break-words">
+            <span className="block">{titleOf(proposal)}</span>
+            {proposal.empty && <span className="block">{t('proposal.incomplete')}</span>}
+            <TextLink href={addressOf(proposal, household, `${conversation}.${position}.${index}`)}>
+              {t('proposal.open')}
+            </TextLink>
+          </Text>
+          {proposal.form === 'entry' && <Booked proposal={proposal} />}
+        </Fragment>
       ))}
     </div>
   )
 }
 
-export default async function ConversationPage({ params }: { params: Promise<{ conversation: string }> }) {
+type Props = {
+  params: Promise<{ conversation: string }>
+  searchParams?: Promise<Record<string, string | string[] | undefined>>
+}
+
+export default async function ConversationPage({ params, searchParams }: Props) {
   const user = await requireUser()
   const { conversation: id } = await params
   const found = await conversationOf(id)
@@ -104,6 +135,8 @@ export default async function ConversationPage({ params }: { params: Promise<{ c
   const t = await getTranslations('assistant')
   const missing = 'unreadable' in found ? 'ask.unreadable' : await lacking(user.householdId)
   const messages = 'unreadable' in found ? [] : found.messages
+  const file = (await searchParams)?.file
+  const kept = typeof file === 'string' ? await fileInfo(file) : null
   const said = messages.map((message, position) => (
     <Said key={position} message={message} conversation={id} position={position} household={user.householdId} />
   ))
@@ -120,7 +153,12 @@ export default async function ConversationPage({ params }: { params: Promise<{ c
           {missing ? (
             <Text>{t(missing)}</Text>
           ) : (
-            <ChatForm key={messages.length} action={askAction} conversation={id} />
+            <ChatForm
+              key={messages.length}
+              action={askAction}
+              conversation={id}
+              kept={kept ? { id: String(file), name: kept.name } : undefined}
+            />
           )}
         </section>
       </div>

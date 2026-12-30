@@ -5,7 +5,9 @@ import { addGrant, signInAs } from '@/modules/access/test-support'
 import { append, type Message } from '@/modules/assistant/conversations'
 import type { Proposal } from '@/modules/assistant/proposals'
 import type { Read } from '@/modules/assistant/tools'
-import { accountId, openBooksOfKeeper } from '@/modules/books/test-support'
+import { cancelEntry } from '@/modules/books/entries'
+import { accountId, addPrivateCash, enter, openBooksOfKeeper } from '@/modules/books/test-support'
+import { fileInfo } from '@/modules/files/files'
 import { NextIntlClientProvider } from 'next-intl'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { prerenderToNodeStream } from 'react-dom/static'
@@ -16,6 +18,7 @@ vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
 vi.mock('next/cache', () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }))
 vi.mock('next-intl/server', () => import('@/i18n/test-support'))
+vi.mock('@/modules/files/files', () => ({ fileInfo: vi.fn() }))
 
 const KEY = 'kunci contoh milik Budi'
 const DENIED = 'You do not have access.'
@@ -44,10 +47,13 @@ const answered = (content: string, read: Read[] = []): Message[] => [
   { role: 'assistant', content, read },
 ]
 
-async function render(conversation: string) {
+async function render(conversation: string, address?: Record<string, string | string[]>) {
   const { prelude } = await prerenderToNodeStream(
     <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
-      {await ConversationPage({ params: Promise.resolve({ conversation }) })}
+      {await ConversationPage({
+        params: Promise.resolve({ conversation }),
+        searchParams: address && Promise.resolve(address),
+      })}
     </NextIntlClientProvider>
   )
   let html = ''
@@ -145,6 +151,75 @@ test('under an answer stands each proposal, with a link to its form', async () =
     ['Document: Diploma', `/documents/new?household=${household}&proposal=${id}.3.3`, 'Check and save'],
   ])
   expect(html).not.toContain('X 123')
+})
+
+test('a question with a file names it, and only that question', async () => {
+  await store('contoh/jambu')
+  const [question, answer] = answered('Ya.')
+  const id = await start([{ ...question, file: 'nota <b>.pdf' } as Message, answer, question, answer])
+  expect(texts(await render(id)).slice(0, 5)).toEqual([
+    'Berapa\nkasnya?',
+    'With the file: nota &lt;b&gt;.pdf',
+    'Ya.',
+    'Berapa\nkasnya?',
+    'Ya.',
+  ])
+})
+
+test('a kept file goes with the next question of a conversation when the user may see it', async () => {
+  await store('contoh/jambu')
+  const id = await start(answered('Ya.'))
+  vi.mocked(fileInfo).mockResolvedValueOnce({ name: 'nota.pdf', type: 'application/pdf' })
+  const html = await render(id, { file: 'x' })
+  expect(fileInfo).toHaveBeenLastCalledWith('x')
+  expect(html).toContain('<input type="hidden" name="kept" value="x"/>')
+  expect(html).toMatch(new RegExp(`File: nota.pdf <a [^>]*href="/assistant/${id}"[^>]*>Without this file</a>`))
+  expect(html).not.toContain('type="file"')
+
+  vi.mocked(fileInfo).mockResolvedValueOnce(null)
+  const plain = await render(id, { file: 'x' })
+  expect(plain).toContain('type="file"')
+  expect(plain).not.toContain('name="kept"')
+})
+
+test('a proposal that looks booked already says so with a link to that entry', async () => {
+  const [cash, bank, cost] = await Promise.all(['1000', '1100', '5000'].map((code) => accountId(taxpayer, code)))
+  const theirs = await addPrivateCash(taxpayer, other)
+  const line = { debit: '', credit: '', memo: '' }
+  const paid = { ...line, account: cash, credit: '5.00' }
+  const base = {
+    form: 'entry' as const,
+    taxpayer,
+    date: '2026-03-01',
+    description: 'Kopi',
+    lines: [paid],
+    empty: false,
+  }
+  const proposals: Proposal[] = [
+    { ...base, lines: [{ ...line, account: cost, debit: '5.00' }, paid] },
+    // An account that was left out, and a cash line without an amount or on an account of somebody else, do not count.
+    { ...base, lines: [paid, { ...line, account: '' }, { ...line, account: bank }, { ...paid, account: theirs }] },
+    // A move between two of them, another day, no day, another amount and no cash at all are not looked up or not found.
+    { ...base, lines: [paid, { ...line, account: bank, debit: '5.00' }] },
+    { ...base, date: '2026-03-02' },
+    { ...base, date: '' },
+    { ...base, lines: [{ ...paid, credit: '5.01' }] },
+    { ...base, lines: [{ ...line, account: cost, debit: '5.00' }] },
+  ]
+  const [question] = answered('')
+  const id = await start([question, { role: 'assistant', content: 'Ya.', read: [], proposals }])
+  const booked = async () =>
+    [...(await render(id)).matchAll(/entries\/(?:new\?proposal=[^"]*\.(\d+)|([0-9a-f-]{36}))"[^>]*>([^<]*)</g)].map(
+      ([, index, entry, text]) => index ?? [entry, text]
+    )
+  const none = ['0', '1', '2', '3', '4', '5', '6']
+  expect(await booked()).toEqual(none)
+  const entry = await enter(taxpayer, '2026-03-01', [['5000', 5], ['1000', -5]]) // prettier-ignore
+  await db.updateTable('books_entries').set({ number: 1234 }).where('id', '=', entry).execute()
+  const link = [entry, 'Looks booked already: entry 1234']
+  expect(await booked()).toEqual(['0', link, '1', link, ...none.slice(2)])
+  await cancelEntry(taxpayer, entry, 1)
+  expect(await booked()).toEqual(none)
 })
 
 test('what the user can no longer see is not named, and the answer stays', async () => {
