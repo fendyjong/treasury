@@ -18,6 +18,7 @@ import {
   type RequestDetail,
   type Trx,
 } from './requests'
+import { allowReset } from './reset'
 import { hashSetupCode, newSetupCode, setupCodeExpiry } from './setup-code'
 import { carryOutHandOver, switchOff } from './succession'
 import { cleanName, cleanUsername } from './username'
@@ -32,6 +33,7 @@ export const steps: Record<string, Step> = {
   household_join: joinHousehold,
   taxpayer_hand_over: (...of) => carryOutHandOver(...of),
   household_delete: deleteHousehold,
+  sign_in_reset: (request, trx) => allowReset(request, trx),
 }
 
 /** Everybody who could approve a step for the user, without the user. */

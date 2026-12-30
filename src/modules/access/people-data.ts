@@ -2,7 +2,7 @@ import { db } from '@/db/client'
 import { sql } from 'kysely'
 import 'server-only'
 import { requireUser } from './check'
-import { dayOf, isAble, isId, waitingFor } from './requests'
+import { dayOf, isAble, isId, waitingFor, type RequestDetail } from './requests'
 
 /** The successor the user named, able to take over now or not. */
 const successorNamedBy = (user: string) =>
@@ -16,6 +16,44 @@ const successorNamedBy = (user: string) =>
 export async function lacksSuccessor() {
   const { id } = await requireUser()
   return !(await successorNamedBy(id))?.able
+}
+
+/**
+ * The users whose reset waits for the signed-in user's answer, one line for each, with the names as they were in the newest
+ * request. After an approval only a request made later brings the user back: the person approved has their code through.
+ */
+export async function resetsToAnswer() {
+  const { id } = await requireUser()
+  const rows = await db
+    .selectFrom('access_requests')
+    .innerJoin('access_request_people as mine', 'mine.request_id', 'access_requests.id')
+    .distinctOn('subject_user_id')
+    .select(['subject_user_id', 'detail'])
+    .where('kind', '=', 'sign_in_reset')
+    .where('closed_at', 'is', null)
+    .where('mine.user_id', '=', id)
+    .where('mine.answer', 'is', null)
+    .where(({ not, exists, selectFrom }) =>
+      not(
+        exists(
+          selectFrom('access_request_people as given')
+            .innerJoin('access_requests as earlier', 'earlier.id', 'given.request_id')
+            .select('given.request_id')
+            .whereRef('earlier.subject_user_id', '=', 'access_requests.subject_user_id')
+            .where('earlier.kind', '=', 'sign_in_reset')
+            .where('given.user_id', '=', id)
+            .where('given.answer', '=', 'approve')
+            .whereRef('given.answered_at', '>=', 'access_requests.created_at')
+        )
+      )
+    )
+    .orderBy('subject_user_id')
+    .orderBy('access_requests.created_at', 'desc')
+    .execute()
+  return rows.map(({ subject_user_id, detail }) => {
+    const { person, username } = detail as RequestDetail
+    return { user: subject_user_id!, person: person!, username: username! }
+  })
 }
 
 /** What the page to hand a taxpayer over shows its keeper; null for anyone else. */

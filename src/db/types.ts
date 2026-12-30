@@ -80,6 +80,14 @@ export interface AccessRequests {
   subject_user_id: string | null
 }
 
+export interface AccessResets {
+  code_hash: Buffer
+  ended_at: Timestamp | null
+  request_id: string
+  token_hash: Buffer
+  usable_from: Timestamp | null
+}
+
 export interface Assets {
   created_at: Generated<Timestamp>
   current_version: number
@@ -240,6 +248,7 @@ export interface DB {
   access_grants: AccessGrants
   access_request_people: AccessRequestPeople
   access_requests: AccessRequests
+  access_resets: AccessResets
   asset_versions: AssetVersions
   assets: Assets
   books_accounts: BooksAccounts

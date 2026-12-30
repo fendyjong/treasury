@@ -7,8 +7,10 @@ import 'server-only'
 import { AccessDenied, requireUser } from './check'
 import { steps } from './request-kinds'
 import { ANSWER_TIME, outcome, SILENCE_TIME, tally, type Asked, type Outcome } from './request-outcome'
+import { isAlive } from './reset'
 
-// This module and `check.ts`, `request-kinds.ts` and `succession.ts` import each other. None uses another while it loads.
+// This module and `check.ts`, `request-kinds.ts`, `succession.ts` and `reset.ts` import each other. None uses another
+// while it loads.
 
 export type Trx = Transaction<DB>
 export type Request = Selectable<AccessRequests>
@@ -22,7 +24,7 @@ export type RequestDetail = {
   own?: boolean
 }
 
-/** A refusal with its screen text: a key of the namespace `people`, or `taxpayers.nameLength` of `access`. */
+/** A refusal with its screen text: a key of `people`, `taxpayers.nameLength` of `access`, or a `reset.` key of `account`. */
 export class Refusal extends Error {
   readonly key: string
 
@@ -112,6 +114,30 @@ async function close(trx: Trx, request: Request, outcome: Outcome, actor: string
     .execute()
   const subject = request.subject_user_id
   await writePeopleEvent(trx, { kind: 'request_closed', actor, subject, detail: about(request, { outcome }) })
+}
+
+/**
+ * Closes the open requests of a kind about a user, or only the one with the id, and gives the ids of those it closed. The
+ * caller has asked who may do that.
+ */
+export async function closeOpen(
+  trx: Trx,
+  { kind, subject, id }: { kind: string; subject: string; id?: string },
+  outcome: Outcome,
+  actor: string | null
+) {
+  const open = await trx
+    .selectFrom('access_requests')
+    .selectAll()
+    .where('kind', '=', kind)
+    .where('subject_user_id', '=', subject)
+    .where('closed_at', 'is', null)
+    .$if(id !== undefined, (query) => query.where('id', '=', id!))
+    .orderBy('created_at')
+    .forUpdate()
+    .execute()
+  for (const request of open) await close(trx, request, outcome, actor)
+  return open.map((request) => request.id)
 }
 
 /** Carries the step out; false, with nothing changed, when it can no longer be. */
@@ -224,9 +250,10 @@ async function change(id: string, run: (trx: Trx, request: Request, user: string
   })
 }
 
-/** For one of the people asked, once. */
-export function answer(id: string, given: 'approve' | 'refuse') {
+/** For one of the people asked, once. A `sign_in_reset` is answered through `reset.ts` only, which asks for the code. */
+export function answer(id: string, given: 'approve' | 'refuse', throughReset = false) {
   return change(id, async (trx, request, user) => {
+    if (request.kind === 'sign_in_reset' && !throughReset) throw new AccessDenied('a reset needs its code')
     const { numUpdatedRows } = await trx
       .updateTable('access_request_people')
       .set({ answer: given, answered_at: sql`now()` })
@@ -336,7 +363,10 @@ export type OpenRequest = {
 /** The day of a time, in UTC. */
 export const dayOf = (time: Date) => time.toISOString().slice(0, 10)
 
-/** The open requests that wait for the signed-in user, are about them, or were made by them, newest first. */
+/**
+ * The open requests that wait for the signed-in user, are about them, or were made by them, newest first. A
+ * `sign_in_reset` about them is among these for as long as it could still lead to a new sign-in, also when it is closed.
+ */
 export async function openRequests(): Promise<OpenRequest[]> {
   const { id: user } = await requireUser()
   const rows = await db
@@ -344,18 +374,30 @@ export async function openRequests(): Promise<OpenRequest[]> {
     .leftJoin('users as proposer', 'proposer.id', 'proposer_user_id')
     .selectAll('access_requests')
     .select('proposer.display_name as proposer_name')
-    .where('closed_at', 'is', null)
     .where((eb) =>
       eb.or([
-        eb('proposer_user_id', '=', user),
-        eb('subject_user_id', '=', user),
-        eb.exists(
-          eb
-            .selectFrom('access_request_people')
-            .select('user_id')
-            .whereRef('request_id', '=', 'access_requests.id')
-            .where('user_id', '=', user)
-            .where('answer', 'is', null)
+        eb('closed_at', 'is', null).and(
+          eb.or([
+            eb('proposer_user_id', '=', user),
+            eb('subject_user_id', '=', user),
+            eb.exists(
+              eb
+                .selectFrom('access_request_people')
+                .select('user_id')
+                .whereRef('request_id', '=', 'access_requests.id')
+                .where('user_id', '=', user)
+                .where('answer', 'is', null)
+            ),
+          ])
+        ),
+        eb('subject_user_id', '=', user).and(
+          eb.exists(
+            eb
+              .selectFrom('access_resets')
+              .select('request_id')
+              .whereRef('request_id', '=', 'access_requests.id')
+              .where(isAlive)
+          )
         ),
       ])
     )

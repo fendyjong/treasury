@@ -100,14 +100,16 @@ the link. They then see that one machine only.
 Tailscale account of their own is not in your list: they remove it in their own console, or you end the share of `treasury`
 with them and make a new one. Then the user signs in to treasury on another device.
 
-When the authenticator was on the lost phone, their sign-in has to be reset. This prints a new setup code, and ends every
-sign-in of that user:
+When the authenticator was on the lost phone, their sign-in has to be reset. They ask for that themselves on the page
+`/sign-in/reset`, and the people related to them approve it. When that does not help, this prints a new setup code, and
+ends every sign-in of that user:
 
 ```bash
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts reset --username <user name>
 ```
 
-It refuses while another user could approve the reset; the page for that comes with issue #15.
+It works when no user is left who could approve the reset, or when a request for it was not approved within 14 days of being
+asked and the user did not stop it, and then for 30 days. Otherwise it refuses.
 
 **The page cannot be reached and Tailscale's volume or key is lost.** Nothing of treasury is lost. In this order:
 
@@ -224,7 +226,8 @@ A restore puts the whole of treasury back to the time of the backup: **whatever 
 page.** The present database is kept under the name `treasury_before` until the next update or restore.
 
 **What was taken away since then counts again too:** a user who was switched off, access that was taken back, a sign-in that
-was reset. Do each of these again right after the restore.
+was reset, a password or an authenticator that was changed, a reset that was stopped. Do each of these again right after
+the restore.
 
 **On the same server:**
 

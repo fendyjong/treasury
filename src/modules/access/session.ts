@@ -11,7 +11,8 @@ import { sessionCookie, sessionCookieOptions } from './session-cookie'
 
 export type User = { id: string; username: string; displayName: string; householdId: string; locale: Locale }
 
-const hashToken = (token: string) => createHash('sha256').update(token).digest()
+/** What the database holds of the token of a cookie. */
+export const hashToken = (token: string) => createHash('sha256').update(token).digest()
 
 /** Adds a session and returns the token for its cookie. */
 export async function createSession(on: Kysely<DB>, user_id: string) {
