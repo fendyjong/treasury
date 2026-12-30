@@ -139,6 +139,32 @@ test('an asset from its purchase to its sale, with its files, a payment and an a
   await expect(row).toContainText('900.000,00')
 })
 
+test('on a phone the fields of a new asset are as wide as the screen and stay in view beside the lines', async ({
+  page,
+}) => {
+  const books = await openBooks(page, await createUser())
+  await page.setViewportSize({ width: 375, height: 800 })
+  const entry = await fillEntry(page, books, '2023-03-01', 'Beli tanah', [
+    { account: '1500 Aset tetap', debit: '5' },
+    { account: '1000 Kas', credit: '5' },
+  ])
+  await entry.getByLabel('Aset', { exact: true }).selectOption({ label: 'Aset baru' })
+  const scrolled = (left: number) =>
+    entry.getByRole('table').evaluate((table, left) => {
+      const box = table.parentElement!.parentElement!
+      box.scrollLeft = left
+      return box.scrollLeft
+    }, left)
+  const name = entry.getByLabel('Nama aset')
+  for (const left of [0, 200]) {
+    expect(await scrolled(left)).toBe(left)
+    const { x, width } = (await name.boundingBox())!
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(x + width).toBeLessThanOrEqual(375)
+    expect(width).toBeGreaterThan(280)
+  }
+})
+
 test('files: a wrong one does not stop the others, a removal asks first, and who only views gets no button', async ({
   page,
   browser,

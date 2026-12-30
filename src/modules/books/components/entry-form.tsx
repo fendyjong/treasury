@@ -44,6 +44,11 @@ const empty: Line = { account: '', debit: '', credit: '', memo: '', asset: '' }
 const NEW = 'new'
 /** The kit's `Input` puts its classes around the field, not on it. */
 const amountField = '[&_input]:text-right [&_input]:tabular-nums'
+/**
+ * As wide as the part of the table that is seen, and in view while the table scrolls sideways: `cqw` measures the box
+ * that scrolls, less the padding the kit gives a cell that is the first and the last of its row.
+ */
+const visiblePart = 'sticky left-2 w-[calc(100cqw-1rem)] sm:left-1 sm:w-[calc(100cqw-0.5rem)]'
 
 /** The journal form. A page gives it the version as its `key`, so that it starts again from each saved version. */
 export function EntryForm({ action, taxpayer, currency, accounts, choice, date, entry }: Props) {
@@ -106,7 +111,7 @@ export function EntryForm({ action, taxpayer, currency, accounts, choice, date, 
         </Field>
       </div>
 
-      <Table dense grid>
+      <Table dense grid className="@container">
         <TableHead>
           <TableRow>
             <TableHeader>{t('entry.account')}</TableHeader>
@@ -188,29 +193,31 @@ export function EntryForm({ action, taxpayer, currency, accounts, choice, date, 
               {choice?.accounts.includes(account) && (
                 <TableRow>
                   <TableCell colSpan={5}>
-                    <div className="space-y-4">
-                      <Select
-                        className="sm:max-w-md"
-                        aria-label={t('line.asset')}
-                        value={asset}
-                        onChange={(event) => change(key, { asset: event.target.value })}
-                      >
-                        <option value="">{t('line.noAsset')}</option>
-                        {choice.mayCreate && <option value={NEW}>{t('line.newAsset')}</option>}
-                        {choice.assets
-                          .filter(({ id, readable }) => readable || id === named)
-                          .map(({ id, label }) => (
-                            <option key={id} value={id}>
-                              {label}
-                            </option>
-                          ))}
-                      </Select>
-                      {asset === NEW && (
-                        <AssetFields
-                          values={unmade}
-                          onChange={(changed) => change(key, { unmade: { ...unmade, ...changed } })}
-                        />
-                      )}
+                    <div className={visiblePart}>
+                      <div className="space-y-4">
+                        <Select
+                          className="sm:max-w-md"
+                          aria-label={t('line.asset')}
+                          value={asset}
+                          onChange={(event) => change(key, { asset: event.target.value })}
+                        >
+                          <option value="">{t('line.noAsset')}</option>
+                          {choice.mayCreate && <option value={NEW}>{t('line.newAsset')}</option>}
+                          {choice.assets
+                            .filter(({ id, readable }) => readable || id === named)
+                            .map(({ id, label }) => (
+                              <option key={id} value={id}>
+                                {label}
+                              </option>
+                            ))}
+                        </Select>
+                        {asset === NEW && (
+                          <AssetFields
+                            values={unmade}
+                            onChange={(changed) => change(key, { unmade: { ...unmade, ...changed } })}
+                          />
+                        )}
+                      </div>
                     </div>
                   </TableCell>
                 </TableRow>
