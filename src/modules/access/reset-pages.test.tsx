@@ -200,6 +200,11 @@ test('the account page has both forms and the way to a reset, for the signed-in 
   expect(page.match(/name="currentPassword"/g)).toHaveLength(2)
   expect(page.match(/name="currentCode"/g)).toHaveLength(2)
   expect(page.match(/name="key"/g)).toHaveLength(1)
+  // Only the form has the name: a section with the same one would be announced twice.
+  expect(page.match(/aria-label="[^"]*"/g)).toEqual([
+    'aria-label="Change the password"',
+    'aria-label="Change the authenticator"',
+  ])
   expect(page).toContain('href="/sign-in/reset"')
   newBrowser()
   await expect(AccountPage()).rejects.toThrow('redirect to /sign-in')

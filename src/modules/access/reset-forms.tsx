@@ -47,7 +47,14 @@ export function FinishForm({ username, start }: { username: string; start: NewKe
   const t = useTranslations('account.reset')
   const setup = useTranslations('access.setup')
   const [answer, submit, pending] = useActionState(finishReset, null)
-  const error = answer ? (answer.error === 'ended' ? t('ended') : setup(answer.error)) : undefined
+  if (answer?.error === 'ended')
+    return (
+      <>
+        <FormError text={t('ended')} />
+        <StartAgainForm />
+      </>
+    )
+  const error = answer ? setup(answer.error) : undefined
   return <SetupLastStep action={submit} pending={pending} hidden={{ username }} start={start} error={error} />
 }
 
