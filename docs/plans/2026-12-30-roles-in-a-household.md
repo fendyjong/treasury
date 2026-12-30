@@ -32,10 +32,10 @@
 - Whatever counts a household's able admins holds that household's row (`for no key update`), locked after every row of `users` the step locks.
 - Permission is asked before a lock is held; `setRole` reads the actor and the subject again under the lock.
 - A user is stored as `reader` unless the role is given; `init` and whoever starts a household are `admin`; whoever joins one is `reader` there.
-- A test about a user of another household, a private record or a refusal is never weakened. An expectation changes only where the spec's §3 or §4 changes the answer.
-- The screen text of the spec's §6 and of its amendment 4 is exact. No component holds a literal text.
+- A test about a user of another household, a private record or a refusal is never weakened. An expectation changes only where the spec's §3 or §4, or in the sweep its amendment 5, changes the answer.
+- The screen text of the spec's §6 and of its amendment 4 is exact, and in the sweep that of amendment 5, which replaces the Indonesian `handOver.confirm` of amendment 4. No component holds a literal text.
 - A button that waits for an answer is `PendingButton`, never a `disabled` one. No API and no route. No new library.
-- The lines of `docs/circuit/` that the spec replaces are on the branch already; only the line of `books.md` in Task 2 changes.
+- The lines of `docs/circuit/` that the spec replaces are on the branch already; only the line of `books.md` in Task 2 changes, and in the sweep two rulings of `access.md`, as amendment 5 words them: `cites '#63'` then prints nine lines and two rows.
 - #46 changes pages, `accounts.ts` and `entries.ts` of `books` at the same time: in those files change nothing but what a patch here has.
 - Nobody weakens, excludes or lowers a security check.
 
