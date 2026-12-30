@@ -13,8 +13,8 @@
 
 ## Global Constraints
 
-- Spec check: 1 mismatches the code settles, 4 decisions, at 16884d0
-- The parts of #46 were read on its branch at 43ecaf8. No lap starts before #46 is on `main` and `main` is merged in; then this check is held once more.
+- Spec check: 1 mismatches the code settles, 4 decisions, at 1c5f808
+- The plan was first written against #46's branch at 43ecaf8. #46 is on `main` since 6a0d304, merged in at 1c5f808; there the check was held once more and every diff below applies as it is.
 - Spec mismatch: the spec writes the month labels with `Intl.DateTimeFormat(locale, { month: 'short' })`; the code has the rule that a date is always shown with an explicit time zone (docs/development.md, "A date or time is always shown with an explicit time zone"); the plan follows the code and adds `timeZone: 'UTC'`, as §2 does for the days.
 - Spec decision: the balances. §4 has three columns, account, now and last year, in a third of the page from `lg`, and lets a wide table scroll. Seen in Chromium with amounts in the billions: at 1440 px last year's amount is cut in the middle, so `Rp 5.958.000.000,00` reads as `Rp 5.958`; at 1024 px this year's amount is cut too; at 375 px last year's is. Nothing shows that the table scrolls. Options: (a) last year's amount under this year's in one column, with both heads under each other, and three blocks in a row only from `xl`, two from `lg`: every amount is whole at 375, 1024 and 1440 px; at 1024 px the quick links stand alone in a second row; (b) the spec's columns, with the balances over the whole width; (c) as the spec says. The racer recommends (a). — decided: (a) (brainstormer, from §4 "nothing runs off the page"; amendment 2, v5)
 - Spec decision: the total inside the ring. The drawing has the total of the expenses in the middle of the ring; §5 gives `RingChart` only its parts and says nothing of a total. The total also differs from the box "Expenses" when an account is below zero, because such an account is not in the ring. Options: (a) no total: the box above has it; (b) the total of the parts in the middle, in small type. The racer recommends (a). — decided: (b), as the property `total` of `RingChart`, a text ready to show (brainstormer, from the drawing the owner chose, `prototype/dashboard.html`; amendment 2, v5)
@@ -34,7 +34,7 @@
 
 **While a lap runs:** a driver runs only the commands its task names, never `npm run check` or the whole of `npm run test:e2e`. A worktree without `node_modules` gets it from `npm ci`, and `src/db/types.ts` is in the repository. `npx prettier --write <file>` puts imports and classes in the project's order.
 
-**The code was run as a whole before this plan was written**, on a throwaway copy of #46's branch: lint, types, the unit tests named here and the browser test `home` passed. Playwright looks for its arguments in the whole path of a file, so `home` alone matches every file under `/home`: name the files with `.spec.ts`.
+**The code was run as a whole before this plan was written**, on a throwaway copy of the branch: lint, types, the unit tests named here and the browser test `home` passed. Playwright looks for its arguments in the whole path of a file, so `home` alone matches every file under `/home`: name the files with `.spec.ts`.
 
 **For the racer, not for a driver** (the director's orders): push early and open a draft pull request; look at the page at 375, 1024 and 1440 px, light and dark, with amounts in the billions and with empty books, before review #1; ask the director for the landing order before the last full review; when `main` moves, merge it in, never rebase; run `scan-public.sh` before every push and every public text; one full check at a time.
 
