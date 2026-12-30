@@ -9,19 +9,19 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/50#issuecomment-8209561942 (version 6, Amendment 1 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/50#issuecomment-8209561942 (version 7, Amendments 1 and 2 included)
 
 ## Global Constraints
 
-- Spec check: 5 mismatches the code settles, 3 decisions, at 71743b8 (`main`), with #49 at 4b72abb and the patches of its sweep; held once more when #49 is on `main`
+- Spec check: 5 mismatches the code settles, 3 decisions, at 71743b8 (`main`), with #49 at 3f3cea5; held once more when #49 is on `main`
 - Spec mismatch: the spec says (Amendment 1) that a proposing `run` gives `{ sent: { error: 'wrong input' } }` for a wrong input it finds itself; the code has `false` for that since the sweep of #49, and `callTool` answers it with the same words (src/modules/assistant/tools.ts, the type `Tool` and `callTool`); the plan follows the code.
 - Spec mismatch: the spec says that `description`, `memo`, `name`, `number` and `notes` are cut to their lengths; the code has both actions trim a text with `cleanText` before they measure it (src/modules/books/entries.ts:165, src/modules/documents/documents.ts:185); the plan follows the code: trimmed first, then cut, by characters as there.
 - Spec mismatch: the spec says `proposalOf(word: string | undefined)`; the code has an address give a list when a name stands there twice (`string | string[] | undefined`, src/app/(app)/documents/new/page.tsx:9); the plan follows the code: it takes any value, and a list names no proposal.
 - Spec mismatch: the spec says a kit `Link`; the code has `TextLink`, the kit's link inside a text, wherever a link stands in a `Text` (src/components/catalyst/text.tsx:14, src/app/(app)/books/page.tsx:18); the plan follows the code.
 - Spec mismatch: the spec says nothing about a page that goes from one address to another while it is open; the code has forms that keep their first values for as long as they stand, and a page that gives `EntryForm` a `key` to start it again (src/modules/books/components/entry-form.tsx:53); the plan follows the code: both forms get the word as their `key`.
-- Spec decision: the spec has `debit` and `credit` that `parseAmount` refuses left empty and counted as left out. It refuses zero and an empty text too, and #49's tool `entry` shows the model `"0.00"` on the other side of every line, so a model that writes lines the same way gets "Some fields were left empty" on a proposal that lacks nothing. The code below counts an empty text, also of a date or an account, as not given, and zero as left out, as the spec's letter has it. Recommended: zero counts as not given too, and the field stays empty. — decided: open
-- Spec decision: the spec cuts a long text and does not say whether `empty` tells of it, though §2 says that `empty` tells of anything left out. So a document's number of 120 characters arrives as 100 without a word. The code below does not tell. Recommended: a text that is too long counts as left out, and what fits stays in the field; or leave it as it is. — decided: open
-- Spec decision: Amendment 1 has `fits` check only that a line is an object of strings, which leaves open what a field does that a line does not have, such as `account` or `asset`. The code below answers `wrong input`, as `inputOf` does for an unknown name beside the lines, so the model can correct itself; the other way is to ignore it in silence. Recommended: `wrong input`. — decided: open
+- Spec decision: the spec has `debit` and `credit` that `parseAmount` refuses left empty and counted as left out. It refuses zero and an empty text too, and #49's tool `entry` shows the model `"0.00"` on the other side of every line, so a model that writes lines the same way would get "Some fields were left empty" on a proposal that lacks nothing. — decided: a zero, like an empty text, is not given: the field stays empty and is not counted as left out (brainstormer, from §2 and #49's tool `entry`; Amendment 2)
+- Spec decision: the spec cuts a long text and does not say whether `empty` tells of it, though §2 says that `empty` tells of anything left out. — decided: it counts as left out, and what fits stays in the field (brainstormer, from §2; Amendment 2)
+- Spec decision: Amendment 1 has `fits` check only that a line is an object of strings, which leaves open what a field does that a line does not have, such as `account` or `asset`. — decided: `wrong input`, as `inputOf` answers an unknown name, so that the model can correct itself (brainstormer, from §3 and `inputOf` of `tools.ts`; Amendment 2)
 - The assistant may only propose. Nothing is stored in `books`, `documents`, `assets` or `access` until the user has seen the form and saved it, and saving goes through the same checks as a form filled in by hand. Not edited: `saveEntry`, `saveDocument`, `DocumentForm` and every rule of saving.
 - A proposal cannot name books, accounts or documents that the user may not use; what stands in a record or in the model's answer cannot fill in or send a form by itself; a link or a changed address cannot fill in a form for somebody else; amounts and days arrive in the form exactly as proposed or not at all. Each has its test.
 - The proposing tools send the model nothing from the books: only `{"shown":true,"left_empty":<count>}` or an error.
@@ -135,9 +135,15 @@ test('an entry is proposed with the ids of its accounts and its amounts, and the
 })
 
 test('what is not given stays empty and is not counted as left out', async () => {
-  expect(await entry({ lines: [{}, { debit: '', account_code: '' }] })).toEqual({
+  const zeros = ['0', '0.00', '0,0', ' 000 ']
+  const lines = [
+    {},
+    { debit: '', account_code: '', memo: ' ' },
+    ...zeros.map((zero) => ({ debit: zero, credit: zero })),
+  ]
+  expect(await entry({ date: '', lines })).toEqual({
     sent: sent(0),
-    proposal: { form: 'entry', taxpayer, date: '', description: '', lines: [blank, blank], empty: false },
+    proposal: { form: 'entry', taxpayer, date: '', description: '', lines: lines.map(() => blank), empty: false },
   })
 })
 
@@ -154,20 +160,27 @@ test('an account that is unknown, archived or closed to the user is left empty',
 })
 
 test('an amount or a day arrives as it was proposed, or not at all', async () => {
-  const wrong = ['1.500.000', '1,500', '-5', '1e3', 'Rp 5', '5.001', '99999999999999']
+  const wrong = ['1.500.000', '1,500', '0.001', '-5', '1e3', 'Rp 5', '5.001', '99999999999999']
   const lines = wrong.flatMap((amount) => [{ debit: amount }, { credit: amount }])
   expect(await entry({ date: '2026-02-30', lines })).toMatchObject({
-    sent: sent(15),
+    sent: sent(17),
     proposal: { date: '', lines: lines.map(() => blank), empty: true },
   })
 })
 
-test('texts are cut to what the form takes, by characters', async () => {
+test('a text is cut to what the form takes, by characters, and that is told', async () => {
   const long = '😀'.repeat(1001)
-  const { proposal } = await entry({ description: long, lines: [{ memo: long }] })
-  expect(proposal).toMatchObject({ description: '😀'.repeat(500), lines: [{ memo: '😀'.repeat(200) }], empty: false })
-  const { proposal: document } = await paper({ taxpayer, name: long, number: long, notes: long })
-  expect(document).toMatchObject({ name: '😀'.repeat(100), number: '😀'.repeat(100), notes: '😀'.repeat(1000) })
+  const some = (count: number) => '😀'.repeat(count)
+  expect(await entry({ description: long, lines: [{ memo: long }] })).toMatchObject({
+    sent: sent(2),
+    proposal: { description: some(500), lines: [{ memo: some(200) }], empty: true },
+  })
+  expect(await paper({ taxpayer, name: long, number: long, notes: long })).toMatchObject({
+    sent: sent(3),
+    proposal: { name: some(100), number: some(100), notes: some(1000), empty: true },
+  })
+  const fitting = { description: ` ${some(500)} `, lines: [{ memo: some(200) }] }
+  expect(await entry(fitting)).toMatchObject({ sent: sent(0), proposal: { description: some(500), empty: false } })
 })
 
 test('an entry has 1 to 100 lines, each with the fields of a line and no other', async () => {
@@ -329,10 +342,7 @@ export type AskedDocument = {
   old?: boolean
 } & Partial<Record<'name' | 'number' | 'issued_on' | 'expires_on' | 'notes', string>>
 
-/** Without the spaces around it, and no longer than its form takes. */
-const cut = (text: string | undefined, length: number) => [...cleanText(text ?? '')].slice(0, length).join('')
-
-/** Counts what was given and is left out because it breaks its rule. */
+/** Counts the fields of which something was given and left out. */
 function checker() {
   let left = 0
   return {
@@ -343,9 +353,17 @@ function checker() {
       if (!kept) left += 1
       return kept || ''
     },
+    /** A text without the spaces around it, and no longer than its form takes. */
+    cut(text: string | undefined, length: number) {
+      const characters = [...cleanText(text ?? '')]
+      if (characters.length > length) left += 1
+      return characters.slice(0, length).join('')
+    },
     left: () => left,
   }
 }
+/** A zero stands for no amount, as on the other side of a line that is read. */
+const given = (amount?: string) => (/^0+([.,]0{1,2})?$/.test(amount?.trim() ?? '') ? '' : amount)
 const day = (text: string) => (isDay(text) ? text : null)
 
 /** The model is told nothing of the books, only how many fields were left empty. */
@@ -365,7 +383,7 @@ export async function proposeEntry({ taxpayer, date, description, lines }: Asked
   if (lines.length === 0 || lines.length > 100) return false
 
   const ids = new Map((await accountsToPropose(taxpayer)).map(({ code, id }) => [code, id]))
-  const { keep, left } = checker()
+  const { keep, cut, left } = checker()
   const proposal = {
     form: 'entry' as const,
     taxpayer,
@@ -373,8 +391,8 @@ export async function proposeEntry({ taxpayer, date, description, lines }: Asked
     description: cut(description, 500),
     lines: lines.map(({ account_code, debit, credit, memo }) => ({
       account: keep(account_code, (code) => ids.get(code)),
-      debit: keep(debit, parseAmount),
-      credit: keep(credit, parseAmount),
+      debit: keep(given(debit), parseAmount),
+      credit: keep(given(credit), parseAmount),
       memo: cut(memo, 200),
     })),
   }
@@ -388,7 +406,7 @@ export async function proposeDocument({ taxpayer, household, ...asked }: AskedDo
   const side: Side = taxpayer !== undefined ? { taxpayer } : { household: (await requireUser()).householdId }
   if ((await nameToAddTo(side)) === null) return null
 
-  const { keep, left } = checker()
+  const { keep, cut, left } = checker()
   const proposal = {
     form: 'document' as const,
     ...side,
@@ -707,8 +725,10 @@ Make each break, run the task's tests, quote the failure, and put the file back.
 2. In `proposeEntry` drop the check of `books.entry.create`. Expect "nothing is proposed for books where the user may add no entry" to fail.
 3. In `proposeEntry` write `debit: debit ?? ''`. Expect "an amount or a day arrives as it was proposed, or not at all" to fail.
 4. There too write `date: date ?? ''`. Expect the same test to fail.
-5. In `proposeDocument` drop the line with `nameToAddTo`. Expect "a document needs a kind that there is and one side" to fail.
-6. In `conversationOf` of `conversations.ts`, for the moment only, drop the filter on the user. Expect "a word gives a proposal to the user whose conversation holds it" to fail.
+5. In `checker` drop `left += 1` in `cut`. Expect "a text is cut to what the form takes" to fail.
+6. In `proposeEntry` write `keep(debit, parseAmount)`, without `given`. Expect "what is not given stays empty" to fail.
+7. In `proposeDocument` drop the line with `nameToAddTo`. Expect "a document needs a kind that there is and one side" to fail.
+8. In `conversationOf` of `conversations.ts`, for the moment only, drop the filter on the user. Expect "a word gives a proposal to the user whose conversation holds it" to fail.
 
 - [ ] **Step 5: Commit**
 
