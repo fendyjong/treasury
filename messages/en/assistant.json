@@ -1,6 +1,6 @@
 {
   "title": "Assistant",
-  "privacy": "Only providers that keep nothing and train on nothing are used. What you ask leaves the home server; everything else stays here.",
+  "privacy": "Only providers that keep nothing and train on nothing are used. What you ask, and the records the assistant reads to answer it, leave the home server; the numbers and notes of documents are never sent. Everything else stays here.",
   "noKey": "This household has no assistant yet. Enter an OpenRouter key to switch it on.",
   "key": {
     "label": "OpenRouter key",
@@ -28,5 +28,45 @@
     "title": "What was spent",
     "none": "Nothing was spent yet.",
     "total": "Total"
+  },
+  "ask": {
+    "label": "Your question",
+    "send": "Ask",
+    "working": "Looking for the answer…",
+    "empty": "Write a question first.",
+    "tooLong": "A question has at most 4,000 characters.",
+    "failed": "The assistant did not answer. Nothing was stored. Try again.",
+    "busy": "The provider is busy. Try again in a moment.",
+    "noCredits": "The OpenRouter account has no credit left.",
+    "noProvider": "No provider that keeps nothing answered for this model. Try again, or pick another model.",
+    "tooManySteps": "This question needs too many steps. Try a narrower one.",
+    "full": "This conversation has become too long. Start a new one.",
+    "changed": "This conversation changed in another window. Reload the page and ask again.",
+    "unreadable": "This conversation can no longer be opened because the server's key changed. You can delete it."
+  },
+  "chat": {
+    "you": "You"
+  },
+  "conversations": {
+    "title": "Your conversations",
+    "none": "No conversations yet.",
+    "unreadable": "A conversation that cannot be opened",
+    "delete": "Delete",
+    "deleteConfirm": "Delete this conversation? This cannot be undone."
+  },
+  "read": {
+    "title": "Read:",
+    "noLonger": "a record you can no longer see",
+    "list_taxpayers": "the list of taxpayers",
+    "list_accounts": "the accounts of {taxpayer}",
+    "journal": "the journal of {taxpayer}, {period}",
+    "entry": "one journal entry of {taxpayer}",
+    "ledger": "the ledger of {account} of {taxpayer}, {period}",
+    "report": "{report} of {taxpayer}, {period}",
+    "asset_list": "the list of assets of {taxpayer}, {year}",
+    "list_documents": "the list of documents",
+    "allTime": "all time",
+    "from": "from {from}",
+    "until": "until {to}"
   }
 }
