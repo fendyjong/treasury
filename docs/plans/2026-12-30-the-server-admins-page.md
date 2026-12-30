@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, Kysely on PostgreSQL, next-intl, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/65#issuecomment-8220201991 (version 11; amendments 1 to 4 override the body)
+**Spec:** https://github.com/fendyjong/treasury/issues/65#issuecomment-8220201991 (version 12; amendments 1 to 5 override the body)
 
 ## Global Constraints
 
@@ -19,11 +19,12 @@
 - Spec decision: whether the page resets the sign-in of somebody of the server admin's own household, on which the spec said two things — decided: no; `resetNow` answers `denied` for a user of the actor's household, the button is not shown for one, and the sector's line stays as it is (brainstormer, from the owner's ruling that in their own household a server admin has the powers of their role there, no more and no less; amendment 3)
 - Spec decision: whether an objection may be overruled after the person has changed household — decided: no; an objection counts only while the request's `household_id` is the user's present household, for both kinds, in `everyone()` and in `overrule` under the lock (brainstormer, from the owner's ruling that only the step that was objected to is overruled; amendment 3)
 - Amendment 4: the first user of a household that a server admin starts has `added_by` set to that server admin, until the user has set up; #82 and #87 tell by it whether an admin has ever set up.
+- Amendment 5, from review #1: the notice of a reset stays for its 30 days when the server admin or the person is deleted, with the names from the event; `--off` is refused for every command but `server-admin`.
 - The repository is public: invented examples only. No real name or figure in code, tests, commits or reports.
 - No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`.
 - Every function of `server.ts` that reads or acts calls `requireServerAdmin()` first; no check of `decide.ts` knows the mark, so it opens no book, document or asset. `/server` starts with `const user = await requireUser()` and shows `Denied` without the mark.
 - The page and `server.ts` read nothing but `households`, `users` and `access_requests`.
-- A setup code is in the action's answer only: never in the audit log, a request, a log or an error text. An event's `detail` holds ids, never a name.
+- A setup code is in the action's answer only: never in the audit log, a request, a log or an error text. An event's `detail` holds ids, never a name; `admin_reset` alone also holds the two display names, for its notice (amendment 5).
 - Refusals: `denied` of `access`; `users.usernameTaken`, `users.usernameInvalid`, `users.alreadyOpen`, `requests.failed` and `role.lastAdmin` of `people`; `taxpayers.nameLength` of `access`.
 - An objection may be overruled for 60 days (`SILENCE_TIME`); a notice shows for 30 days, to the person and to every user of the household in the event's detail, and cannot be put away.
 - Indonesian, English and Chinese hold the same keys. The texts are those of the spec's §5, copied exactly.
@@ -39,6 +40,8 @@
 | 1 | 1 | the column, the type and the guard, on which everything rests |
 | 2 | 2 | needs the mark of Task 1; ends with the server's side tested by itself |
 | 3 | 3 | needs the functions of Task 2; the page, its texts, the bars and the documents |
+| 4 | 4 | sweep: the command, the notice of a reset, their tests and the circuit's line |
+| 5 | 5 | sweep: tests of the page only, run on the code of lap 4 |
 
 ### Task 1: The mark, the command and its guard
 
@@ -2372,4 +2375,460 @@ Run `npm run test:e2e -- server.spec.ts shell.spec.ts`; every test passes.
 
 ```bash
 git commit -m "feat: the page Server, and the notices of what a server admin did (#65)"
+```
+
+## Sweep
+
+From review #1 at c93645b and amendment 5 of the spec.
+
+### Task 4: The command, the notice of a reset and the circuit's line
+
+**Files:**
+- Modify: `scripts/admin.ts`
+- Modify: `src/modules/access/server.ts`
+- Modify: `src/modules/access/people-data.ts`
+- Modify: `src/modules/access/requests.ts`
+- Modify: `docs/circuit/sectors/access.md`
+- Test: `scripts/admin.test.ts`
+- Test: `src/modules/access/server.test.ts`
+
+**Interfaces:**
+- Depends: 1, 2
+- Model: cheapest
+- Consumes: `serverAdmin` and `run` of `scripts/admin.ts` from Task 1; `resetNow`, `overrule`, `everyone` and `byServer()` from Task 2.
+- Produces: nothing another file sees. `byServer()` gives the same fields.
+
+The code was run before this plan was written. Copy each patch out of this brief by a script, not by retyping, and apply it with `git apply`.
+
+- [ ] **Step 1: Apply the tests only**
+
+````diff
+diff --git a/scripts/admin.test.ts b/scripts/admin.test.ts
+index b68eb89..a6d8a6b 100644
+--- a/scripts/admin.test.ts
++++ b/scripts/admin.test.ts
+@@ -97,6 +97,8 @@ test.each([
+   ['no command', [], 'usage:'],
+   ['server-admin without a user', ['server-admin', '--off'], 'missing'],
+   ['an unknown option', ['reset', '--user', 'budi'], '--user'],
++  ['--off for init', ['init', '--off'], '--off belongs to server-admin'],
++  ['--off for reset', ['reset', '--username', 'budi', '--off'], '--off belongs to server-admin'],
+ ])('refuses %s', async (_, args, reason) => {
+   const { status, stderr } = await admin(...args)
+   expect(status).toBe(1)
+diff --git a/src/modules/access/server.test.ts b/src/modules/access/server.test.ts
+index c419530..55b156b 100644
+--- a/src/modules/access/server.test.ts
++++ b/src/modules/access/server.test.ts
+@@ -10,7 +10,15 @@ import { object } from './requests'
+ import { everyone, overrule, resetNow, startFor } from './server'
+ import * as actions from './server-actions'
+ import { finishSetup } from './sign-in'
+-import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
++import {
++  addAbleUser,
++  addHousehold,
++  addTaxpayerOf,
++  addUser,
++  connectionsWait,
++  newBrowser,
++  signInAs,
++} from './test-support'
+ import { codeAt, newKey, stepAt, toBase32 } from './totp'
+ 
+ vi.mock('next/headers', () => import('./test-support'))
+@@ -65,11 +73,15 @@ const finish = (username: string, setupCode: string) => {
+   return finishSetup(null, form)
+ }
+ 
+-/** A step against a user which the proposer asked for and the user stopped so many days ago. Ani is signed in after it. */
+-async function objected(subject: string, what: 'off' | 'take', { proposer = joko, days = 0 } = {}) {
++/**
++ * A step against a user which the proposer asked for and the user stopped so many days ago. `gone`: the proposer was
++ * switched off in between. Ani is signed in after it.
++ */
++async function objected(subject: string, what: 'off' | 'take', { proposer = joko, days = 0, gone = false } = {}) {
+   const { username } = (await user(subject))!
+   await signInAs(proposer)
+   await (what === 'off' ? proposeSwitch(username, 'off') : proposeRoleTake(username))
++  if (gone) await change(proposer, { switched_off_at: new Date() })
+   await signInAs(subject)
+   const { id } = (await requests()).find(({ closed_at }) => !closed_at)!
+   await object(id)
+@@ -271,15 +283,19 @@ test('a reset clears the sign-in, ends the sessions and the resets, and gives a
+   expect(await db.selectFrom('sign_in_attempts').selectAll().execute()).toEqual([])
+   expect(await requests()).toMatchObject([{ id: request_id, outcome: 'lapsed' }])
+   expect((await db.selectFrom('access_resets').select('ended_at').executeTakeFirstOrThrow()).ended_at).not.toBeNull()
+-  expect(await events('admin_reset')).toEqual([['admin_reset', ani, budi, { household }]])
++  expect(await events('admin_reset')).toEqual([
++    ['admin_reset', ani, budi, { household, person: 'Budi Contoh', by: 'Ani Contoh' }],
++  ])
+   expect(JSON.stringify(await db.selectFrom('access_events').selectAll().execute())).not.toContain(code)
+   await expect(finish('budi', code)).rejects.toThrow('redirect to /')
+ })
+ 
+ test('a new code for a user who never set up is a reset like any other', async () => {
+-  const baru = await addUser(household, { username: 'baru', added_by: budi })
++  const baru = await addUser(household, { username: 'baru', display_name: 'Tuti Contoh', added_by: budi })
+   const code = await resetNow(baru)
+-  expect(await events('admin_reset')).toEqual([['admin_reset', ani, baru, { household }]])
++  expect(await events('admin_reset')).toEqual([
++    ['admin_reset', ani, baru, { household, person: 'Tuti Contoh', by: 'Ani Contoh' }],
++  ])
+   await signInAs(budi)
+   expect(await byServer()).toHaveLength(1)
+   await expect(finish('baru', code)).rejects.toThrow('redirect to /')
+@@ -323,6 +339,30 @@ test('an overruling takes the admin role at once, by a request that is made and
+   await expect(overrule(budi, 'take')).rejects.toThrow(AccessDenied)
+ })
+ 
++test('an objection counts also when its proposer was switched off before it, and the request lapsed', async () => {
++  await objected(budi, 'take', { gone: true })
++  expect(await requests()).toMatchObject([{ outcome: 'lapsed' }])
++  const users = (await everyone()).flatMap(({ users }) => users)
++  expect(users.find(({ id }) => id === budi)!.objected).toEqual(['role_take'])
++  await overrule(budi, 'take')
++  expect((await user(budi))!.role).toBe('manager')
++})
++
++test('a server admin who is switched off while an overruling waits changes nothing', async () => {
++  await objected(budi, 'take')
++  const { waiting } = await db.transaction().execute(async (trx) => {
++    await trx.selectFrom('users').select('id').where('id', '=', budi).forUpdate().execute()
++    const waiting = overrule(budi, 'take').catch((error: unknown) => error)
++    await connectionsWait(1)
++    await change(ani, { switched_off_at: new Date() })
++    return { waiting }
++  })
++  expect(await waiting).toMatchObject(key('requests.failed'))
++  expect((await user(budi))!.role).toBe('admin')
++  expect(await requests()).toHaveLength(1)
++  expect(await events('overruled')).toEqual([])
++})
++
+ test('an overruling switches an admin off at once, and the heir follows the only one', async () => {
+   await change(siti, { role: 'manager' })
+   await change(budi, { successor_user_id: joko })
+@@ -477,17 +517,19 @@ describe('what a server admin did is told', () => {
+     ])
+   })
+ 
+-  test('but not the reset by the command on the server, nor one whose user is gone', async () => {
++  test.each([
++    ['person who was reset', () => joko],
++    ['server admin', () => ani],
++  ])('to the household with both names, also when the %s is deleted', async (_, gone) => {
++    await resetNow(joko)
++    await db.deleteFrom('users').where('id', '=', gone()).execute()
++    expect(await told(siti)).toEqual([
++      { kind: 'admin_reset', name: 'Joko Contoh', by: 'Ani Contoh', at: today, own: false },
++    ])
++  })
++
++  test('but not the reset by the command on the server', async () => {
+     await db.insertInto('access_events').values({ kind: 'admin_reset', subject_user_id: budi }).execute()
+-    const detail = JSON.stringify({ household })
+-    const gone = { kind: 'admin_reset', detail }
+-    await db
+-      .insertInto('access_events')
+-      .values([
+-        { ...gone, actor_user_id: ani, subject_user_id: randomUUID() },
+-        { ...gone, actor_user_id: randomUUID(), subject_user_id: siti },
+-      ])
+-      .execute()
+     for (const id of [budi, siti]) expect(await told(id)).toEqual([])
+   })
+ })
+````
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run: `npm test -- scripts/admin.test.ts src/modules/access/server.test.ts`
+Expected: these fail, each on an assertion: `--off for init` and `--off for reset`; the two tests of a reset whose event now holds the names; the two of `to the household with both names`. The two new tests of an overruling pass already, because their code is right; prove each by a change of `server.ts` that is put back at once:
+
+- `.where('outcome', '<>', 'done')` in `objections` becomes `.where('outcome', '=', 'objected')`: `an objection counts also when its proposer was switched off before it` fails.
+- The line `if (made.outcome !== 'done') throw new Refusal('requests.failed')` is removed: `a server admin who is switched off while an overruling waits changes nothing` fails.
+
+After each, `git diff --exit-code -- src/modules/access/server.ts` shows nothing.
+
+- [ ] **Step 3: Apply the code and the circuit's line**
+
+````diff
+diff --git a/docs/circuit/sectors/access.md b/docs/circuit/sectors/access.md
+index 25899a7..4a88e91 100644
+--- a/docs/circuit/sectors/access.md
++++ b/docs/circuit/sectors/access.md
+@@ -45,4 +45,4 @@ Users, sign-in, households, taxpayers, and who may do what.
+ - A request whose `admin_decides` is set is decided by an admin's answer alone, and at once when nobody is asked, as the server admin's overruling is; the mark is set when the request is made and never changed. (#64, #65)
+ - The mark `users.server_admin` is asked only by `requireServerAdmin`; the permission check of `decide.ts` does not know it, so it opens no book, document or asset. (#65)
+ - Taking the admin role away is the request kind `role_take`. (#64)
+-- The setup code of a new user is made by whoever added them or by any admin, of the user's household only. When somebody leaves a household or is switched off, the codes of all its users who have not set up are cleared. (#64)
++- The setup code of a new user is made by whoever added them or by any admin, of the user's household only; and by a server admin on the page Server, for the first user of a household they start and, as a reset, for a user of any household but their own. When somebody leaves a household or is switched off, the codes of all its users who have not set up are cleared. (#64, #65)
+diff --git a/scripts/admin.ts b/scripts/admin.ts
+index 57dffd3..c94d798 100644
+--- a/scripts/admin.ts
++++ b/scripts/admin.ts
+@@ -105,6 +105,7 @@ async function run() {
+   })
+   const command = positionals.length === 1 && { init, reset, 'server-admin': serverAdmin }[positionals[0]]
+   if (!command) throw new Error(USAGE)
++  if (values.off && command !== serverAdmin) throw new Error(`--off belongs to server-admin\n${USAGE}`)
+   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set')
+ 
+   const client = await connect(process.env.DATABASE_URL)
+diff --git a/src/modules/access/people-data.ts b/src/modules/access/people-data.ts
+index 783d07b..faa0520 100644
+--- a/src/modules/access/people-data.ts
++++ b/src/modules/access/people-data.ts
+@@ -59,21 +59,28 @@ export async function resetsToAnswer() {
+ 
+ /**
+  * What server admins did in the last 30 days to the signed-in user or in their household, newest first. The command on the
+- * server has no actor and is not told. A user whom an overruling deleted has their name from its request.
++ * server has no actor and is not told. Somebody who is deleted has their name from the event, or from the request of an
++ * overruling.
+  */
+ export async function byServer() {
+   const { id, householdId } = await requireUser()
+   const rows = await db
+     .selectFrom('access_events')
+-    .innerJoin('users as actor', 'actor.id', 'actor_user_id')
++    .leftJoin('users as actor', 'actor.id', 'actor_user_id')
+     .leftJoin('users as subject', 'subject.id', 'access_events.subject_user_id')
+     .leftJoin('access_requests', (join) =>
+       join.on(sql`access_requests.id`, '=', sql`(access_events.detail ->> 'request')::uuid`)
+     )
+-    .select(['at', 'access_events.subject_user_id', 'actor.display_name as by'])
++    .select(['at', 'access_events.subject_user_id'])
+     .select(sql<'admin_reset' | 'overruled'>`access_events.kind`.as('kind'))
+-    .select(sql<string | null>`coalesce(subject.display_name, access_requests.detail ->> 'person')`.as('name'))
++    .select(sql<string>`coalesce(actor.display_name, access_events.detail ->> 'by')`.as('by'))
++    .select(
++      sql<string>`coalesce(subject.display_name, access_requests.detail ->> 'person', access_events.detail ->> 'person')`.as(
++        'name'
++      )
++    )
+     .where('access_events.kind', 'in', ['admin_reset', 'overruled'])
++    .where('actor_user_id', 'is not', null)
+     .where('at', '>', sql<Date>`now() - interval '30 days'`)
+     .where((eb) =>
+       eb.or([
+@@ -83,9 +90,13 @@ export async function byServer() {
+     )
+     .orderBy('access_events.id', 'desc')
+     .execute()
+-  return rows.flatMap(({ kind, name, by, at, subject_user_id }) =>
+-    name === null ? [] : [{ kind, name, by, at: dayOf(at), own: subject_user_id === id }]
+-  )
++  return rows.map(({ kind, name, by, at, subject_user_id }) => ({
++    kind,
++    name,
++    by,
++    at: dayOf(at),
++    own: subject_user_id === id,
++  }))
+ }
+ 
+ /** What the page to hand a taxpayer over shows its keeper; null for anyone else. */
+diff --git a/src/modules/access/requests.ts b/src/modules/access/requests.ts
+index f50001d..081e923 100644
+--- a/src/modules/access/requests.ts
++++ b/src/modules/access/requests.ts
+@@ -73,7 +73,7 @@ type PeopleEvent = {
+   /** Null when time caused it. */
+   actor: string | null
+   subject?: string | null
+-  /** Ids only: never a name or a code. */
++  /** Ids only, never a name or a code; `admin_reset` alone holds the two display names, for its notice. */
+   detail?: JsonObject
+ }
+ 
+diff --git a/src/modules/access/server.ts b/src/modules/access/server.ts
+index 4765475..becc03e 100644
+--- a/src/modules/access/server.ts
++++ b/src/modules/access/server.ts
+@@ -127,13 +127,13 @@ export async function startFor(typed: NewHousehold) {
+  * of the server admin's own household, themself included, nor for another server admin: the command does that.
+  */
+ export async function resetNow(user: string) {
+-  const { id: actor, householdId } = await requireServerAdmin()
++  const { id: actor, displayName: by, householdId } = await requireServerAdmin()
+   if (!isId(user)) throw new AccessDenied('no id of a user')
+   const code = newSetupCode()
+   await allOrNothing('resetting a sign-in', async (trx) => {
+     const subject = await trx
+       .selectFrom('users')
+-      .select(['id', 'household_id as household'])
++      .select(['id', 'display_name as person', 'household_id as household'])
+       .where('id', '=', user)
+       .where('id', '<>', actor)
+       .where('household_id', '<>', householdId)
+@@ -142,7 +142,7 @@ export async function resetNow(user: string) {
+       .forUpdate()
+       .executeTakeFirst()
+     if (!subject) throw new AccessDenied('no user whose sign-in a server admin resets')
+-    const { id, household } = subject
++    const { id, person, household } = subject
+     await trx
+       .updateTable('users')
+       .set({
+@@ -157,7 +157,8 @@ export async function resetNow(user: string) {
+     await trx.deleteFrom('sessions').where('user_id', '=', id).execute()
+     await trx.deleteFrom('sign_in_attempts').where('user_id', '=', id).execute()
+     await endResetsOf(trx, id, 'lapsed', actor)
+-    await writePeopleEvent(trx, { kind: 'admin_reset', actor, subject: id, detail: { household } })
++    // The names too: the household is told for 30 days, also when one of the two is deleted meanwhile.
++    await writePeopleEvent(trx, { kind: 'admin_reset', actor, subject: id, detail: { household, person, by } })
+   })
+   return code
+ }
+````
+
+- [ ] **Step 4: Run the tests again, with the types and the lint**
+
+Run: `npm test -- scripts/admin.test.ts src/modules/access`, `npm run typecheck` and `npm run lint`
+Expected: all pass.
+
+- [ ] **Step 5: Commit the files above, and no other**
+
+```bash
+git commit -m "fix: the notice of a reset outlives its two users, and --off is for server-admin only (#65)"
+```
+
+### Task 5: Tests of the page Server that can fail
+
+**Files:**
+- Test: `src/app/(app)/server/server.test.tsx`
+- Test: `tests/e2e/server.spec.ts`
+
+**Interfaces:**
+- Depends: 3, 4
+- Model: cheapest
+- Consumes: the page of Task 3, and the functions of Task 4 as they are then.
+- Produces: nothing.
+
+The code was run before this plan was written. Copy each patch out of this brief by a script, not by retyping, and apply it with `git apply`.
+
+- [ ] **Step 1: Apply the tests**
+
+````diff
+diff --git a/src/app/(app)/server/server.test.tsx b/src/app/(app)/server/server.test.tsx
+index 94b8c42..9388137 100644
+--- a/src/app/(app)/server/server.test.tsx
++++ b/src/app/(app)/server/server.test.tsx
+@@ -47,7 +47,7 @@ const buttons = (page: string, username: string) => {
+   return [...row.matchAll(/<button[^>]* aria-label="([^"]*)"/g)].map(([, name]) => name)
+ }
+ 
+-test('without the mark an admin and a member read that they have no access, and nobody is sent to sign in', async () => {
++test('without the mark an admin and a member read that they have no access, and a visitor is sent to sign in', async () => {
+   for (const user of [budi, joko]) {
+     await signInAs(user)
+     const page = await html()
+@@ -117,7 +117,10 @@ test('each button stands only in the rows it is for', async () => {
+     'Take the admin role away: Budi Contoh',
+   ])
+ 
+-  // Not of a member, nor in the server admin's own household.
++  // Not of one who cannot sign in, nor of a member, nor in the server admin's own household.
++  await db.updateTable('users').set({ password_hash: null }).where('id', '=', budi).execute()
++  expect(buttons(await html(), 'budi')).toEqual(['Reset the sign-in: Budi Contoh'])
++  await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', budi).execute()
+   await db.updateTable('users').set({ role: 'manager' }).where('id', '=', budi).execute()
+   expect(buttons(await html(), 'budi')).toHaveLength(1)
+   await db.updateTable('users').set({ role: 'admin' }).where('id', '=', budi).execute()
+diff --git a/tests/e2e/server.spec.ts b/tests/e2e/server.spec.ts
+index 0631a2e..6d35653 100644
+--- a/tests/e2e/server.spec.ts
++++ b/tests/e2e/server.spec.ts
+@@ -61,37 +61,43 @@ test('a server admin starts a household, and its first user comes in with the co
+   await others.close()
+ })
+ 
+-test('a server admin overrules an objection, and the focus is not lost', async ({ page, browser }) => {
+-  const admin = await createUser()
+-  const member = await createUser({ household: admin.household, role: 'manager' })
+-  const contexts = await Promise.all([browser.newContext(), browser.newContext()])
+-  const [theirs, other] = await Promise.all(contexts.map((context) => context.newPage()))
+-  await setUpAndSignIn(theirs, admin)
+-  await setUpAndSignIn(other, member)
++for (const { step, button, rowStays } of [
++  // Nothing refers to this user, so the step deletes them and their row goes with the button that had the focus.
++  { step: 'Nonaktifkan', button: 'Nonaktifkan admin ini', rowStays: false },
++  { step: 'Cabut peran admin', button: 'Cabut peran admin', rowStays: true },
++])
++  test(`a server admin overrules an objection to "${step}", and the focus is not lost`, async ({ page, browser }) => {
++    const admin = await createUser()
++    // An admin as well: the role of the only one is not taken.
++    const mate = await createUser({ household: admin.household })
++    const contexts = await Promise.all([browser.newContext(), browser.newContext()])
++    const [theirs, other] = await Promise.all(contexts.map((context) => context.newPage()))
++    await setUpAndSignIn(theirs, admin)
++    await setUpAndSignIn(other, mate)
+ 
+-  await other.goto('/households/people')
+-  const form = other.getByRole('form', { name: 'Nonaktifkan atau aktifkan pengguna' })
+-  await form.getByLabel('Nama pengguna').fill(admin.username)
+-  await form.getByRole('button', { name: 'Nonaktifkan', exact: true }).click()
+-  await expect(form.getByText('Permintaan sudah dibuat.')).toBeVisible()
+-  await theirs.goto('/households/requests')
+-  await theirs.getByRole('button', { name: 'Saya keberatan' }).click()
+-  await expect(theirs.getByRole('button', { name: 'Saya keberatan' })).toHaveCount(0)
++    await other.goto('/households/people')
++    const form = other.getByRole('form', { name: 'Nonaktifkan atau aktifkan pengguna' })
++    await form.getByLabel('Nama pengguna').fill(admin.username)
++    await form.getByRole('button', { name: step, exact: true }).click()
++    await expect(form.getByText('Permintaan sudah dibuat.')).toBeVisible()
++    await theirs.goto('/households/requests')
++    await theirs.getByRole('button', { name: 'Saya keberatan' }).click()
++    await expect(theirs.getByRole('button', { name: 'Saya keberatan' })).toHaveCount(0)
+ 
+-  await setUpAndSignIn(page, await createUser({ serverAdmin: true }))
+-  await page.goto('/server')
+-  // Nothing refers to this user, so the step deletes them and their row goes with the button that had the focus.
+-  const row = page.getByRole('row').filter({ hasText: admin.username })
+-  await row.getByRole('button', { name: 'Nonaktifkan admin ini' }).click()
+-  await page.getByRole('dialog').getByRole('button', { name: 'Lanjutkan' }).click()
+-  await expect(page.getByRole('dialog')).toHaveCount(0)
+-  await expect(page.getByRole('button', { name: `Nonaktifkan admin ini: ${admin.username}` })).toHaveCount(0)
+-  await expect(page.locator('body')).not.toBeFocused()
++    await setUpAndSignIn(page, await createUser({ serverAdmin: true }))
++    await page.goto('/server')
++    const row = page.getByRole('row').filter({ hasText: admin.username })
++    await row.getByRole('button', { name: button }).click()
++    await page.getByRole('dialog').getByRole('button', { name: 'Lanjutkan' }).click()
++    await expect(page.getByRole('dialog')).toHaveCount(0)
++    await expect(page.getByRole('button', { name: `${button}: ${admin.username}` })).toHaveCount(0)
++    await expect(row).toHaveCount(rowStays ? 1 : 0)
++    await expect(rowStays ? row.getByRole('status') : page.getByRole('heading', { level: 1 })).toBeFocused()
+ 
+-  await other.goto('/')
+-  await expect(other.getByRole('link', { name: `mengesampingkan keberatan ${admin.username}` })).toBeVisible()
+-  for (const context of contexts) await context.close()
+-})
++    await other.goto('/')
++    await expect(other.getByRole('link', { name: `mengesampingkan keberatan ${admin.username}` })).toBeVisible()
++    for (const context of contexts) await context.close()
++  })
+ 
+ test('a member who opens the page is refused, and somebody not signed in is sent to sign in', async ({
+   page,
+````
+
+- [ ] **Step 2: Prove that they can fail**
+
+The code they test is right already, so break it for a moment, run, quote the failing assertion, and put it back; `git diff --exit-code -- "src/app/(app)/server/page.tsx" src/modules/access/server-forms.tsx` shows nothing after each.
+
+- In `src/app/(app)/server/page.tsx` remove `one.state === 'on' && ` from `mayOverrule`. Run `npm test -- "src/app/(app)/server"`: `each button stands only in the rows it is for` fails with three buttons in place of one.
+- In `src/modules/access/server-forms.tsx` remove the line `;(place.current ?? heading)?.focus()`. Run `npm run test:e2e -- server.spec.ts`: both tests `a server admin overrules an objection to …` fail at `toBeFocused`.
+
+- [ ] **Step 3: Run the tests on the code as it is, with the types and the lint**
+
+Run: `npm test -- "src/app/(app)/server"`, `npm run test:e2e -- server.spec.ts`, `npm run typecheck` and `npm run lint`
+Expected: all pass.
+
+- [ ] **Step 4: Commit the files above, and no other**
+
+```bash
+git commit -m "test: the page Server holds who may be overruled and where the focus goes (#65)"
 ```
