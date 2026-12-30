@@ -285,4 +285,5 @@ test('an answer to a request that was just closed is told so above the lists, un
   await expect(siti).toHaveURL('/households/requests')
   await expect(siti.getByRole('region', { name: 'Tentang Anda' })).toBeVisible()
   await expect(told(siti)).toBeEmpty()
+  for (const person of [siti, joko, locked]) await person.context().close()
 })
