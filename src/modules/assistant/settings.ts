@@ -12,7 +12,8 @@ type Settings = { model: string | null } & (
   { state: 'noKey' } | ({ state: 'unreadable' } & KeySet) | ({ state: 'set'; key: string } & KeySet)
 )
 
-function opened(sealed: Buffer) {
+/** Null when it was sealed with another SECRET_KEY. */
+export function opened(sealed: Buffer) {
   try {
     return unseal(sealed).toString()
   } catch {

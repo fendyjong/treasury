@@ -1,8 +1,9 @@
 import { db } from '@/db/client'
 import { requireUser } from '@/modules/access/check'
-import { seal, unseal } from '@/modules/access/secret-box'
+import { seal } from '@/modules/access/secret-box'
 import { isId } from '@/modules/books/visible'
 import 'server-only'
+import { opened } from './settings'
 import type { Read } from './tools'
 
 // A conversation is its user's alone. Every function here takes the signed-in user, and none takes a user from its caller.
@@ -12,15 +13,6 @@ export type Message = { role: 'user'; content: string } | { role: 'assistant'; c
 const TITLE_LENGTH = 60
 
 const sealText = (text: string) => seal(Buffer.from(text))
-
-/** Null when it was sealed with another SECRET_KEY. */
-function opened(sealed: Buffer) {
-  try {
-    return unseal(sealed).toString()
-  } catch {
-    return null
-  }
-}
 
 /** The signed-in user's conversations, newest first. The title is null when it cannot be opened. */
 export async function conversationsOf() {
