@@ -118,14 +118,18 @@ export async function proposeDocument({ taxpayer, household, ...asked }: AskedDo
 
 /**
  * The proposal that an address names as `<conversation>.<position>.<index>`, or null. It comes from a conversation of the
- * signed-in user, so an address made by somebody else fills nothing in.
+ * signed-in user, so an address made by somebody else fills nothing in. `file` is the name of the file that went with the
+ * question.
  */
-export async function proposalOf(word: unknown): Promise<Proposal | null> {
+export async function proposalOf(word: unknown): Promise<(Proposal & { file?: string }) | null> {
   const [, conversation, position, index] =
     (typeof word === 'string' && /^([^.]+)\.(\d{1,6})\.(\d{1,6})$/.exec(word)) || []
   if (!conversation) return null
   const found = await conversationOf(conversation)
   if (!found || 'unreadable' in found) return null
   const message = found.messages[Number(position)]
-  return (message?.role === 'assistant' && message.proposals?.[Number(index)]) || null
+  const proposal = message?.role === 'assistant' && message.proposals?.[Number(index)]
+  if (!proposal) return null
+  const question = found.messages[Number(position) - 1]
+  return question?.role === 'user' && question.file ? { ...proposal, file: question.file } : proposal
 }

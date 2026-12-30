@@ -2,7 +2,7 @@ import { db } from '@/db/client'
 import { loadMessages } from '@/i18n/messages'
 import { addGrant, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { makeAsset } from '@/modules/assets/test-support'
-import { append } from '@/modules/assistant/conversations'
+import { append, type Message } from '@/modules/assistant/conversations'
 import type { Proposal } from '@/modules/assistant/proposals'
 import { putFileRow, setUpAssistant } from '@/modules/assistant/test-support'
 import { removeAccount } from '@/modules/books/accounts'
@@ -654,8 +654,9 @@ test('what last year hides is counted under the boxes, and who is denied gets no
 })
 
 const NOTICE = 'Filled in by the assistant.'
-/** The word of a proposal in a conversation of the signed-in user. */
-async function proposedWith(more: object = {}) {
+const FILE_NOTICE = 'The assistant did not keep the file. After saving, add it on the page that opens.'
+/** The word of a proposal in a conversation of the signed-in user, for a question with the file or without one. */
+async function proposedWith(more: object = {}, file?: string) {
   const line = { debit: '', credit: '', memo: '' }
   const lines = [
     { ...line, account: await accountId(taxpayer, '5000'), debit: '1234.50', memo: 'Polis' },
@@ -663,7 +664,8 @@ async function proposedWith(more: object = {}) {
   ]
   const entry = { form: 'entry', taxpayer, date: '2026-02-03', description: 'Asuransi', lines, empty: false }
   const proposals = [{ ...entry, ...more } as Proposal]
-  return `${await append(null, 'Catat', [{ role: 'assistant', content: 'Ya.', read: [], proposals }], 0)}.0.0`
+  const question: Message = { role: 'user', content: 'Catat', ...(file && { file }) }
+  return `${await append(null, 'Catat', [question, { role: 'assistant', content: 'Ya.', read: [], proposals }], 0)}.1.0`
 }
 /** The account that is chosen on each line. */
 const chosen = (html: string) =>
@@ -676,9 +678,24 @@ test('a proposal fills in the form of a new entry, which stays one', async () =>
   contains(html, [NOTICE, 'value="2026-02-03"', 'value="Asuransi"', 'value="1234.50"', 'value="Polis"'])
   expect(chosen(html)).toEqual([await accountId(taxpayer, '5000'), await accountId(taxpayer, '1000')])
   expect(html).not.toMatch(/name="(entry|version)"/)
+  expect(html).not.toContain(FILE_NOTICE)
   // Without a date the user has to choose one.
   const undated = await newEntry(taxpayer, { proposal: await proposedWith({ date: '' }) })
   expect(undated).toMatch(/type="date"[^>]*required=""[^>]*value=""/)
+})
+
+test('a proposal from a file says where to add the file afterwards', async () => {
+  const html = await newEntry(taxpayer, { proposal: await proposedWith({}, 'nota.pdf') })
+  expect(html.indexOf(FILE_NOTICE)).toBeGreaterThan(html.indexOf(NOTICE))
+  expect(html).toContain('value="Asuransi"')
+})
+
+test('whoever may only read the books is refused at a proposal of their own', async () => {
+  await give(other, ['books.entry.view', 'books.account.view'])
+  await signInAs(other)
+  const html = await newEntry(taxpayer, { proposal: await proposedWith() })
+  expect(html).toContain(DENIED)
+  expect(html).not.toContain('Asuransi')
 })
 
 test('the form of a new entry starts anew with each proposal', async () => {
