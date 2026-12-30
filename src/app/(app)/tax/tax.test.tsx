@@ -84,7 +84,11 @@ test('the list has each person whose reports and assets the user may both see', 
   expect(await list()).toContain(none)
   await give(other, 'books.report.view')
   expect(await list()).toContain(none)
-  await give(other, 'assets.asset.view')
+  await db.deleteFrom('access_grant_actions').execute()
+  // The second one opens the books and shows no report.
+  await give(other, 'assets.asset.view', 'books.entry.view')
+  expect(await list()).toContain(none)
+  await give(other, 'books.report.view')
   expect(await list()).toContain(`href="/tax/${taxpayer}"`)
 })
 
@@ -138,7 +142,8 @@ test('the accounts come by code, the ones without a line first with their amount
   await addAccountOf(taxpayer, '1300', 'asset', 'Titipan')
   await addAccountOf(taxpayer, '1400', 'asset', 'Habis')
   await addAccountOf(taxpayer, '2100', 'liability', 'Cicilan')
-  await choose(taxpayer, keeper, { '4000': 'turnover', '5100': 'taxCredit' })
+  // The line of 5000 does not fit, so the account has none.
+  await choose(taxpayer, keeper, { '4000': 'turnover', '5000': 'lineOfAnotherCountry', '5100': 'taxCredit' })
   await enter(taxpayer, '2025-03-01', [['1000', 70], ['4200', -70]]) // prettier-ignore
   await enter(taxpayer, '2025-03-02', [['1000', 5], ['4000', -5]]) // prettier-ignore
   // In 2025 the archived 1300 and 2100 still have a balance, 1400 has none, and 4300 did not move.

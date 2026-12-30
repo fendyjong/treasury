@@ -80,6 +80,10 @@ test('the months, and the income and costs of the year', async () => {
   await enter(taxpayer, '2026-06-01', [['1000', 70], ['4200', -70]]) // prettier-ignore
   await enter(taxpayer, '2026-06-02', [['1210', 12], ['5100', 8], ['1000', -20]]) // prettier-ignore
   await enter(taxpayer, '2026-07-01', [['1000', 5], ['4300', -5]]) // prettier-ignore
+  // A part of the wages taken back, in a month without other wages.
+  await enter(taxpayer, '2026-08-05', [['1000', 30], ['5200', -30]]) // prettier-ignore
+  // The last day of the year.
+  await enter(taxpayer, '2026-12-31', [['1000', 2], ['4000', -2]]) // prettier-ignore
   await archive(taxpayer, '4300')
   await archive(taxpayer, '4400')
 
@@ -95,21 +99,24 @@ test('the months, and the income and costs of the year', async () => {
     // 70 without a tax line, less the 8 on an expense; the 12 on an asset account are no expense
     month(6, { turnoverSoFar: '1350.25', income: '70.00', expenses: '8.00', result: '62.00' }),
     month(7, { turnoverSoFar: '1350.25', income: '5.00', result: '5.00' }),
-    ...[8, 9, 10, 11, 12].map((one) => month(one, { turnoverSoFar: '1350.25' })),
-    // Income: 1000 - 150 + 500.25 + 70 + 5. Expenses: 400 + 8.
+    month(8, { turnoverSoFar: '1350.25', wages: '-30.00', expenses: '-30.00', result: '30.00' }),
+    ...[9, 10, 11].map((one) => month(one, { turnoverSoFar: '1350.25' })),
+    // 1350.25 + 2
+    month(12, { turnover: '2.00', turnoverSoFar: '1352.25', income: '2.00', result: '2.00' }),
+    // Turnover: 1000 - 150 + 500.25 + 2. Income: 70 + 5 more. Wages: 400 - 30. Expenses: 8 more.
     month(null, {
-      turnover: '1350.25',
-      wages: '400.00',
+      turnover: '1352.25',
+      wages: '370.00',
       withheld: '40.00',
       paidOver: '40.00',
-      income: '1425.25',
-      expenses: '408.00',
-      result: '1017.25',
+      income: '1427.25',
+      expenses: '378.00',
+      result: '1049.25',
     }),
   ])
   expect(costsOf(seen)).toEqual([
-    ['turnover', [['4000', '1350.25']], '1350.25'],
-    ['wages', [['5200', '400.00']], '400.00'],
+    ['turnover', [['4000', '1352.25']], '1352.25'],
+    ['wages', [['5200', '370.00']], '370.00'],
     ['taxCredit', [['1210', '12.00'], ['5100', '8.00']], '20.00'], // prettier-ignore
   ])
   // The archived one with movement is listed; the one without is not counted. 4100, 4200, 4300 and 5000.
@@ -126,9 +133,9 @@ test('the months, and the income and costs of the year', async () => {
   expect(about('2100')).toEqual(['0.00', false, false])
   expect(about('3000')).toBeUndefined()
 
-  // 390 + 1000 - 150 - 360 - 40 + 500.25 + 70 - 20 + 5
-  expect(assetsOf(seen)).toEqual([['cash 1000', '1395.25', '1395.25'], ['rest 1210', '12.00', '12.00']]) // prettier-ignore
-  expect(seen.file.assets.total).toBe('1407.25')
+  // 390 + 1000 - 150 - 360 - 40 + 500.25 + 70 - 20 + 5 + 30 + 2
+  expect(assetsOf(seen)).toEqual([['cash 1000', '1427.25', '1427.25'], ['rest 1210', '12.00', '12.00']]) // prettier-ignore
+  expect(seen.file.assets.total).toBe('1439.25')
   // What was withheld is paid over.
   expect(seen.file.debts).toEqual({ rows: [], total: '0.00' })
 })
@@ -170,6 +177,8 @@ test('accounts that do not count are in no figure, and are named with their tota
   await enter(taxpayer, '2026-02-03', [['1600', 50], ['1100', -50]]) // prettier-ignore
   await enter(taxpayer, '2026-02-04', [['1100', 80], ['2500', -80]]) // prettier-ignore
   await enter(taxpayer, '2026-03-01', [['1000', 11], ['4100', -11]]) // prettier-ignore
+  // A debt that counts, beside the one left out.
+  await enter(taxpayer, '2026-03-02', [['1000', 4], ['2000', -4]]) // prettier-ignore
 
   const { file, left } = await of('2026')
   const [siti, budi] = ['Siti Contoh', 'Budi Contoh'].map((by) => ({ by, on: '2026-03-02' }))
@@ -189,9 +198,9 @@ test('accounts that do not count are in no figure, and are named with their tota
   expect(byCode(file.unassigned.rows)).toEqual([['4100', '11.00']])
   // 4100 and 5100
   expect(file.unassigned.count).toBe(2)
-  expect(file.assets.rows).toMatchObject([{ of: 'cash', account: { code: '1000' }, amount: '11.00' }])
-  expect(file.assets.total).toBe('11.00')
-  expect(file.debts).toEqual({ rows: [], total: '0.00' })
+  expect(file.assets.rows).toMatchObject([{ of: 'cash', account: { code: '1000' }, amount: '15.00' }])
+  expect(file.assets.total).toBe('15.00')
+  expect(file.debts).toMatchObject({ rows: [{ account: { code: '2000' }, amount: '4.00' }], total: '4.00' })
   for (const code of ['1100', '1600', '2500', '4000', '5000']) expect(JSON.stringify(file)).not.toContain(`"${code}"`)
 
   // Without an entry the total is zero, and the account is named all the same.
