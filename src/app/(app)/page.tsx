@@ -18,6 +18,7 @@ import { journalOf } from '@/modules/books/entries'
 import { booksToEnter, firstYear } from '@/modules/books/ledger'
 import { amountFormat, toHundredths } from '@/modules/books/money'
 import { today } from '@/modules/books/today'
+import { hiddenCount } from '@/modules/books/visible'
 import { mayAdd } from '@/modules/documents/documents'
 import clsx from 'clsx'
 import { getLocale, getTranslations } from 'next-intl/server'
@@ -236,6 +237,8 @@ export default async function HomePage({ searchParams }: Props) {
   ].filter((link) => link !== false)
   const seesEntries = await can('books.entry.view', { taxpayer })
   const latest = (await journalOf(taxpayer, {}, 1)).entries.slice(0, 5)
+  // With the dashboard the note stands above the charts.
+  const hidden = seesEntries && !dashboard ? await hiddenCount({ taxpayer }) : 0
 
   return (
     <>
@@ -294,6 +297,11 @@ export default async function HomePage({ searchParams }: Props) {
         {seesEntries && (
           <Block title={t('latest')}>
             <Subheading>{t('latest')}</Subheading>
+            {hidden > 0 && (
+              <div className="mt-4">
+                <Hidden count={hidden} />
+              </div>
+            )}
             {latest.length === 0 ? (
               <Text className="mt-4">{tBooks('journal.empty')}</Text>
             ) : (
