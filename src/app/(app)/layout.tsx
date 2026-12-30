@@ -4,7 +4,9 @@ import { currentUser } from '@/modules/access/check'
 import { SignedInAs } from '@/modules/access/signed-in-as'
 import { getTranslations } from 'next-intl/server'
 
-export default async function AppLayout({ children }: { children: React.ReactNode }) {
+type Props = { children: React.ReactNode; notices: React.ReactNode }
+
+export default async function AppLayout({ children, notices }: Props) {
   const t = await getTranslations('common')
   // A layout protects nothing: it is not rendered again between pages. Every page calls `requireUser` itself.
   const user = await currentUser()
@@ -22,6 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       ]}
     >
       <BackupNotice />
+      {notices}
       {children}
     </AppShell>
   )

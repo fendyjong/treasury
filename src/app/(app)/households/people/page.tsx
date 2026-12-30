@@ -1,0 +1,120 @@
+import { Subheading } from '@/components/catalyst/heading'
+import { Strong, Text, TextLink } from '@/components/catalyst/text'
+import { PageHeader } from '@/components/ui/page-header'
+import { requireUser } from '@/modules/access/check'
+import { renameTaxpayer } from '@/modules/access/households'
+import { peoplePage } from '@/modules/access/people-data'
+import { RenameTaxpayerForm } from '@/modules/access/taxpayer-forms'
+import { getTranslations } from 'next-intl/server'
+import { AddUserForm, DeleteHouseholdForm, SuccessorForm, SwitchUserForm } from './people-forms'
+
+export default async function PeoplePage() {
+  await requireUser()
+  const { others, switchedOff, kept, successor, successorOf, emptyHouseholds } = await peoplePage()
+  const t = await getTranslations('people')
+
+  return (
+    <>
+      <PageHeader title={t('title')} />
+      <div className="mt-8 space-y-10">
+        <section className="space-y-2">
+          <Text>
+            <TextLink href="/households/requests">{t('requests.title')}</TextLink>
+          </Text>
+          <Text>
+            <TextLink href="/households/new">{t('move.title')}</TextLink>
+          </Text>
+        </section>
+
+        <section className="space-y-4">
+          <Subheading>{t('successor.title')}</Subheading>
+          <Text>{t('successor.hint')}</Text>
+          <Text>
+            <Strong>{successor ?? t('successor.none')}</Strong>
+          </Text>
+          <SuccessorForm />
+          {successorOf.length > 0 && (
+            <>
+              <Text>{t('successor.of')}</Text>
+              <ul>
+                {successorOf.map(({ id, name }) => (
+                  <li key={id}>
+                    <Text>{name}</Text>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+
+        <section className="space-y-4">
+          <Subheading>{t('users.add')}</Subheading>
+          <AddUserForm />
+        </section>
+
+        <section className="space-y-4">
+          <Subheading>{t('users.offOn')}</Subheading>
+          <SwitchUserForm others={others} />
+          {switchedOff.length > 0 && (
+            <>
+              <Text>{t('users.switchedOff')}</Text>
+              <ul>
+                {switchedOff.map(({ id, name, username }) => (
+                  <li key={id}>
+                    <Text>
+                      {name} ({username})
+                    </Text>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+
+        {kept.length > 0 && (
+          <section aria-label={t('users.kept')}>
+            <Subheading>{t('users.kept')}</Subheading>
+            <ul className="mt-4 max-w-md space-y-6">
+              {kept.map(({ id, name, household }) => (
+                <li key={id} className="space-y-2">
+                  <Text>
+                    <Strong>{name}</Strong> · {household}
+                  </Text>
+                  <RenameTaxpayerForm action={renameTaxpayer} id={id} name={name} />
+                  <Text className="flex gap-4">
+                    <TextLink href={`/households/taxpayers/${id}/access`} aria-label={`${t('users.access')}: ${name}`}>
+                      {t('users.access')}
+                    </TextLink>
+                    <TextLink
+                      href={`/households/taxpayers/${id}/keeper`}
+                      aria-label={`${t('handOver.title')}: ${name}`}
+                    >
+                      {t('handOver.title')}
+                    </TextLink>
+                  </Text>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {emptyHouseholds.length > 0 && (
+          <section>
+            <Subheading>{t('move.empty')}</Subheading>
+            <ul className="mt-4 space-y-6">
+              {emptyHouseholds.map(({ id, startedOn }) => {
+                const label = t('move.emptyOne', { date: startedOn })
+                return (
+                  <li key={id} className="space-y-2">
+                    <Text>{label}</Text>
+                    <DeleteHouseholdForm id={id} label={label} />
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+      </div>
+    </>
+  )
+}
