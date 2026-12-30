@@ -175,6 +175,8 @@ test('a question is answered with what the assistant read, and the conversation 
 
   // From the list.
   await expect(page.getByRole('link', { name: 'Buku siapa saja yang ada?' })).toBeVisible()
+  // As a user who has just opened it: the heading still has the focus from the deletion before.
+  await page.reload()
   await page.getByRole('button', { name: 'Hapus: Buku siapa saja yang ada?' }).click()
   await dialog.getByRole('button', { name: 'Batal' }).click()
   await expect(dialog).toHaveCount(0)
