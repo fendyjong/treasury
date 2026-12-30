@@ -6,8 +6,8 @@ The papers of people and households: what is known of each, its scan, and a warn
 
 - Members upload their personal identity documents, and a household its own documents. (ruled 2026-12-24, #20)
 - Of each document treasury keeps its kind, its number, when it was issued and when it runs out, and reminds on the page from 60 days before the end. (ruled 2026-12-24, #20)
-- A household's documents can be seen and added by every user of that household, and by a user of another household only when access is given. (ruled 2026-12-24, #20)
-- A member's personal documents stay with that member and those they give access to. (ruled 2026-12-24, #20)
+- A household's documents are seen by every user of that household and added by its admins and its members who manage, and by a user of another household only when access is given. (ruled 2026-12-24, #20; 2026-12-30, #63)
+- A member's personal documents stay with that member, the admins of the household, who see them, and those the keeper gives access to. (ruled 2026-12-24, #20; 2026-12-30, #63)
 
 ## How it is built
 

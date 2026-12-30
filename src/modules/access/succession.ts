@@ -17,6 +17,7 @@ import {
   type RequestDetail,
   type Trx,
 } from './requests'
+import { adminAfter } from './roles'
 
 /** Names who takes over when the signed-in user is switched off. */
 export async function nameSuccessor(typed: string) {
@@ -41,6 +42,8 @@ export async function switchOff({ subject_user_id }: Request, trx: Trx, actor: s
   if (!user) throw new CannotCarryOut('the user is gone or switched off already')
 
   const { id: subject, household } = user
+  const heir = await heirOf(trx, subject, user.successor_user_id)
+  await adminAfter(trx, user, heir, actor)
   if (await tryDelete(trx, 'users', subject)) {
     await writePeopleEvent(trx, { kind: 'user_deleted', actor, subject, detail: { household } })
     return
@@ -53,7 +56,6 @@ export async function switchOff({ subject_user_id }: Request, trx: Trx, actor: s
   await trx.deleteFrom('sessions').where('user_id', '=', subject).execute()
   await writePeopleEvent(trx, { kind: 'user_switched_off', actor, subject, detail: { household } })
 
-  const heir = await heirOf(trx, subject, user.successor_user_id)
   if (heir) await passOn(trx, subject, heir, actor)
 }
 

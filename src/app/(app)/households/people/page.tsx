@@ -6,11 +6,11 @@ import { renameTaxpayer } from '@/modules/access/households'
 import { peoplePage } from '@/modules/access/people-data'
 import { RenameTaxpayerForm } from '@/modules/access/taxpayer-forms'
 import { getTranslations } from 'next-intl/server'
-import { AddUserForm, DeleteHouseholdForm, SuccessorForm, SwitchUserForm } from './people-forms'
+import { AddUserForm, DeleteHouseholdForm, RoleForm, SuccessorForm, SwitchUserForm } from './people-forms'
 
 export default async function PeoplePage() {
   await requireUser()
-  const { others, switchedOff, kept, successor, successorOf, emptyHouseholds } = await peoplePage()
+  const { users, others, switchedOff, kept, successor, successorOf, emptyHouseholds } = await peoplePage()
   const t = await getTranslations('people')
 
   return (
@@ -45,6 +45,20 @@ export default async function PeoplePage() {
               </ul>
             </>
           )}
+        </section>
+
+        <section aria-label={t('role.title')}>
+          <Subheading>{t('role.title')}</Subheading>
+          <ul className="mt-4 max-w-md space-y-6">
+            {users.map(({ id, name, role, maySetRole }) => (
+              <li key={id} className="space-y-2">
+                <Text>
+                  <Strong>{name}</Strong> · {t(`role.${role}`)}
+                </Text>
+                {maySetRole && <RoleForm id={id} name={name} role={role} />}
+              </li>
+            ))}
+          </ul>
         </section>
 
         <section className="space-y-4">

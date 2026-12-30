@@ -9,8 +9,8 @@ import { steps } from './request-kinds'
 import { ANSWER_TIME, outcome, SILENCE_TIME, tally, type Asked, type Outcome } from './request-outcome'
 import { isAlive } from './reset'
 
-// This module and `check.ts`, `request-kinds.ts`, `succession.ts` and `reset.ts` import each other. None uses another
-// while it loads.
+// This module and `check.ts`, `request-kinds.ts`, `succession.ts`, `roles.ts` and `reset.ts` import each other. None uses
+// another while it loads.
 
 export type Trx = Transaction<DB>
 export type Request = Selectable<AccessRequests>
@@ -43,6 +43,10 @@ export const isId = (text: string) => UUID.test(text)
 /** For a query on `users` without an alias: switched on and with a password, as `access_approvers` tells it. */
 export const isAble = sql<boolean>`(users.switched_off_at is null and users.password_hash is not null)`
 
+/** For a query on `users` and `access_requests`: whether the answer counts. A join is for the household joined alone. */
+const counts = sql<boolean>`(${isAble} and (access_requests.kind <> 'household_join'
+  or users.household_id = access_requests.household_id))`
+
 type PeopleEvent = {
   kind:
     | 'request_made'
@@ -60,6 +64,7 @@ type PeopleEvent = {
     | 'taxpayer_handed_over'
     | 'taken_over'
     | 'setup_code_made'
+    | 'role_set'
   /** Null when time caused it. */
   actor: string | null
   subject?: string | null
@@ -158,7 +163,8 @@ async function decide(trx: Trx, request: Request, actor: string | null): Promise
   const people = await trx
     .selectFrom('access_request_people')
     .innerJoin('users', 'users.id', 'user_id')
-    .select(['answer', isAble.as('able')])
+    .innerJoin('access_requests', 'access_requests.id', 'request_id')
+    .select(['answer', counts.as('able')])
     .where('request_id', '=', request.id)
     .execute()
   const proposer =
@@ -408,7 +414,8 @@ export async function openRequests(): Promise<OpenRequest[]> {
   const people = await db
     .selectFrom('access_request_people')
     .innerJoin('users', 'users.id', 'user_id')
-    .select(['request_id', 'answer', isAble.as('able')])
+    .innerJoin('access_requests', 'access_requests.id', 'request_id')
+    .select(['request_id', 'answer', counts.as('able')])
     .where(
       'request_id',
       'in',

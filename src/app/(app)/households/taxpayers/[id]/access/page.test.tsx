@@ -33,7 +33,7 @@ beforeEach(async () => {
   vi.mocked(refresh).mockClear()
   household = await addHousehold()
   budi = await addUser(household, { username: 'budi', display_name: 'Budi Contoh' })
-  siti = await addUser(household, { username: 'siti', display_name: 'Siti Contoh' })
+  siti = await addUser(household, { username: 'siti', display_name: 'Siti Contoh', role: 'manager' })
   joko = await addUser(await addHousehold(), { username: 'joko', display_name: 'Joko Contoh' })
   taxpayer = await addTaxpayerOf(budi, household, 'Toko Contoh')
   await signInAs(budi)
@@ -78,7 +78,19 @@ test('shows the keeper who has access to everything under the taxpayer, and the 
   expect(html).not.toContain('Kas Contoh')
 })
 
-test('anyone but the keeper, and an id that is no taxpayer, gets the refusal and nothing else', async () => {
+test('an admin who is not the keeper has the page, without the button at a grant that opens personal documents', async () => {
+  const rini = await addUser(household, { display_name: 'Rini Contoh' })
+  const grant = { to_user_id: joko, given_by: budi, taxpayer_id: taxpayer }
+  const id = await addGrant(grant, [VIEW])
+  await addGrant({ ...grant, to_user_id: siti }, ['documents.personal.view'])
+  await signInAs(rini)
+  const html = await page()
+  for (const text of ['Joko Contoh', 'Siti Contoh', 'View the taxpayer']) expect(html).toContain(text)
+  expect(html.match(/name="grantId" value="[^"]*"/g)).toEqual([`name="grantId" value="${id}"`])
+  expect(html).not.toContain('value="documents.personal.')
+})
+
+test('anyone but the keeper and an admin, and an id that is no taxpayer, gets the refusal and nothing else', async () => {
   await addGrant({ to_user_id: siti, given_by: budi, taxpayer_id: taxpayer }, [VIEW])
   for (const id of ['x', randomUUID()]) expect(await page(id)).toContain('You do not have access.')
   for (const user of [siti, joko]) {

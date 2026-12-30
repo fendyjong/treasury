@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, pg, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/64#issuecomment-8218715844 (version 9, Amendments 1 to 5 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/64#issuecomment-8218715844 (version 10, Amendments 1 to 6 included)
 
 ## Global Constraints
 
@@ -34,7 +34,7 @@
 - "With several admins, one admin's approval lets a newcomer in and one admin's refusal ends the request."
 - Lock order: the row of the user a step is about, then `lockHousehold` of the household, and only then the role and `ableAdmins` are read. `ableAdmins` takes no lock.
 - "The three languages have the same keys", and their texts are those of the spec, letter by letter.
-- The patches below were cut from the branch of #63 at 0e0d19c, where they were applied and run in a private clone: the test files each task names passed, and so did the type check and the linter. The three browser test files passed there with all four tasks together. They were not run on `main` with what #63 may still change after that commit; the controller merges `main` with #63 in and holds the plan against it once more before lap 1.
+- The patches below were cut from the branch of #63 at 0e0d19c, where they were applied and run in a private clone: the test files each task names passed, and so did the type check and the linter, and the three browser test files with all four tasks together. `main` at 71743b8 holds #63 with the same code, so they apply as they are.
 - A patch that does not apply cleanly: `git apply --3way` leaves markers. Keep what `main` has and add what the patch adds; report the place. When the two mean different things, report NEEDS_CONTEXT.
 - One test file at a time: `npm test -- <file>`. It reads its settings from outside the checkout and makes and drops a database of its own. Never run the full check in a task; the controller does.
 
