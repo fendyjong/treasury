@@ -35,6 +35,8 @@ type Props = {
     country: string
   }
   date: string
+  /** What a new entry starts with, when the assistant proposed it. */
+  start?: { description: string; lines: Omit<Line, 'asset'>[] }
   /** The entry to change, with the version the page shows. Without it the form is for a new one. */
   entry?: { id: string; version: number; cancelled: boolean; description: string; lines: StoredLine[] }
 }
@@ -51,7 +53,7 @@ const amountField = '[&_input]:text-right [&_input]:tabular-nums'
 const visiblePart = 'sticky left-2 w-[calc(100cqw-1rem)] sm:left-1 sm:w-[calc(100cqw-0.5rem)]'
 
 /** The journal form. A page gives it the version as its `key`, so that it starts again from each saved version. */
-export function EntryForm({ action, taxpayer, currency, accounts, choice, date, entry }: Props) {
+export function EntryForm({ action, taxpayer, currency, accounts, choice, date, start, entry }: Props) {
   const t = useTranslations('books')
   const show = amountFormat(useLocale(), currency)
   const { form, pending, refusal } = useFormAction(action)
@@ -74,7 +76,10 @@ export function EntryForm({ action, taxpayer, currency, accounts, choice, date, 
           const asset = line.asset ?? ''
           return { ...line, asset, key, position: String(position), was: line.account, named: asset, unmade }
         })
-      : [newLine(0), newLine(1)]
+      : Array.from({ length: Math.max(2, start?.lines.length ?? 0) }, (_, key) => ({
+          ...newLine(key),
+          ...start?.lines[key],
+        }))
   )
   const [nextKey, setNextKey] = useState(lines.length)
 
@@ -107,7 +112,7 @@ export function EntryForm({ action, taxpayer, currency, accounts, choice, date, 
         </Field>
         <Field>
           <Label>{t('entry.description')}</Label>
-          <Input name="description" defaultValue={entry?.description} required />
+          <Input name="description" defaultValue={(entry ?? start)?.description} required />
         </Field>
       </div>
 
