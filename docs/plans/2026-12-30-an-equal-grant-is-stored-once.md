@@ -9,7 +9,7 @@
 
 **Tech Stack:** TypeScript, Kysely, PostgreSQL, Vitest. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/54#issuecomment-8212005523 (version 3)
+**Spec:** https://github.com/fendyjong/treasury/issues/54#issuecomment-8212005523 (version 4, Amendment 1 included)
 
 ## Global Constraints
 
@@ -30,6 +30,7 @@
 | Lap | Tasks | Rationale |
 |---|---|---|
 | 1 | 1 | the whole change is one function and its test |
+| 2 | 2 | the sweep: the one test that review #1 found missing |
 
 ### Task 1: An equal grant is stored once
 
@@ -253,3 +254,59 @@ After the commit, make one break at a time in the look-up of `giveAccess`, run `
 | remove the `household_id` or `record_kind` line (two breaks) | the same access given twice is one grant, and one of another household or kind is not the same |
 
 At the end `git status --short` is empty.
+
+## Sweep
+
+### Task 2: The whole taxpayer given twice
+
+**Files:**
+- Test: `src/modules/access/grants.test.ts`
+
+**Interfaces:**
+- Depends: 1
+- Model: cheapest
+- Consumes: the look-up in `giveAccess` from Task 1
+- Produces: nothing
+
+Review #1 found that no test gives the same access to a whole taxpayer twice in sequence: `=` in place of `is not distinct from` for `record_kind` or `record_id` in `giveAccess` passes all 24 tests, although `null = null` matches nothing and every such grant would be stored twice again. The code is right; only its guard is missing, so `src/modules/access/grants.ts` is not changed. Apply the patch with `git apply`, do not retype it.
+
+- [ ] **Step 1: Write the test**
+
+Patch `src/modules/access/grants.test.ts`:
+
+````diff
+diff --git a/src/modules/access/grants.test.ts b/src/modules/access/grants.test.ts
+index ddd5b8c..62adc9e 100644
+--- a/src/modules/access/grants.test.ts
++++ b/src/modules/access/grants.test.ts
+@@ -179,6 +179,15 @@ test('the same access given twice is one grant, and is gone when it is taken bac
+   expect(await can('test.account.view', { taxpayer, id: record.id })).toBe(false)
+ })
+ 
++test('the same access to the whole taxpayer given twice is one grant', async () => {
++  await as('keeper')
++  const given = { toUsername: 'joko', taxpayer, actions: [VIEW] }
++  expect(await giveAccess(given)).toEqual(done)
++  expect(await giveAccess(given)).toEqual(done)
++  expect(await stored()).toHaveLength(1)
++  expect(await events()).toHaveLength(1)
++})
++
+ test('the same access from a second giver is a grant of its own', async () => {
+   const record = account()
+   const given = { toUsername: 'joko', taxpayer, actions: ['test.account.view'] }
+````
+
+- [ ] **Step 2: Run it, and commit**
+
+Run: `npm test -- src/modules/access/grants.test.ts`, `npx eslint src/modules/access/grants.test.ts`, `npx prettier --check src/modules/access/grants.test.ts`
+Expected: 25 passed; no lint error, the file is formatted.
+
+```bash
+git add src/modules/access/grants.test.ts
+git commit -m "test: the same access to a whole taxpayer given twice is one grant (#54)"
+```
+
+- [ ] **Step 3: Prove the test**
+
+After the commit, in `src/modules/access/grants.ts` replace `'is not distinct from'` by `'='` in the `record_kind` line of the look-up, run `npm test -- src/modules/access/grants.test.ts`, see "the same access to the whole taxpayer given twice is one grant" fail with a length of 2 where 1 is expected, and put the file back with `git checkout -- src/modules/access/grants.ts`. Do the same with the `record_id` line. Quote both failures in the report. At the end `git status --short` is empty.
