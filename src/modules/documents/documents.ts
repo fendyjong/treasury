@@ -180,9 +180,9 @@ export async function runningOut() {
 
 /** The values to store, or the name of the first field that breaks its rule. */
 function checked(fields: Fields) {
-  const [name, number, issued_on, expires_on, notes] = (
-    ['name', 'number', 'issuedOn', 'expiresOn', 'notes'] as const
-  ).map((field) => cleanText(fields[field]) || null)
+  const [name, number, issued_on, expires_on, notes] = (['name', 'number', 'issuedOn', 'expiresOn', 'notes'] as const)
+    // A browser sends a line break as two characters.
+    .map((field) => cleanText(fields[field]).replaceAll('\r\n', '\n') || null)
   const tooLong = (text: string | null, most: number) => text !== null && [...text].length > most
 
   if (place(fields.kind) < 0) return 'kind'

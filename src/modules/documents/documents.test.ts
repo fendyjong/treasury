@@ -1,11 +1,10 @@
 import { db } from '@/db/client'
 import { can } from '@/modules/access/check'
 import { writeEvent } from '@/modules/access/events'
-import { signInAs } from '@/modules/access/test-support'
+import { connectionsWait, signInAs } from '@/modules/access/test-support'
 import { addFile } from '@/modules/files/files'
 import { owners } from '@/modules/files/owners'
 import { remove } from '@/modules/files/store'
-import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -295,6 +294,13 @@ describe('saving', () => {
     expect(await rows()).toMatchObject([longest])
   })
 
+  test('counts a line break in the notes as one character, though a browser sends it as two', async () => {
+    await as('keeper')
+    const rest = 'x'.repeat(998)
+    expect(await addDocument(ofPerson(), fieldsOf({ notes: `a\r\n${rest}` }))).toMatchObject(done)
+    expect(await rows()).toMatchObject([{ notes: `a\n${rest}` }])
+  })
+
   test('the table refuses what the rules forbid', async () => {
     const put = (more: object, side = ofPerson()) => putDocument(side, users.keeper, more)
     await expect(put({ kind: 'other' })).rejects.toThrow('"documents_other_named"')
@@ -454,19 +460,13 @@ describe('removing', () => {
     })
     await locked.promise
     const first = one()
-    await waiting(1)
+    await connectionsWait(1)
     const second = two()
-    await waiting(2)
+    await connectionsWait(2)
     release.resolve()
     await holding
     return Promise.all([first, second])
   }
-  const waiting = (count: number) =>
-    vi.waitFor(async () => {
-      const { rows } = await sql`select from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock'`.execute(db)
-      expect(rows).toHaveLength(count)
-    })
 
   test('of two who remove it at once one is refused, and there is one event', async () => {
     const id = await whole()

@@ -59,8 +59,8 @@ How to run treasury for real is in [operations.md](operations.md).
 - Every page under `src/app/(app)/` calls `requireUser` first; a layout protects nothing. Every server action and every
   function that reads data asks `can`, `authorize` or `requireUser` of `src/modules/access/check.ts` itself. An action
   wraps its body in `guarded`, and a page returns `<Denied />` when `can` is false. A caller loads the record itself and
-  takes `taxpayer`, `owner`, `private` and `id` from the stored row, never from a form or an address. A part declares its
-  actions in `access_actions`, by its own migration.
+  takes `taxpayer` or `household`, `owner`, `private` and `id` from the stored row, never from a form or an address. A
+  part declares its actions in `access_actions`, by its own migration.
 - An action with the scope `taxpayer` can be given to another user, and so can one with the scope `household` that is about
   one record of a household. Each needs its texts in the part's screen text: `actions.<word>.title`, the heading of its
   kind, and `actions.<word>.<verb>`, where `<word>` is the action's second word: `account` for `books.account.post`. A
