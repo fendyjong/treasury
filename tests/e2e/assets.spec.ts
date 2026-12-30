@@ -78,7 +78,8 @@ test('an asset from its purchase to its sale, with its files, a payment and an a
     ['akta.pdf', 'application/pdf', 15 * MB],
   ] as const) {
     const link = files(page).getByRole('link', { name, exact: true })
-    await expect(link).toBeVisible()
+    // Both links appear only after the last answer, and 15 MB take long on a busy computer.
+    await expect(link).toBeVisible({ timeout: 60_000 })
     const answer = await page.request.get((await link.getAttribute('href'))!)
     expect(answer.headers()['content-type']).toBe(type)
     expect(await answer.body()).toHaveLength(size)

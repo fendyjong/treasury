@@ -26,3 +26,4 @@ The app's skeleton, the database's migrations, the checks and CI: what every oth
 - The browser tests run in a network namespace of their own where the computer allows it (`scripts/apart.mjs`). There a change of its network does not fail them, and nothing in them can reach the internet. (#102)
 - The real-data guard judges paths, not contents: that `tests/fixtures/` holds invented data only is for people and reviews. (#3)
 - The dependency audit and the code scan also run on `main` once a week, from a workflow of their own, so that GitHub switching an idle schedule off never switches CI off. (#24)
+- The answer to a page that redirects carries what its layouts rendered, so the app's layout redirects somebody signed out before it renders anything. What protects a page stays its own `requireUser`. (#90)

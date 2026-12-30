@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { createUser, setUpAndSignIn } from './helpers'
+import { createUser, setUpAndSignIn, signIn } from './helpers'
 
 test.setTimeout(180_000)
 
@@ -68,4 +68,52 @@ test('an unknown address is not found inside the menu for somebody signed in', a
   expect((await page.goto('/nothing-here'))?.status()).toBe(404)
   await expect(page.getByText('This page could not be found.')).toBeVisible()
   await expect(entries(page)).toHaveCount(7)
+})
+
+test('somebody signed out is sent nothing of the menu', async ({ browser, request }) => {
+  const page = await browser.newPage()
+  for (const address of ['/', '/books', '/nothing-here']) {
+    const answer = await request.get(address, { maxRedirects: 0 })
+    expect.soft(await answer.text()).not.toContain('/households')
+
+    // What the browser asks for at a move by a link.
+    const data = await request.get(`${address}?_rsc`, { maxRedirects: 0, headers: { RSC: '1' } })
+    const body = await data.text()
+    expect.soft(body).not.toBe('')
+    expect.soft(body).not.toContain('/households')
+
+    await page.goto(address)
+    await expect(page).toHaveURL('/sign-in')
+  }
+  await page.close()
+})
+
+test('the menu is there after Back in a tab that was signed out and is signed in from another one', async ({
+  browser,
+}) => {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  const user = await createUser()
+  const own = { ...user, ...(await setUpAndSignIn(page, user)) }
+  await entries(page).filter({ hasText: 'Rumah tangga' }).click()
+  await expect(page).toHaveURL('/households')
+  await entries(page).filter({ hasText: 'Pembukuan' }).click()
+  await expect(page).toHaveURL('/books')
+
+  await page.getByRole('button', { name: 'Keluar' }).click()
+  await expect(page).toHaveURL('/sign-in')
+  // What the browser keeps of this answer is used again below.
+  await page.goBack()
+  await expect(page).toHaveURL('/sign-in')
+  await expect(page.locator('input[name=username]')).toBeVisible()
+
+  const other = await context.newPage()
+  await other.goto('/sign-in')
+  await signIn(other, own)
+  await expect(other).toHaveURL('/')
+
+  await page.goBack()
+  await expect(entries(page)).toHaveCount(7)
+  await expect(page.getByRole('button', { name: 'Keluar' })).toBeVisible()
+  await context.close()
 })
