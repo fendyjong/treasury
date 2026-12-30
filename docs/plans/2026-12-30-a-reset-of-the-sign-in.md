@@ -56,8 +56,19 @@
 ### Task 1: The table, and storing and counting apart from the sign-in
 
 **Files:**
-- Modify: `src/modules/access/attempts.ts`
+- Create: `db/migrations/20261230080000_access_resets.sql`
+- Create: `messages/en/account.json`
+- Create: `messages/id/account.json`
+- Create: `messages/zh/account.json`
+- Modify: `src/db/types.ts`
+- Create: `src/modules/access/attempts.ts`
+- Create: `src/modules/access/credentials.ts`
+- Modify: `src/modules/access/events.ts`
+- Modify: `src/modules/access/requests.ts`
+- Modify: `src/modules/access/session.ts`
+- Modify: `src/modules/access/setup-code.ts`
 - Test: `src/modules/access/sign-in.test.ts`
+- Modify: `src/modules/access/sign-in.ts`
 
 **Interfaces:**
 - Depends: none
@@ -77,7 +88,7 @@ Patch `src/modules/access/sign-in.test.ts`:
 
 `````diff
 diff --git a/src/modules/access/sign-in.test.ts b/src/modules/access/sign-in.test.ts
-index 7fe0aa1..e64d609 100644
+index 74169fa..e64d609 100644
 --- a/src/modules/access/sign-in.test.ts
 +++ b/src/modules/access/sign-in.test.ts
 @@ -101,6 +101,18 @@ test('a reset while the password is checked leaves no session', async () => {
@@ -99,28 +110,601 @@ index 7fe0aa1..e64d609 100644
  test('being switched off while the password is checked leaves no session', async () => {
    vi.mocked(isPassword).mockImplementationOnce(async () => {
      await db.updateTable('users').set({ switched_off_at: new Date() }).execute()
+@@ -276,6 +288,37 @@ test('from the first setup on, nobody is named as the one who added the user', a
+   expect((await row()).added_by).toBeNull()
+ })
+ 
++test("the setup forgets old attempts at every address and ends every reset of the user, and nobody else's", async () => {
++  const setupCode = await giveSetupCode()
++  const other = await addUser(await addHousehold())
++  const resetOf = async (subject_user_id: string, outcome: string | null) => {
++    const closed_at = outcome && new Date()
++    const { id } = await db
++      .insertInto('access_requests')
++      .values({ kind: 'sign_in_reset', subject_user_id, outcome, closed_at })
++      .returning('id')
++      .executeTakeFirstOrThrow()
++    const hashes = { token_hash: randomBytes(32), code_hash: randomBytes(32) }
++    await db
++      .insertInto('access_resets')
++      .values({ request_id: id, ...hashes })
++      .execute()
++    return id
++  }
++  const open = await resetOf(user, null)
++  const approved = await resetOf(user, 'done')
++  const theirs = await resetOf(other, null)
++  for (const address of ['10.0.0.1', '10.0.0.2'])
++    await db.insertInto('sign_in_attempts').values({ user_id: user, address, attempts: 3 }).execute()
++
++  await expect(finish(setupCode)).rejects.toThrow('redirect to /')
++  expect(await db.selectFrom('sign_in_attempts').selectAll().execute()).toEqual([])
++  const ended = await db.selectFrom('access_resets').select('request_id').where('ended_at', 'is not', null).execute()
++  expect(ended.map(({ request_id }) => request_id).sort()).toEqual([open, approved].sort())
++  const stillOpen = await db.selectFrom('access_requests').select('id').where('closed_at', 'is', null).execute()
++  expect(stillOpen).toEqual([{ id: theirs }])
++})
++
+ test.each([
+   ['a short password', { password: 'elevenchars', repeatPassword: 'elevenchars' }, 'passwordLength'],
+   ['two different passwords', { repeatPassword: 'yet another example' }, 'passwordMismatch'],
 `````
 
 - [ ] **Step 2: Take the code**
 
 Run: `python3 <take.py> <brief>` with every path of this step as arguments.
 
-Patch `src/modules/access/attempts.ts`:
+File `db/migrations/20261230080000_access_resets.sql`:
+
+`````sql
+-- What a request of the kind `sign_in_reset` needs besides: the device that asked, known by the hash of its cookie's token,
+-- the hash of the code that the people asked type, and from when the reset can be used, set when it is approved.
+-- `ended_at` is set when it was used, stopped or withdrawn.
+create table access_resets (
+  request_id uuid primary key references access_requests,
+  token_hash bytea not null unique,
+  code_hash bytea not null,
+  usable_from timestamptz null,
+  ended_at timestamptz null
+);
+`````
+
+File `messages/en/account.json`:
+
+`````json
+{
+  "reset": {
+    "link": "Cannot sign in?",
+    "title": "Ask to get back in",
+    "ask": "Ask",
+    "nobody": "There is nobody who can approve. Ask the person who runs the server.",
+    "tell": "Talk to the other people who use this app and tell them this code: {code}. When they have approved, open this page again on this device.",
+    "tooMany": "Too many requests are open for this name. Ask somebody of your household to refuse them, then try again.",
+    "wait": "One person approved. You can set a new password from {date}. Open this page again on this device.",
+    "aboutYou": "Somebody has asked for a new password for your account. If it was not you, stop it.",
+    "again": "Start again",
+    "ended": "This request has ended.",
+    "unanswered": "This request was not approved within 14 days. The person who runs the server can now help you back in.",
+    "refused": "Somebody refused this request. From {date} the person who runs the server can help you back in.",
+    "codeWrong": "Wrong code. Ask the person themselves.",
+    "code": "The code the person told you",
+    "notice": "Somebody has asked to get into your account from another device. If it was not you, stop it.",
+    "stop": "Stop it"
+  },
+  "resetRequest": "{person} ({username}) cannot sign in. Talk to them, then type the code they tell you.",
+  "account": {
+    "title": "My account",
+    "currentPassword": "Present password",
+    "currentCode": "Present authenticator code",
+    "changePassword": "Change the password",
+    "changeAuthenticator": "Change the authenticator",
+    "save": "Save",
+    "lost": "Lost your password or your authenticator? Ask for a reset.",
+    "wrong": "Wrong password or code.",
+    "saved": "Saved. Your other devices are signed out."
+  }
+}
+`````
+
+File `messages/id/account.json`:
+
+`````json
+{
+  "reset": {
+    "link": "Tidak bisa masuk?",
+    "title": "Minta masuk kembali",
+    "ask": "Minta",
+    "nobody": "Tidak ada orang yang dapat menyetujui. Hubungi orang yang mengurus server.",
+    "tell": "Bicaralah langsung dengan orang lain yang memakai aplikasi ini dan sebutkan kode ini: {code}. Setelah mereka menyetujui, buka halaman ini lagi di perangkat ini.",
+    "tooMany": "Terlalu banyak permintaan untuk nama ini. Minta seseorang di rumah tangga Anda menolaknya, lalu coba lagi.",
+    "wait": "Disetujui oleh satu orang. Anda dapat membuat kata sandi baru mulai {date}. Buka halaman ini lagi di perangkat ini.",
+    "aboutYou": "Ada yang meminta kata sandi baru untuk akun Anda. Jika bukan Anda, hentikan.",
+    "again": "Mulai lagi",
+    "ended": "Permintaan ini sudah berakhir.",
+    "unanswered": "Permintaan ini tidak disetujui dalam 14 hari. Orang yang mengurus server sekarang dapat membantu Anda masuk kembali.",
+    "refused": "Ada yang menolak permintaan ini. Mulai {date}, orang yang mengurus server dapat membantu Anda masuk kembali.",
+    "codeWrong": "Kode salah. Tanyakan langsung kepada orangnya.",
+    "code": "Kode yang disebutkan orang itu",
+    "notice": "Ada yang meminta masuk ke akun Anda dari perangkat lain. Jika bukan Anda, hentikan.",
+    "stop": "Hentikan"
+  },
+  "resetRequest": "{person} ({username}) tidak bisa masuk. Bicaralah dengan orangnya, lalu ketik kode yang disebutkannya.",
+  "account": {
+    "title": "Akun saya",
+    "currentPassword": "Kata sandi sekarang",
+    "currentCode": "Kode autentikator sekarang",
+    "changePassword": "Ganti kata sandi",
+    "changeAuthenticator": "Ganti autentikator",
+    "save": "Simpan",
+    "lost": "Kehilangan kata sandi atau aplikasi autentikator? Minta penggantian.",
+    "wrong": "Kata sandi atau kode salah.",
+    "saved": "Tersimpan. Perangkat lain sudah dikeluarkan."
+  }
+}
+`````
+
+File `messages/zh/account.json`:
+
+`````json
+{
+  "reset": {
+    "link": "无法登录？",
+    "title": "申请恢复登录",
+    "ask": "申请",
+    "nobody": "没有可以批准的人。请联系负责服务器的人。",
+    "tell": "请直接联系使用本应用的其他人，并告知此代码：{code}。待他们同意后，请在此设备上重新打开本页面。",
+    "tooMany": "该用户名的申请过多。请让您家庭中的人先拒绝这些申请，然后重试。",
+    "wait": "已有一人同意。您可以从 {date} 起设置新密码。届时请在此设备上重新打开本页面。",
+    "aboutYou": "有人为您的账户申请新密码。如非本人，请立即终止。",
+    "again": "重新开始",
+    "ended": "此申请已结束。",
+    "unanswered": "此申请在 14 天内未获批准。现在负责服务器的人可以帮助您恢复登录。",
+    "refused": "有人拒绝了此申请。自 {date} 起，负责服务器的人可以帮助您恢复登录。",
+    "codeWrong": "代码错误。请直接向本人询问。",
+    "code": "对方告诉您的代码",
+    "notice": "有人从其他设备申请登录您的账户。如非本人，请立即终止。",
+    "stop": "终止"
+  },
+  "resetRequest": "{person}（{username}）无法登录。请与本人联系，然后输入其告知的代码。",
+  "account": {
+    "title": "我的账户",
+    "currentPassword": "当前密码",
+    "currentCode": "当前验证器代码",
+    "changePassword": "更改密码",
+    "changeAuthenticator": "更换验证器",
+    "save": "保存",
+    "lost": "忘记密码或丢失验证器？请申请重置。",
+    "wrong": "密码或代码错误。",
+    "saved": "已保存。您的其他设备已退出登录。"
+  }
+}
+`````
+
+Patch `src/db/types.ts`:
 
 `````diff
-diff --git a/src/modules/access/attempts.ts b/src/modules/access/attempts.ts
-index adef8b0..b100b50 100644
---- a/src/modules/access/attempts.ts
-+++ b/src/modules/access/attempts.ts
-@@ -47,6 +47,8 @@ export async function useCode(trx: Transaction<DB>, user: User, step: number, ad
-     .where('id', '=', user.id)
-     // A reset in the meantime took this password away.
-     .where('password_hash', '=', user.password_hash)
-+    // A change of the authenticator made this code one of the old one.
-+    .where('totp_secret', '=', user.totp_secret)
-     // So did being switched off, which can happen while the password is checked.
-     .where('switched_off_at', 'is', null)
-     .where((eb) => eb.or([eb('totp_last_step', 'is', null), eb('totp_last_step', '<', String(step))]))
+diff --git a/src/db/types.ts b/src/db/types.ts
+index e532ecd..7734a79 100644
+--- a/src/db/types.ts
++++ b/src/db/types.ts
+@@ -79,6 +79,14 @@ export interface AccessRequests {
+   subject_user_id: string | null
+ }
+ 
++export interface AccessResets {
++  code_hash: Buffer
++  ended_at: Timestamp | null
++  request_id: string
++  token_hash: Buffer
++  usable_from: Timestamp | null
++}
++
+ export interface BooksAccounts {
+   archived_at: Timestamp | null
+   code: string
+@@ -205,6 +213,7 @@ export interface DB {
+   access_grants: AccessGrants
+   access_request_people: AccessRequestPeople
+   access_requests: AccessRequests
++  access_resets: AccessResets
+   books_accounts: BooksAccounts
+   books_entries: BooksEntries
+   books_entry_versions: BooksEntryVersions
+`````
+
+File `src/modules/access/attempts.ts`:
+
+`````ts
+import { db } from '@/db/client'
+import type { DB, Users } from '@/db/types'
+import { sql, type Selectable, type Transaction } from 'kysely'
+import { headers } from 'next/headers'
+import 'server-only'
+import { hashPassword, isPassword } from './password'
+import { unseal } from './secret-box'
+import { acceptedStep } from './totp'
+
+type User = Selectable<Users>
+
+const ATTEMPTS = 5
+
+/** Counts an attempt before anything is checked, so attempts sent at once cannot pass the lock. Null during a lock. */
+export async function countAttempt(user_id: string) {
+  // The nearest proxy writes the last entry; the ones before it are whatever the client sent.
+  const address = (await headers()).get('x-forwarded-for')?.split(',').at(-1)?.trim() || 'unknown'
+  const { rows } = await sql<{ attempts: number }>`
+    insert into sign_in_attempts as past (user_id, address, attempts) values (${user_id}, ${address}, 1)
+    on conflict (user_id, address) do update set
+      attempts = case when past.locked_until is null then past.attempts + 1 else 1 end,
+      locked_until = case
+        when past.locked_until is null and past.attempts + 1 >= ${ATTEMPTS} then now() + interval '15 minutes'
+      end
+    where past.locked_until is null or past.locked_until <= now()
+    returning attempts`.execute(db)
+  return rows.length > 0 ? { address, last: rows[0].attempts >= ATTEMPTS } : null
+}
+
+/** The step of the code when the password and the code are both right, otherwise null. Nothing is used up yet. */
+export async function checkSecrets(user: User, password: string, code: string) {
+  const { password_hash, totp_secret, totp_last_step } = user
+  if (user.switched_off_at || !password_hash || !totp_secret) {
+    // As slow as the check of a password: a quick refusal would tell that the account is not in use.
+    await hashPassword(password)
+    return null
+  }
+  if (!(await isPassword(password, password_hash))) return null
+  return acceptedStep(unseal(totp_secret), code, totp_last_step === null ? null : Number(totp_last_step))
+}
+
+/** Uses the code up and forgets the attempts at this address. False when the sign-in was changed or the code used since. */
+export async function useCode(trx: Transaction<DB>, user: User, step: number, address: string) {
+  const { numUpdatedRows } = await trx
+    .updateTable('users')
+    .set({ totp_last_step: step })
+    .where('id', '=', user.id)
+    // A reset in the meantime took this password away.
+    .where('password_hash', '=', user.password_hash)
+    // A change of the authenticator made this code one of the old one.
+    .where('totp_secret', '=', user.totp_secret)
+    // So did being switched off, which can happen while the password is checked.
+    .where('switched_off_at', 'is', null)
+    .where((eb) => eb.or([eb('totp_last_step', 'is', null), eb('totp_last_step', '<', String(step))]))
+    .executeTakeFirst()
+  if (!numUpdatedRows) return false
+  await trx.deleteFrom('sign_in_attempts').where('user_id', '=', user.id).where('address', '=', address).execute()
+  return true
+}
+`````
+
+File `src/modules/access/credentials.ts`:
+
+`````ts
+import type { DB } from '@/db/types'
+import { sql, type Transaction } from 'kysely'
+import QRCode from 'qrcode'
+import 'server-only'
+import { isPasswordLength, oneSpelling } from './password'
+import { closeOpen } from './requests'
+import { seal } from './secret-box'
+import { createSession } from './session'
+import { acceptedStep, fromBase32, keyAddress, newKey, toBase32 } from './totp'
+
+const field = (form: FormData, name: string) => String(form.get(name) ?? '')
+
+/** A key for the user's authenticator app, as text and as the image to scan. Nothing is stored: it travels in the form. */
+export async function freshKey(username: string) {
+  const key = toBase32(newKey())
+  return { key, qr: await QRCode.toDataURL(keyAddress(username, key)) }
+}
+
+/** The fields `password` and `repeatPassword`. */
+export function readNewPassword(form: FormData) {
+  const password = field(form, 'password')
+  if (!isPasswordLength(password)) return { ok: false, error: 'passwordLength' } as const
+  if (oneSpelling(password) !== oneSpelling(field(form, 'repeatPassword')))
+    return { ok: false, error: 'passwordMismatch' } as const
+  return { ok: true, password } as const
+}
+
+/** The field `key`, and `code` as proof that the authenticator app has it. */
+export function readNewKey(form: FormData) {
+  const key = fromBase32(field(form, 'key'))
+  const step = key && acceptedStep(key, field(form, 'code'), null)
+  return key && step !== null ? ({ ok: true, key, step } as const) : ({ ok: false, error: 'codeWrong' } as const)
+}
+
+/**
+ * Stores a new password and authenticator, ends whatever the old ones opened and every reset of the user, and gives the
+ * token of a new session. The requests are closed before their resets are touched, in the order in which an approval
+ * locks them.
+ */
+export async function setCredentials(
+  user: string,
+  password_hash: string,
+  key: Buffer,
+  step: number,
+  trx: Transaction<DB>
+) {
+  await trx
+    .updateTable('users')
+    .set({
+      password_hash,
+      totp_secret: seal(key),
+      totp_last_step: step,
+      setup_code_hash: null,
+      setup_code_expires_at: null,
+      added_by: null,
+    })
+    .where('id', '=', user)
+    .execute()
+  await trx.deleteFrom('sessions').where('user_id', '=', user).execute()
+  await trx.deleteFrom('sign_in_attempts').where('user_id', '=', user).execute()
+  await closeOpen(trx, { kind: 'sign_in_reset', subject: user }, 'withdrawn', user)
+  await trx
+    .updateTable('access_resets')
+    .set({ ended_at: sql`now()` })
+    .where('ended_at', 'is', null)
+    .where('request_id', 'in', (eb) =>
+      eb.selectFrom('access_requests').select('id').where('subject_user_id', '=', user)
+    )
+    .execute()
+  return createSession(trx, user)
+}
+`````
+
+Patch `src/modules/access/events.ts`:
+
+`````diff
+diff --git a/src/modules/access/events.ts b/src/modules/access/events.ts
+index 120fcd7..0b5d7ee 100644
+--- a/src/modules/access/events.ts
++++ b/src/modules/access/events.ts
+@@ -16,6 +16,12 @@ type Event = {
+     | 'grants_removed'
+     | 'file_added'
+     | 'file_removed'
++    | 'reset_asked'
++    | 'reset_approved'
++    | 'reset_stopped'
++    | 'reset_used'
++    | 'password_changed'
++    | 'authenticator_changed'
+   actor?: string
+   subject?: string
+   detail?: JsonObject
+`````
+
+Patch `src/modules/access/requests.ts`:
+
+`````diff
+diff --git a/src/modules/access/requests.ts b/src/modules/access/requests.ts
+index 5391920..e7c11db 100644
+--- a/src/modules/access/requests.ts
++++ b/src/modules/access/requests.ts
+@@ -114,6 +114,30 @@ async function close(trx: Trx, request: Request, outcome: Outcome, actor: string
+   await writePeopleEvent(trx, { kind: 'request_closed', actor, subject, detail: about(request, { outcome }) })
+ }
+ 
++/**
++ * Closes the open requests of a kind about a user, or only the one with the id, and gives the ids of those it closed. The
++ * caller has asked who may do that.
++ */
++export async function closeOpen(
++  trx: Trx,
++  { kind, subject, id }: { kind: string; subject: string; id?: string },
++  outcome: Outcome,
++  actor: string | null
++) {
++  const open = await trx
++    .selectFrom('access_requests')
++    .selectAll()
++    .where('kind', '=', kind)
++    .where('subject_user_id', '=', subject)
++    .where('closed_at', 'is', null)
++    .$if(id !== undefined, (query) => query.where('id', '=', id!))
++    .orderBy('created_at')
++    .forUpdate()
++    .execute()
++  for (const request of open) await close(trx, request, outcome, actor)
++  return open.map((request) => request.id)
++}
++
+ /** Carries the step out; false, with nothing changed, when it can no longer be. */
+ async function carryOut(trx: Trx, request: Request, actor: string | null) {
+   await sql`savepoint step`.execute(trx)
+`````
+
+Patch `src/modules/access/session.ts`:
+
+`````diff
+diff --git a/src/modules/access/session.ts b/src/modules/access/session.ts
+index c88cde7..80657ed 100644
+--- a/src/modules/access/session.ts
++++ b/src/modules/access/session.ts
+@@ -11,7 +11,8 @@ import { sessionCookie, sessionCookieOptions } from './session-cookie'
+ 
+ export type User = { id: string; username: string; displayName: string; householdId: string; locale: Locale }
+ 
+-const hashToken = (token: string) => createHash('sha256').update(token).digest()
++/** What the database holds of the token of a cookie. */
++export const hashToken = (token: string) => createHash('sha256').update(token).digest()
+ 
+ /** Adds a session and returns the token for its cookie. */
+ export async function createSession(on: Kysely<DB>, user_id: string) {
+`````
+
+Patch `src/modules/access/setup-code.ts`:
+
+`````diff
+diff --git a/src/modules/access/setup-code.ts b/src/modules/access/setup-code.ts
+index fb8eca6..582c446 100644
+--- a/src/modules/access/setup-code.ts
++++ b/src/modules/access/setup-code.ts
+@@ -1,7 +1,7 @@
+ // One-time setup codes: twelve characters in three groups, such as 7K2M-04XQ-9ZTB. Only their hash is stored.
+ import { createHash, randomBytes } from 'node:crypto'
+ 
+-const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
++export const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+ const WEEK = 7 * 24 * 60 * 60 * 1000
+ 
+ export function newSetupCode() {
+`````
+
+Patch `src/modules/access/sign-in.ts`:
+
+`````diff
+diff --git a/src/modules/access/sign-in.ts b/src/modules/access/sign-in.ts
+index e9361d6..17c3d6b 100644
+--- a/src/modules/access/sign-in.ts
++++ b/src/modules/access/sign-in.ts
+@@ -3,16 +3,15 @@
+ import { db } from '@/db/client'
+ import { isLocale, localeCookie } from '@/i18n/locales'
+ import { sql } from 'kysely'
+-import { cookies, headers } from 'next/headers'
++import { cookies } from 'next/headers'
+ import { redirect } from 'next/navigation'
+-import QRCode from 'qrcode'
++import { checkSecrets, countAttempt, useCode } from './attempts'
+ import { requireUser } from './check'
++import { freshKey, readNewKey, readNewPassword, setCredentials } from './credentials'
+ import { writeEvent } from './events'
+-import { hashPassword, isPassword, isPasswordLength, oneSpelling } from './password'
+-import { seal, unseal } from './secret-box'
++import { hashPassword } from './password'
+ import { createSession, endSession, setSignedInCookies } from './session'
+ import { hashSetupCode } from './setup-code'
+-import { acceptedStep, fromBase32, keyAddress, newKey, toBase32 } from './totp'
+ import { cleanUsername } from './username'
+ 
+ export type SignInAnswer = { ok: false; error: 'failed' | 'locked'; username: string } | null
+@@ -25,26 +24,8 @@ export type SetupAnswer = {
+   error: 'invalid' | 'passwordLength' | 'passwordMismatch' | 'codeWrong'
+ } | null
+ 
+-const ATTEMPTS = 5
+-
+ const field = (form: FormData, name: string) => String(form.get(name) ?? '')
+ 
+-/** Counts an attempt before anything is checked, so attempts sent at once cannot pass the lock. Null during a lock. */
+-async function countAttempt(user_id: string) {
+-  // The nearest proxy writes the last entry; the ones before it are whatever the client sent.
+-  const address = (await headers()).get('x-forwarded-for')?.split(',').at(-1)?.trim() || 'unknown'
+-  const { rows } = await sql<{ attempts: number }>`
+-    insert into sign_in_attempts as past (user_id, address, attempts) values (${user_id}, ${address}, 1)
+-    on conflict (user_id, address) do update set
+-      attempts = case when past.locked_until is null then past.attempts + 1 else 1 end,
+-      locked_until = case
+-        when past.locked_until is null and past.attempts + 1 >= ${ATTEMPTS} then now() + interval '15 minutes'
+-      end
+-    where past.locked_until is null or past.locked_until <= now()
+-    returning attempts`.execute(db)
+-  return rows.length > 0 ? { address, last: rows[0].attempts >= ATTEMPTS } : null
+-}
+-
+ export async function signIn(_: SignInAnswer, form: FormData): Promise<SignInAnswer> {
+   const refuse = (error: 'failed' | 'locked') => ({ ok: false, error, username: field(form, 'username') }) as const
+ 
+@@ -56,35 +37,12 @@ export async function signIn(_: SignInAnswer, form: FormData): Promise<SignInAns
+   const attempt = await countAttempt(user.id)
+   if (!attempt) return refuse('locked')
+ 
+-  const { id, password_hash, totp_secret, totp_last_step } = user
+-  let step: number | null = null
+-  if (user.switched_off_at || !password_hash || !totp_secret) {
+-    // As slow as the check of a password: a quick refusal would tell that the account is not in use.
+-    await hashPassword(field(form, 'password'))
+-  } else if (await isPassword(field(form, 'password'), password_hash)) {
+-    const last = totp_last_step === null ? null : Number(totp_last_step)
+-    step = acceptedStep(unseal(totp_secret), field(form, 'code'), last)
+-  }
+-
++  const { id } = user
++  const step = await checkSecrets(user, field(form, 'password'), field(form, 'code'))
+   const token =
+     step !== null &&
+     (await db.transaction().execute(async (trx) => {
+-      const { numUpdatedRows } = await trx
+-        .updateTable('users')
+-        .set({ totp_last_step: step })
+-        .where('id', '=', id)
+-        // A reset in the meantime took this password away.
+-        .where('password_hash', '=', password_hash)
+-        // So did being switched off, which can happen while the password is checked.
+-        .where('switched_off_at', 'is', null)
+-        .where((eb) => eb.or([eb('totp_last_step', 'is', null), eb('totp_last_step', '<', String(step))]))
+-        .executeTakeFirst()
+-      if (!numUpdatedRows) return false
+-      await trx
+-        .deleteFrom('sign_in_attempts')
+-        .where('user_id', '=', id)
+-        .where('address', '=', attempt.address)
+-        .execute()
++      if (!(await useCode(trx, user, step, attempt.address))) return false
+       await writeEvent(trx, { kind: 'sign_in', actor: id })
+       return createSession(trx, id)
+     }))
+@@ -117,46 +75,35 @@ export async function startSetup(_: SetupStart, form: FormData): Promise<SetupSt
+   if (!(await findSetup(form))) return { ok: false, error: 'invalid', username: typed }
+ 
+   const username = cleanUsername(typed)!
+-  const key = toBase32(newKey())
+-  const qr = await QRCode.toDataURL(keyAddress(username, key))
+-  return { ok: true, username, setupCode: field(form, 'setupCode'), key, qr }
++  return { ok: true, username, setupCode: field(form, 'setupCode'), ...(await freshKey(username)) }
+ }
+ 
+ export async function finishSetup(_: SetupAnswer, form: FormData): Promise<SetupAnswer> {
+   const found = await findSetup(form)
+   if (!found) return { ok: false, error: 'invalid' }
+-  const password = field(form, 'password')
+-  if (!isPasswordLength(password)) return { ok: false, error: 'passwordLength' }
+-  if (oneSpelling(password) !== oneSpelling(field(form, 'repeatPassword')))
+-    return { ok: false, error: 'passwordMismatch' }
+-  const key = fromBase32(field(form, 'key'))
+-  const step = key && acceptedStep(key, field(form, 'code'), null)
+-  if (!key || step === null) return { ok: false, error: 'codeWrong' }
++  const password = readNewPassword(form)
++  if (!password.ok) return password
++  const authenticator = readNewKey(form)
++  if (!authenticator.ok) return authenticator
+ 
+-  const password_hash = await hashPassword(password)
++  const password_hash = await hashPassword(password.password)
+   const chosen = (await cookies()).get(localeCookie)?.value
+   const done = await db.transaction().execute(async (trx) => {
+     const user = await trx
+-      .updateTable('users')
+-      .set({
+-        password_hash,
+-        totp_secret: seal(key),
+-        totp_last_step: step,
+-        setup_code_hash: null,
+-        setup_code_expires_at: null,
+-        added_by: null,
+-        ...(isLocale(chosen) && { locale: chosen }),
+-      })
++      .selectFrom('users')
++      .select(['id', 'locale'])
+       .where('id', '=', found.id)
+       // Of two sent at once the second finds the code used.
+       .where('setup_code_hash', '=', hashSetupCode(field(form, 'setupCode')))
+       .where('switched_off_at', 'is', null)
+-      .returning(['id', 'locale'])
++      .forNoKeyUpdate()
+       .executeTakeFirst()
+     if (!user) return null
+-    await trx.deleteFrom('sessions').where('user_id', '=', user.id).execute()
++    const locale = isLocale(chosen) ? chosen : user.locale
++    await trx.updateTable('users').set({ locale }).where('id', '=', user.id).execute()
++    const token = await setCredentials(user.id, password_hash, authenticator.key, authenticator.step, trx)
+     await writeEvent(trx, { kind: 'setup_done', actor: user.id })
+-    return { token: await createSession(trx, user.id), locale: user.locale }
++    return { token, locale }
+   })
+   if (!done) return { ok: false, error: 'invalid' }
+ 
 `````
 
 - [ ] **Step 3: Run**
