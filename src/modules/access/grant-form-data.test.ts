@@ -59,13 +59,13 @@ const accountGroup = {
 }
 
 test('suggests the others of the household who are switched on, and has one group for each kind of record', async () => {
-  expect(await grantFormData()).toEqual({
-    users: [
-      { username: 'siti', displayName: 'Siti Contoh' },
-      { username: 'wati', displayName: 'Wati Contoh' },
-    ],
-    groups: [taxpayerGroup, accountGroup],
-  })
+  const { users, groups } = await grantFormData()
+  expect(users).toEqual([
+    { username: 'siti', displayName: 'Siti Contoh' },
+    { username: 'wati', displayName: 'Wati Contoh' },
+  ])
+  // Other parts have their own groups beside these.
+  expect(groups.filter(({ boxes }) => /^(access|test)\./.test(boxes[0].name))).toEqual([taxpayerGroup, accountGroup])
 })
 
 test('for one record it has the group of its kind alone', async () => {

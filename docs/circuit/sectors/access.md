@@ -20,7 +20,7 @@ Users, sign-in, households, taxpayers, and who may do what.
 
 ## How it is built
 
-- Every other part asks the permission check in `src/modules/access/check.ts` and never decides access itself. Every page under the sidebar calls `requireUser` first, because a layout is not rendered again between pages. (#11)
+- Every other part asks the permission check in `src/modules/access/check.ts` and never decides access itself. One exception: only the owner of a cash account says whether it is private, which `books` compares itself, because no grant can give that away. Every page under the sidebar calls `requireUser` first, because a layout is not rendered again between pages. (#5, #11)
 - The authenticators' keys are encrypted with `SECRET_KEY`, which lies in the settings and not in the database, so a database without the settings has no working authenticator. The histories of assets are sealed with a key made from it. (#11, #19)
 - Each part declares its actions, `<part>.<kind>.<verb>`, in `access_actions` by its own migration, with the scope `taxpayer` or `household`. An action that can be given has its title and its label in the three languages. (#11, #12)
 - A record kept under a taxpayer stores the taxpayer, never the household, so it moves with the taxpayer. (#11)

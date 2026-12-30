@@ -1,0 +1,138 @@
+{
+  "title": "Books",
+  "notOpened": "The books are not open yet.",
+  "open": {
+    "title": "Open the books",
+    "currency": "Currency",
+    "currencyInvalid": "Unknown currency.",
+    "submit": "Open"
+  },
+  "hidden": "{count, plural, one {# entry is} other {# entries are}} not shown because of an account you may not see.",
+  "journal": {
+    "title": "Journal",
+    "new": "New entry",
+    "empty": "No entries yet.",
+    "from": "From",
+    "to": "To"
+  },
+  "list": {
+    "empty": "There are no books to show yet.",
+    "previous": "Previous",
+    "next": "Next",
+    "show": "Show"
+  },
+  "entry": {
+    "number": "No.",
+    "date": "Date",
+    "description": "Description",
+    "account": "Account",
+    "debit": "Debit",
+    "credit": "Credit",
+    "memo": "Memo",
+    "addLine": "Add line",
+    "removeLine": "Remove line",
+    "total": "Total",
+    "difference": "Difference",
+    "cancel": "Cancel entry",
+    "cancelled": "Cancelled",
+    "restore": "Restore and save",
+    "versionHidden": "This version touches an account you may not see.",
+    "memoLength": "A memo has at most 200 characters.",
+    "timeline": "History",
+    "version": "Version {version}, {name}, {when}",
+    "dateInvalid": "The date is not valid.",
+    "descriptionLength": "The description needs 1 to 500 characters.",
+    "lineCount": "An entry needs 2 to 100 lines.",
+    "lineInvalid": "Each line needs an account and one amount, debit or credit.",
+    "amountInvalid": "The amount is not valid. Type it without thousands separators and with at most two decimals, for example 1500000 or 1500000.50.",
+    "unbalanced": "Debits and credits differ.",
+    "stale": "Someone else changed this entry. Reload the page."
+  },
+  "save": "Save",
+  "accounts": {
+    "title": "Chart of accounts",
+    "add": "Add account",
+    "code": "Code",
+    "name": "Name",
+    "type": "Type",
+    "isCash": "Cash or bank",
+    "flow": "Cash-flow group",
+    "private": "Private",
+    "privateHint": "When it is not private, everyone with access to these books can see it.",
+    "owner": "Owner",
+    "remove": "Remove",
+    "unarchive": "Use again",
+    "archived": "Archived",
+    "balance": "Balance",
+    "codeTaken": "The code is already used.",
+    "invalid": "The code or the name is not valid."
+  },
+  "account": {
+    "archived": "An archived account cannot be used."
+  },
+  "type": {
+    "asset": "Assets",
+    "liability": "Liabilities",
+    "equity": "Equity",
+    "income": "Income",
+    "expense": "Expenses"
+  },
+  "flow": {
+    "operating": "Operating",
+    "investing": "Investing",
+    "financing": "Financing"
+  },
+  "report": {
+    "balanceSheet": "Balance sheet",
+    "profitLoss": "Profit and loss",
+    "cashFlow": "Cash flow",
+    "household": "Household, combined",
+    "choose": "Report",
+    "asOf": "As of",
+    "result": "Result",
+    "resultSoFar": "Result so far",
+    "cashStart": "Cash at the start",
+    "cashEnd": "Cash at the end",
+    "netChange": "Net change",
+    "total": "Total"
+  },
+  "chart": {
+    "cash": "Cash",
+    "bank": "Bank",
+    "receivables": "Receivables",
+    "fixedAssets": "Fixed assets",
+    "investments": "Investments",
+    "payables": "Payables",
+    "loans": "Loans",
+    "equity": "Equity",
+    "income": "Income",
+    "otherIncome": "Other income",
+    "expenses": "Expenses",
+    "taxes": "Taxes"
+  },
+  "actions": {
+    "ledger": {
+      "title": "Books",
+      "open": "Open the books"
+    },
+    "entry": {
+      "title": "Entries",
+      "view": "View entries",
+      "create": "Add entries",
+      "edit": "Change entries",
+      "delete": "Cancel entries"
+    },
+    "report": {
+      "title": "Reports",
+      "view": "View reports"
+    },
+    "account": {
+      "title": "Accounts",
+      "view": "View accounts",
+      "post": "Post to accounts",
+      "edit": "Change accounts",
+      "create": "Add accounts",
+      "delete": "Remove accounts"
+    }
+  }
+}
