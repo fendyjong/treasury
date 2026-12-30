@@ -76,6 +76,11 @@ test('a user gets back in with the approval of another one, after the days of wa
   )
   await locked.reload()
   const key = await locked.locator('input[name=key]').inputValue()
+  // The page is rendered again in the other language, with the key that was scanned.
+  await locked.getByRole('combobox', { name: 'Bahasa' }).selectOption({ label: 'English' })
+  await expect(button(locked, 'Finish')).toBeVisible()
+  await expect(locked.locator('input[name=key]')).toHaveValue(key)
+  await locked.getByRole('combobox', { name: 'Language' }).selectOption({ label: 'Bahasa Indonesia' })
   const password = randomBytes(12).toString('base64url')
   const fill = async (typed: string) => {
     await locked.locator('input[name=password]').fill(password)
@@ -123,6 +128,59 @@ test('a user who did not ask stops it with one click, and a refusal needs no cod
   await expect(stranger.getByText('Ada yang menolak permintaan ini.')).toBeVisible()
 })
 
+test('the form to ask says when nobody can approve, and when too many have asked', async ({ page, browser }) => {
+  const budi = await createUser()
+  await setUpAndSignIn(page, budi)
+  const locked = await (await browser.newContext()).newPage()
+  const send = async () => {
+    await locked.goto('/sign-in/reset')
+    await locked.getByLabel('Nama pengguna').fill(budi.username)
+    await button(locked, 'Minta').click()
+  }
+  await send()
+  await expect(locked.getByText('Tidak ada orang yang dapat menyetujui.')).toBeVisible()
+
+  const theirs = await (await browser.newContext()).newPage()
+  await setUpAndSignIn(theirs, await createUser({ household: budi.household }))
+  await query(
+    `insert into access_requests (kind, subject_user_id)
+       select 'sign_in_reset', id from users, generate_series(1, 10) where username = $1`,
+    [budi.username]
+  )
+  await send()
+  await expect(locked.getByText('Terlalu banyak permintaan untuk nama ini.')).toBeVisible()
+})
+
+test('a reset that ends while its last form is open says so and lets the person start again', async ({
+  page,
+  browser,
+}) => {
+  const budi = await createUser()
+  await setUpAndSignIn(page, budi)
+  await setUpAndSignIn(await (await browser.newContext()).newPage(), await createUser({ household: budi.household }))
+  const locked = await (await browser.newContext()).newPage()
+  await ask(locked, budi.username)
+  const theReset = `request_id in
+    (select access_requests.id from access_requests join users on users.id = subject_user_id where username = $1)`
+  await query(
+    `with closed as (update access_requests set outcome = 'done', closed_at = now()
+       where subject_user_id = (select id from users where username = $1))
+     update access_resets set usable_from = now() where ${theReset}`,
+    [budi.username]
+  )
+  await locked.reload()
+  const key = await locked.locator('input[name=key]').inputValue()
+  await query(`update access_resets set ended_at = now() where ${theReset}`, [budi.username])
+  await locked.locator('input[name=password]').fill('another long example')
+  await locked.locator('input[name=repeatPassword]').fill('another long example')
+  await locked.locator('input[name=code]').fill(codeAt(fromBase32(key)!, stepAt()))
+  await button(locked, 'Selesai').click()
+  await expect(locked.getByText('Permintaan ini sudah berakhir.')).toBeVisible()
+  await expect(locked.locator('input[name=key]')).toHaveCount(0)
+  await button(locked, 'Mulai lagi').click()
+  await expect(locked.getByLabel('Nama pengguna')).toBeVisible()
+})
+
 test('a signed-in user changes their password and their authenticator', async ({ page }) => {
   const user = await createUser()
   const old = await setUpAndSignIn(page, user)
@@ -140,6 +198,7 @@ test('a signed-in user changes their password and their authenticator', async ({
 
   const other = page.getByRole('form', { name: 'Ganti autentikator' })
   const key = await other.locator('input[name=key]').inputValue()
+  await expect(other.locator('[autocomplete=one-time-code]')).toHaveCount(1)
   const send = async (present: string) => {
     await other.getByLabel('Kata sandi sekarang').fill(password)
     await other.getByLabel('Kode autentikator sekarang').fill(present)

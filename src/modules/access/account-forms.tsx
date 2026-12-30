@@ -23,7 +23,8 @@ export function AuthenticatorForm({ username, start }: { username: string; start
   const t = useTranslations('account.account')
   return (
     <AccountForm title={t('changeAuthenticator')} action={changeAuthenticator} username={username}>
-      <NewKeyFields start={start} />
+      {/* A password manager fills in the present code, in its own field. */}
+      <NewKeyFields start={start} autoComplete="off" />
     </AccountForm>
   )
 }

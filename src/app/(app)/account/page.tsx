@@ -14,11 +14,11 @@ export default async function AccountPage() {
     <>
       <PageHeader title={t('title')} />
       <div className="mt-8 space-y-10">
-        <section aria-label={t('changePassword')}>
+        <section>
           <Subheading>{t('changePassword')}</Subheading>
           <PasswordForm username={user.username} />
         </section>
-        <section aria-label={t('changeAuthenticator')}>
+        <section>
           <Subheading>{t('changeAuthenticator')}</Subheading>
           <AuthenticatorForm username={user.username} start={await freshKey(user.username)} />
         </section>

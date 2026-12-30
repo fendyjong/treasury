@@ -6,7 +6,7 @@ import { Code, Text } from '@/components/catalyst/text'
 import { FormError } from '@/components/ui/form-error'
 import { PendingButton } from '@/components/ui/pending-button'
 import { useTranslations } from 'next-intl'
-import { useActionState } from 'react'
+import { useActionState, useState } from 'react'
 import { finishSetup, startSetup, type SetupStart } from './sign-in'
 
 export function SetupForm() {
@@ -95,22 +95,24 @@ export function NewPasswordFields() {
 export type NewKey = { key: string; qr: string }
 
 /** The key to take over into the authenticator app, and a code from there. */
-export function NewKeyFields({ start }: { start: NewKey }) {
+export function NewKeyFields({ start, autoComplete = 'one-time-code' }: { start: NewKey; autoComplete?: string }) {
   const t = useTranslations('access.setup')
+  // The first one stays: the page makes another when it is rendered again, as after a change of the language.
+  const [{ key, qr }] = useState(start)
   return (
     <>
-      <input type="hidden" name="key" value={start.key} />
+      <input type="hidden" name="key" value={key} />
       <div className="space-y-4">
         <Text>{t('scan')}</Text>
         {/* The text beside it says the same as the image. */}
-        <img src={start.qr} alt="" className="rounded-lg" />
+        <img src={qr} alt="" className="rounded-lg" />
         <Text>
-          {t('key')}: <Code className="break-all">{start.key}</Code>
+          {t('key')}: <Code className="break-all">{key}</Code>
         </Text>
       </div>
       <Field>
         <Label>{t('confirmCode')}</Label>
-        <Input name="code" inputMode="numeric" autoComplete="one-time-code" required />
+        <Input name="code" inputMode="numeric" autoComplete={autoComplete} required />
       </Field>
     </>
   )
