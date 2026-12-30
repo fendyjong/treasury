@@ -276,7 +276,7 @@ test('a user who never set up and has a record goes off, on again, and gets the 
   expect((await user(id))!.added_by).toBeNull()
 })
 
-test('a user whose sign-in the administrator cleared stays without somebody who can make their code', async () => {
+test('a user whose sign-in the command on the server cleared stays without somebody who can make their code', async () => {
   const siti = await addUser(household, { username: 'siti' })
   await addTaxpayerOf(siti, household)
   await proposeSwitch('siti', 'off')
@@ -510,7 +510,7 @@ test('a second admin sees the new user and makes a code, and nobody makes one fo
   await signInAs(joko)
   const code = await makeSetupCode(id)
   await signInAs(budi)
-  // Whose code an administrator cleared, a user of another household, one who is switched off: none is a new user here.
+  // Whose code the command on the server cleared, a user of another household, one who is switched off: none is a new user here.
   for (const name of ['cleared', 'lain', 'pergi'])
     await expect(makeSetupCode((await named(name)).id)).rejects.toThrow(AccessDenied)
   await expect(finish('siti', code)).rejects.toThrow('redirect to /')

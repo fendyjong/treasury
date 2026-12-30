@@ -268,6 +268,7 @@ export interface Users {
   locale: Generated<string>
   password_hash: string | null
   role: Generated<string>
+  server_admin: Generated<boolean>
   setup_code_expires_at: Timestamp | null
   setup_code_hash: Buffer | null
   successor_user_id: string | null

@@ -1,7 +1,7 @@
 import { resetDatabase } from '@/db/test-reset'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { AccessDenied, authorize, can, filterAllowed, requireUser, type Resource } from './check'
+import { AccessDenied, authorize, can, filterAllowed, requireServerAdmin, requireUser, type Resource } from './check'
 import { decide } from './decide'
 import { guarded } from './guard'
 import { addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
@@ -52,6 +52,23 @@ test.each([
     await signInAs(users[who])
     expect([who, await can('access.taxpayer.view', resource)]).toEqual([who, answers[who]])
   }
+})
+
+test('only the mark makes a server admin, and it opens nothing that `can` guards', async () => {
+  const marked = await addUser(elsewhere, { role: 'reader', server_admin: true })
+  for (const who of [users.keeper, users.member]) {
+    await signInAs(who)
+    await expect(requireServerAdmin()).rejects.toThrow(AccessDenied)
+  }
+  await signInAs(marked)
+  expect((await requireServerAdmin()).id).toBe(marked)
+  for (const action of ['access.household.view', 'access.user.view', 'access.user.role', 'access.taxpayer.create'])
+    expect([action, await can(action, { household })]).toEqual([action, false])
+  for (const action of ['access.taxpayer.view', 'access.taxpayer.edit'])
+    expect([action, await can(action, { taxpayer })]).toEqual([action, false])
+
+  newBrowser()
+  await expect(requireServerAdmin()).rejects.toThrow('redirect to /sign-in')
 })
 
 test('the keeper sees their own private record', async () => {

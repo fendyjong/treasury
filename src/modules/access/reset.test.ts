@@ -171,7 +171,7 @@ test('a user whom nobody can approve is told so', async () => {
   expect(await db.selectFrom('access_requests').selectAll().execute()).toEqual([])
 })
 
-test("somebody whose sign-in the administrator's command cleared asks and gets back in", async () => {
+test('somebody whose sign-in the command on the server cleared asks and gets back in', async () => {
   await db.updateTable('users').set({ password_hash: null, totp_secret: null }).where('id', '=', budi).execute()
   const device = await askFromNew()
   await approve(siti, device.code)

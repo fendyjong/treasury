@@ -332,7 +332,7 @@ test.each([
   expect(await events()).toEqual([])
 })
 
-test("the code that the administrator's `init` prints finishes the setup", async () => {
+test('the code that `init` of the command on the server prints finishes the setup', async () => {
   await resetDatabase()
   const args = ['--household', 'Rumah Contoh', '--country', 'AU', '--username', 'siti', '--display-name', 'Siti Contoh']
   const { stdout } = spawnSync('node', ['scripts/admin.ts', 'init', ...args], { encoding: 'utf8' })

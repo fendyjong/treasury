@@ -34,6 +34,7 @@ test('finds the user by the cookie, whose token is stored only as its hash', asy
     displayName: 'Budi Contoh',
     householdId: household,
     role: 'manager',
+    serverAdmin: false,
     locale: 'en',
   })
   const [session] = await sessions()

@@ -24,7 +24,11 @@ const COOKIE_AGE = 60 * 24 * 60 * 60
 // For a query on `access_resets` joined with `access_requests`. Whether the user is switched off is asked beside them.
 const isUsable = sql<boolean>`(access_resets.ended_at is null and access_requests.outcome = 'done'
   and access_resets.usable_from <= now() and access_resets.usable_from >= now() - interval '7 days')`
-/** The reset can still lead to a new sign-in, or ended without an approval so lately that both sides are still told of it. */
+/**
+ * The reset can still lead to a new sign-in, or ended without an approval so lately that both sides are still told of it.
+ * The 44 days are the 14 for answers and 30 in which they are told how it ended, as long as a server admin's steps are
+ * told. They count from the request, so one refused early and one never answered go on the same day.
+ */
 export const isAlive = sql<boolean>`(access_resets.ended_at is null and (
   access_requests.closed_at is null
   or (access_requests.outcome = 'done' and access_resets.usable_from >= now() - interval '7 days')

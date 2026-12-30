@@ -37,6 +37,7 @@ test('init creates the first household and its user, prints a setup code, and wo
     display_name: 'Budi Contoh',
     household_id: household.id,
     role: 'admin',
+    server_admin: true,
   })
   expect(user.password_hash).toBeNull()
 
@@ -94,6 +95,7 @@ test.each([
   ['a missing option', ['init', '--household', 'Contoh'], 'missing'],
   ['an unknown command', ['delete', '--username', 'budi'], 'usage:'],
   ['no command', [], 'usage:'],
+  ['server-admin without a user', ['server-admin', '--off'], 'missing'],
   ['an unknown option', ['reset', '--user', 'budi'], '--user'],
 ])('refuses %s', async (_, args, reason) => {
   const { status, stderr } = await admin(...args)
@@ -177,4 +179,39 @@ test("reset ends every reset of the user that waits, open or approved, and nobod
     ])
   )
   expect((await events()).map(({ kind }) => kind)).toEqual(['admin_reset'])
+})
+
+test('server-admin sets the mark and takes it, also from a user who is switched off, each with its event', async () => {
+  const household = await addHousehold()
+  const budi = await addAbleUser(household, { username: 'budi' })
+  const siti = await addAbleUser(household, { username: 'siti' })
+  const marked = async () =>
+    (await db.selectFrom('users').select('id').where('server_admin', '=', true).execute()).map(({ id }) => id)
+
+  expect(await admin('server-admin', '--username', ' Budi ')).toMatchObject({ status: 0 })
+  expect(await marked()).toEqual([budi])
+  await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', budi).execute()
+  expect(await admin('server-admin', '--username', 'budi', '--off')).toMatchObject({ status: 0 })
+  expect(await marked()).toEqual([])
+  const of = { kind: 'server_admin_set', actor_user_id: null, subject_user_id: budi }
+  expect(await events()).toEqual([
+    { ...of, detail: { on: true } },
+    { ...of, detail: { on: false } },
+  ])
+  expect((await users()).find(({ id }) => id === siti)).toMatchObject({ role: 'admin', password_hash: 'set' })
+})
+
+test('server-admin refuses an unknown user, and gives the mark to nobody who is switched off', async () => {
+  await addUser(await addHousehold(), { username: 'siti', switched_off_at: new Date() })
+  const before = await users()
+  for (const [username, reason] of [
+    ['nobody', 'no such user'],
+    ['siti', 'switched off'],
+  ]) {
+    const { status, stdout, stderr } = await admin('server-admin', '--username', username)
+    expect({ status, stdout }).toEqual({ status: 1, stdout: '' })
+    expect(stderr).toContain(reason)
+  }
+  expect(await users()).toEqual(before)
+  expect(await events()).toEqual([])
 })

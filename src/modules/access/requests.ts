@@ -68,6 +68,8 @@ type PeopleEvent = {
     | 'taken_over'
     | 'setup_code_made'
     | 'role_set'
+    | 'admin_reset'
+    | 'overruled'
   /** Null when time caused it. */
   actor: string | null
   subject?: string | null
