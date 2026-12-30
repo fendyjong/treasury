@@ -70,6 +70,15 @@ const bought = (date = '2022-05-01', amount = 100) =>
 const paid = () =>
   enterWith(taxpayer, '2023-05-01', [['5100', 7, asset], ['1000', -7]], { description: 'Pajak Contoh' }) // prettier-ignore
 const count = (html: string, text: string) => html.split(text).length - 1
+/** The text of each box above the list. The page has no other `<dl>`. */
+const boxesOf = (html: string) =>
+  (html.match(/<dl.*?<\/dl>/)?.[0].match(/<dt.*?(?=<dt|<\/dl>)/g) ?? []).map((box) =>
+    [...box.matchAll(/>([^<]+)</g)]
+      .map(([, text]) => text)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  )
 
 test('the first page links to the list of each taxpayer whose assets the user may view', async () => {
   expect(await assets()).toContain(`href="/books/${taxpayer}/assets">Toko Contoh</a> · Rumah Contoh`)
@@ -240,4 +249,44 @@ test('an asset that cannot be read is named by its id everywhere, and offered on
   expect(its).toContain(`>${text}</a>`)
   expect(its).toMatch(new RegExp(`<option value="${asset}"[^>]*>${text}`))
   expect(await render(NewEntryPage({ params: Promise.resolve({ taxpayer }) }))).not.toContain(text)
+})
+
+test('the list has boxes with the number of assets and their cost, beside those of the year before', async () => {
+  await bought()
+  await enter(taxpayer, '2022-06-01', [['1600', 5], ['1000', -5]]) // prettier-ignore
+  await bought('2023-05-01', 60)
+  // Nothing was owned in 2021. What no asset was named for counts in the cost, not in the number.
+  expect(boxesOf(await list({ year: '2022' }))).toEqual([
+    'Assets 1 Last year 0',
+    'At cost IDR 105.00 Last year IDR 0.00',
+  ])
+  // 165 after 105: 60 / 105.
+  const html = await list({ year: '2023' })
+  expect(boxesOf(html)).toEqual(['Assets 1 Last year 1 · 0.0%', 'At cost IDR 165.00 Last year IDR 105.00 · +57.1%'])
+  expect(html.match(/<dl.*?<\/dl>/)![0]).not.toMatch(/emerald|rose/)
+  expect(html.indexOf('</form>')).toBeLessThan(html.indexOf('<dl'))
+  expect(html.indexOf('</dl>')).toBeLessThan(html.indexOf('<table'))
+  // The first year an address may ask for still has one before it.
+  expect(boxesOf(await list({ year: '1900' }))).toEqual(['Assets 0 Last year 0', 'At cost IDR 0.00 Last year IDR 0.00'])
+})
+
+test('what the year before hides is counted under the boxes, and without the amounts there is no box', async () => {
+  await bought()
+  await addPrivateCash(taxpayer, owner)
+  await addGrant({ to_user_id: owner, given_by: keeper, taxpayer_id: taxpayer }, ['assets.asset.view', 'books.entry.create', 'books.account.post']) // prettier-ignore
+  await signInAs(owner)
+  await enterWith(taxpayer, '2024-05-01', [['1500', -100, asset], ['1900', 100]]) // prettier-ignore
+  await signInAs(keeper)
+  const BEFORE = '1 entry of last year'
+  expect(await list({ year: '2024' })).not.toContain(BEFORE)
+  const html = await list({ year: '2025' })
+  expect(count(html, BEFORE)).toBe(1)
+  expect(html.indexOf('</dl>')).toBeLessThan(html.indexOf(BEFORE))
+  expect(html.indexOf(BEFORE)).toBeLessThan(html.indexOf('<table'))
+
+  await give('assets.asset.view', 'books.account.view')
+  await signInAs(other)
+  const theirs = await list({ year: '2025' })
+  expect(theirs).toContain(NO_AMOUNTS)
+  for (const sign of ['<dl', BEFORE]) expect(theirs).not.toContain(sign)
 })
