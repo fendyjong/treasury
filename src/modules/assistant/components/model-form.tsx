@@ -21,7 +21,14 @@ type Props = {
 export function ModelForm({ action, rows, stored }: Props) {
   const t = useTranslations('assistant')
   const format = useFormatter()
-  const [chosen, setChosen] = useState(rows.find(({ id }) => id === stored) ?? null)
+  const find = () => rows.find(({ id }) => id === stored) ?? null
+  const [chosen, setChosen] = useState(find)
+  const [shown, setShown] = useState(stored)
+  // Another user picked another model: saving here must not put the old one back.
+  if (shown !== stored) {
+    setShown(stored)
+    setChosen(find)
+  }
   const { form, pending, refusal } = useFormAction(action, (refused) => {
     if (refused.error !== 'model.gone') return t(refused.error)
     return refused.model ? t('model.gone', { model: refused.model }) : t('model.pick')

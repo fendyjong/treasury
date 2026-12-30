@@ -22,7 +22,8 @@ export function KeyForm({ action, button }: Props) {
     <form {...form} aria-label={t('key.label')} className="max-w-md space-y-6">
       <Field>
         <Label>{t('key.label')}</Label>
-        <Input type="password" name="key" autoComplete="off" />
+        {/* `off` is ignored for a password, and the one filled in would be that of the sign-in. */}
+        <Input type="password" name="key" autoComplete="new-password" />
       </Field>
       <FormError text={refusal} />
       <PendingButton pending={pending}>{t(button)}</PendingButton>
