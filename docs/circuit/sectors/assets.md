@@ -11,7 +11,7 @@ What a taxpayer owns: the record that describes each asset, what the journal say
 - Every change to an asset's record is kept as a version, and each version carries a fingerprint of the one before it. Nothing is overwritten or deleted. (ruled 2026-12-24, #19)
 - The payments made for an asset are recorded, and the receipt can be kept with the payment. (ruled 2026-12-24, #19)
 - The place of an asset is shown as two numbers, with a link that opens Google Maps in the user's own browser. The server sends nothing to Google and no map is drawn inside treasury. (ruled 2026-12-30, #19)
-- An asset's record passes into another taxpayer's books with its history and its files. The old books keep a read-only state of the record from before that day, marked with whose books it went to, and for each year it is listed by the books that held it at the end of that year. (ruled 2026-12-30, #21, #88, #93)
+- An asset's record passes into another taxpayer's books with its history and its files. The old books keep a read-only copy of the record as it was when it passed, marked with whose books it went to, and for each year it is listed by the books that held it at the end of that year. (ruled 2026-12-30, #21, #88, #93)
 
 ## How it is built
 

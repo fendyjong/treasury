@@ -21,7 +21,7 @@ import { getLocale, getTranslations } from 'next-intl/server'
 type Amounts = NonNullable<Awaited<ReturnType<typeof assetList>>['amounts']>
 type ListProps = Omit<Amounts, 'hidden'> & { taxpayer: string; year: string; currency: string; isEmpty: boolean }
 
-/** The rows of the list. `isEmpty` says that the taxpayer has no asset at all. */
+/** The rows of the list. `isEmpty` says that these books never had an asset. */
 async function AssetTable({ rows, unnamed, total, taxpayer, year, currency, isEmpty }: ListProps) {
   const t = await getTranslations('assets')
   const tBooks = await getTranslations('books')
@@ -144,10 +144,9 @@ export default async function AssetListPage({ params, searchParams }: Props) {
   const tBooks = await getTranslations('books')
   const day = today(zone)
   const year = listYear((await searchParams).year, day)
-  const { amounts, others } = await assetList(taxpayer, year)
+  const { amounts, others, isEmpty } = await assetList(taxpayer, year)
   // Not through `listYear`, which would answer another year than the one before 1900.
   const last = amounts && (await assetList(taxpayer, String(Number(year) - 1))).amounts
-  const isEmpty = others.length === 0 && !amounts?.rows.length
 
   return (
     <>

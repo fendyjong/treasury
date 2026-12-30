@@ -129,7 +129,7 @@ test('a year with nothing in it has four sheets with their tops, heads and zeros
     ],
     ['Total', null, null, null, null, 0],
     [],
-    ['Each asset is described as it is today.'],
+    ['Each asset is described as it is today, and one that went into other books as it was then.'],
   ])
   expect(sheets.Debts.slice(6)).toEqual([
     ['Code', 'Name', 'Amount'],
