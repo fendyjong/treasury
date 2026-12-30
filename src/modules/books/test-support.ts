@@ -1,16 +1,12 @@
 // Only for tests, like the one of `access`, which stands in for Next.js.
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
-import { loadMessages } from '@/i18n/messages'
 import { addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
-import { createTranslator } from 'next-intl'
 import { saveEntry, type EntryFields, type LineFields } from './entries'
 import { openBooks } from './ledger'
 
-/** For `vi.mock('next-intl/server', …)`: outside a server component next-intl exports stand-ins that throw. */
-export const getLocale = async () => 'en'
-export const getTranslations = async (namespace?: string) =>
-  createTranslator({ locale: 'en', messages: await loadMessages('en'), namespace })
+// For `vi.mock('next-intl/server', …)`.
+export { getLocale, getTranslations } from '@/i18n/test-support'
 
 /** A household with a keeper, who is signed in, two more users, and a taxpayer with open books in rupiah. */
 export async function openBooksOfKeeper() {
