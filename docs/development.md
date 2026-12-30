@@ -108,7 +108,8 @@ How to run treasury for real is in [operations.md](operations.md).
   waits for them. What needs a click, typing or an effect is tested in a browser, in `tests/e2e/`. A rule worth testing
   by itself goes into a function without React.
 - No test calls OpenRouter. A unit test stands in for `fetch` or for `src/modules/assistant/openrouter.ts`; for the
-  browser tests `scripts/e2e.mjs` starts `tests/e2e/openrouter-stand-in.mjs` and names it in `OPENROUTER_URL`.
+  browser tests `scripts/e2e.mjs` starts `tests/e2e/openrouter-stand-in.mjs` and names it in `OPENROUTER_URL`. Unit
+  tests start with `OPENROUTER_URL` set to an address on which nothing answers.
 - Browser tests run at the same time against one app and one database. Each makes its own users and records, asserts only
   on those, and never empties a table or counts on one being empty. `createUser` and `setUpAndSignIn` of
   `tests/e2e/helpers.ts` make a user and sign them in. Two users in one test need two browser contexts: clearing the
