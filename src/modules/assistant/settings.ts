@@ -46,6 +46,22 @@ export async function ready(household: string) {
   return model === null ? 'noModel' : { key, model }
 }
 
+/**
+ * What is missing before a question can be asked, for a page; null when nothing is. The opened key is in no promise here:
+ * in development React sends the browser what a server component waited for.
+ */
+export async function lacking(household: string) {
+  await authorize('assistant.settings.view', { household })
+  const row = await db
+    .selectFrom('assistant_settings')
+    .select(['key_sealed', 'model'])
+    .where('household_id', '=', household)
+    .executeTakeFirst()
+  if (!row?.key_sealed) return 'noKey'
+  if (opened(row.key_sealed) === null) return 'key.unreadable'
+  return row.model === null ? 'model.pick' : null
+}
+
 // The next three change the user's own household. The action that calls them has asked whether the user may.
 
 export async function storeKey({ id: actor, householdId: household_id }: User, key: string) {
