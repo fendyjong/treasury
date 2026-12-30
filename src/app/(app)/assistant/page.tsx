@@ -120,7 +120,13 @@ export default async function AssistantPage() {
         </div>
         {/* The key goes no further than this function: never into a component. The rest does not wait for OpenRouter. */}
         {settings.state === 'set' && (
-          <Suspense>
+          <Suspense
+            fallback={
+              <div role="status">
+                <Text>{t('model.loading')}</Text>
+              </div>
+            }
+          >
             <ModelPart list={modelsFor(settings.key)} stored={settings.model} />
           </Suspense>
         )}

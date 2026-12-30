@@ -18,6 +18,7 @@
   "model": {
     "label": "Model",
     "save": "Simpan model",
+    "loading": "Memuat daftar model…",
     "pick": "Pilih model untuk memakai asisten.",
     "price": "${prompt} masuk · ${completion} keluar, per sejuta token",
     "gone": "Model {model} tidak lagi tersedia dari penyedia yang tidak menyimpan data. Pilih yang lain.",

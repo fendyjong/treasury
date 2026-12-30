@@ -92,6 +92,10 @@ test('the list is what OpenRouter answers, or null when it is not of the known f
   expect(fetched.mock.calls[0][0]).toBe(`${API}/endpoints/zdr`)
   expect(await zdrEndpoints(KEY)).toBeNull()
 
+  const free = { ...endpoint, pricing: { prompt: '0', completion: '0' } }
+  fetched.mockResolvedValue(answer(200, { data: [free] }))
+  expect(await zdrEndpoints(KEY)).toEqual([free])
+
   const { safety_retention: _, ...without } = endpoint
   const wrong = [
     answer(403, { data: [endpoint] }),
@@ -102,6 +106,8 @@ test('the list is what OpenRouter answers, or null when it is not of the known f
     answer(200, { data: [{ ...endpoint, pricing: null }] }),
     answer(200, { data: [{ ...endpoint, pricing: { prompt: 'gratis', completion: '0.2' } }] }),
     answer(200, { data: [{ ...endpoint, pricing: { prompt: '0.1', completion: '' } }] }),
+    answer(200, { data: [endpoint, { ...endpoint, pricing: { prompt: '-0.000001', completion: '0.2' } }] }),
+    answer(200, { data: [endpoint, { ...endpoint, pricing: { prompt: '0.1', completion: '-0.000001' } }] }),
     answer(200, { data: [{ ...endpoint, tag: '' }] }),
     answer(200, { data: [{ ...endpoint, model_id: ' ' }] }),
     answer(200, { data: [null] }),
