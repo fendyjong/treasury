@@ -22,6 +22,8 @@ export type JsonPrimitive = boolean | number | string | null
 
 export type JsonValue = JsonArray | JsonObject | JsonPrimitive
 
+export type Numeric = ColumnType<string, number | string, number | string>
+
 export type Timestamp = ColumnType<Date, Date | string, Date | string>
 
 export interface AccessActions {
@@ -75,6 +77,58 @@ export interface AccessRequests {
   outcome: string | null
   proposer_user_id: string | null
   subject_user_id: string | null
+}
+
+export interface BooksAccounts {
+  archived_at: Timestamp | null
+  code: string
+  created_at: Generated<Timestamp>
+  flow: string
+  id: Generated<string>
+  is_cash: Generated<boolean>
+  name: string
+  owner_user_id: string | null
+  private: Generated<boolean>
+  taxpayer_id: string
+  type: string
+}
+
+export interface BooksEntries {
+  created_at: Generated<Timestamp>
+  created_by: string
+  current_version: number
+  id: Generated<string>
+  number: number
+  taxpayer_id: string
+}
+
+export interface BooksEntryVersions {
+  cancelled: Generated<boolean>
+  created_at: Generated<Timestamp>
+  description: string
+  entry_date: Timestamp
+  entry_id: string
+  id: Generated<string>
+  saved_by: string
+  version: number
+}
+
+export interface BooksLedgers {
+  created_at: Generated<Timestamp>
+  currency: string
+  id: Generated<string>
+  opened_by: string
+  taxpayer_id: string
+}
+
+export interface BooksLines {
+  account_id: string
+  credit: Generated<Numeric>
+  debit: Generated<Numeric>
+  id: Generated<string>
+  memo: string | null
+  position: number
+  version_id: string
 }
 
 export interface Files {
@@ -151,6 +205,11 @@ export interface DB {
   access_grants: AccessGrants
   access_request_people: AccessRequestPeople
   access_requests: AccessRequests
+  books_accounts: BooksAccounts
+  books_entries: BooksEntries
+  books_entry_versions: BooksEntryVersions
+  books_ledgers: BooksLedgers
+  books_lines: BooksLines
   files: Files
   households: Households
   schema_migrations: SchemaMigrations

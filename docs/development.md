@@ -62,11 +62,15 @@ How to run treasury for real is in [operations.md](operations.md).
   takes `taxpayer`, `owner`, `private` and `id` from the stored row, never from a form or an address. A part declares its
   actions in `access_actions`, by its own migration.
 - An action with the scope `taxpayer` can be given to another user, so it needs its texts in the part's screen text:
-  `actions.<kind>.title`, the heading of its kind, and `actions.<kind>.<verb>`. A test names a missing one.
+  `actions.<word>.title`, the heading of its kind, and `actions.<word>.<verb>`, where `<word>` is the action's second word:
+  `account` for `books.account.post`. A test names a missing one. The `kind` of a record in the functions below is the
+  first two words, `books.account`.
 - A record's own screen lets a user give access to that record when `mayGive` of `src/modules/access/grants.ts` is true:
-  `GrantForm`, filled from `grantFormData(record)`, the list from `grantsOf`, and a `TakeBackButton` for each. The part's
-  own server actions load the record and pass it, with the taxpayer stored on it, to `giveAccess` and `takeBack`. A part
-  that deletes a record calls `removeRecordGrants` in the same transaction.
+  `GrantForm`, filled from `grantFormData(record)`, and `GrantList`, filled from `grantsOf`, which shows each grant with
+  `GrantLines` and a `TakeBackButton`, whose `label` says whose access it ends. The part's own server actions load the
+  record and pass it to `giveAccess` and `takeBack`. `mayGive`, `giveAccess` and `grantsOf` also get the taxpayer stored
+  on the record; `takeBack` gets the grant's id instead. A part that deletes a record calls `removeRecordGrants` in the
+  same transaction.
 - A part whose records have files adds a line to `src/modules/files/owners.ts`: its record kind, and who may see and who
   may change such a record. The object comes from the part's own module, from a file that does not import
   `src/modules/files/files.ts`. The page shows `FileList` with `filesOf`, `uploadFile` and `deleteFile`, outside any other
@@ -88,8 +92,9 @@ How to run treasury for real is in [operations.md](operations.md).
   folder is the development one. The bytes of a sample are made in the test.
 - Vitest runs without a browser's DOM, and no library for one is added. A component's test renders it to a string with
   `renderToStaticMarkup` of `react-dom/server` and looks at the text; an async server component is called and awaited
-  first. What needs a click, typing or an effect is tested in a browser, in `tests/e2e/`. A rule worth testing by itself
-  goes into a function without React.
+  first. A page with async components inside is rendered with `prerenderToNodeStream` of `react-dom/static`, which
+  waits for them. What needs a click, typing or an effect is tested in a browser, in `tests/e2e/`. A rule worth testing
+  by itself goes into a function without React.
 - Browser tests run at the same time against one app and one database. Each makes its own users and records, asserts only
   on those, and never empties a table or counts on one being empty. `createUser` and `setUpAndSignIn` of
   `tests/e2e/helpers.ts` make a user and sign them in.
