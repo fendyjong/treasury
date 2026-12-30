@@ -72,8 +72,17 @@ export async function keptTaxpayer(id: string) {
 
 /** What `/households/people` shows the signed-in user. */
 export async function peoplePage() {
-  const { id: user, householdId } = await requireUser()
+  const { id: user, householdId, role } = await requireUser()
   const maySetRoles = await can('access.user.role', { household: householdId })
+
+  const isAdmin = role === 'admin'
+  const ableAdmin = await db
+    .selectFrom('users')
+    .select('id')
+    .where('household_id', '=', householdId)
+    .where('role', '=', 'admin')
+    .where(isAble)
+    .executeTakeFirst()
 
   const others = await db
     .selectFrom('users')
@@ -121,6 +130,8 @@ export async function peoplePage() {
     .execute()
 
   return {
+    isAdmin,
+    hasAdmin: ableAdmin !== undefined,
     users: (await ownHouseholdUsers()).map(({ id, name, role }) => ({
       id,
       name,

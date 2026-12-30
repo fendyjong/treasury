@@ -10,7 +10,14 @@ import { createTranslator, NextIntlClientProvider } from 'next-intl'
 import { randomUUID } from 'node:crypto'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { proposeDeletion, proposeJoin, proposeSwitch, proposeUser, startHousehold } from './request-kinds'
+import {
+  proposeDeletion,
+  proposeJoin,
+  proposeRoleTake,
+  proposeSwitch,
+  proposeUser,
+  startHousehold,
+} from './request-kinds'
 import { answer, object, settle } from './requests'
 import { setRole } from './roles'
 import { handOver, nameSuccessor } from './succession'
@@ -64,6 +71,8 @@ function listed(page: string, name: string) {
   expect(page).toContain(label)
   return page.split(label)[1].split('</section>')[0]
 }
+/** From now on every step in the households that exist goes by approval. */
+const withoutAdmin = () => db.updateTable('users').set({ role: 'manager' }).execute()
 const DAY = 24 * 60 * 60 * 1000
 const dayIn = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10)
 
@@ -119,6 +128,29 @@ test('the people page shows the role of each user, and the choices to an admin o
   const theirs = await roles()
   expect(theirs).toContain('Rini Contoh</strong> · Admin')
   expect(theirs).not.toContain('<form')
+})
+
+test('an admin adds a user alone, the others do not, and where no admin can act everybody proposes', async () => {
+  const HINT = "Adding a member and switching one off or on is done by the household's admin."
+  const joko = await addAbleUser(household, { role: 'manager' })
+  const own = await html(PeoplePage())
+  expect(own).toMatch(/aria-label="Add a user".*>Add<\/button>/)
+  expect(own).not.toContain('Propose</button>')
+  expect(own).not.toContain(HINT)
+
+  await signInAs(joko)
+  const theirs = await html(PeoplePage())
+  expect(theirs).not.toContain('Add a user')
+  expect(theirs).toContain(HINT)
+  // Steps against an admin are still theirs to propose.
+  for (const page of [own, theirs]) for (const to of ['off', 'on', 'take']) expect(page).toContain(`value="${to}"`)
+  expect(theirs).toContain('Take the admin role away')
+
+  // An admin who cannot sign in does not count.
+  await db.updateTable('users').set({ password_hash: null }).where('id', 'in', [budi, siti]).execute()
+  const alone = await html(PeoplePage())
+  expect(alone).toMatch(/aria-label="Add a user".*>Propose<\/button>/)
+  expect(alone).not.toContain(HINT)
 })
 
 test('after a move, the own record and the one left behind are both listed with their households', async () => {
@@ -178,6 +210,25 @@ test('switching somebody off, as the proposer, the person and the people asked r
   for (const user of [siti, joko, budi]) expect(await requestsAs(user)).not.toContain('wants to switch off')
 })
 
+test('taking the admin role away, as the person and the people asked read it', async () => {
+  const joko = await addAbleUser(household, { role: 'reader' })
+  await proposeRoleTake('siti')
+  const text = 'Budi Contoh wants to take the admin role away from Siti Contoh (siti)'
+  expect(await requestsAs(budi)).toContain(`${text}.`)
+  const theirs = listed(await requestsAs(siti), 'About you')
+  expect(theirs).toContain(`${text} of Rumah Contoh.`)
+  expect(theirs).toContain('Your objection stops this request at once.')
+  expect(theirs).toContain('I object')
+  const bars = await html(Notices())
+  expect(bars).toMatch(/<a [^>]*bg-red-500[^>]*>Somebody has asked to take your admin role away\./)
+  expect(bars).not.toContain('switch your account off')
+  expect(listed(await requestsAs(joko), 'Waiting for your answer')).toContain(`${text} of Rumah Contoh.`)
+  expect(await html(Notices())).not.toContain('admin role')
+
+  await passDays(20)
+  expect(await requestsAs(joko)).toContain(`Nobody has answered. It takes effect on ${dayIn(40)} at the latest`)
+})
+
 test('the requests page has an empty place for a refusal above its lists and outside every form', async () => {
   await proposeSwitch('siti', 'off')
   const page = await html(RequestsPage())
@@ -202,6 +253,7 @@ test('without anybody to ask, and after 14 days of silence, it tells the 60th da
 })
 
 test('a request that time will not carry out promises no day when nobody is left to answer', async () => {
+  await withoutAdmin()
   await proposeUser('Ari Contoh', 'ari')
   await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
   const page = await html(RequestsPage())
@@ -210,11 +262,15 @@ test('a request that time will not carry out promises no day when nobody is left
 })
 
 test('who asks to join reads the name they typed, and the people asked read the household', async () => {
+  await addAbleUser(elsewhere)
   await proposeJoin('jauh')
   const own = await html(RequestsPage())
   expect(own).toContain('You want to move into the household of jauh.')
   expect(own).not.toContain('Rumah Jauh')
-  expect(await requestsAs(jauh)).toContain('Budi Contoh wants to move into Rumah Jauh.')
+  const asked = listed(await requestsAs(jauh), 'Waiting for your answer')
+  expect(asked).toContain('Budi Contoh wants to move into Rumah Jauh.')
+  // Of two admins one is enough.
+  expect(asked).toContain(`0 of 1 approvals · Until ${dayIn(14)}`)
 })
 
 test('deleting an empty household names it for the people asked only', async () => {
@@ -248,6 +304,7 @@ test('switching on again names the household for the people asked', async () => 
 })
 
 test('an answered request leaves the list and the count, and a new user gets a button for the code', async () => {
+  await withoutAdmin()
   await proposeUser('Ari Contoh', 'ari')
   const asked = await requestsAs(siti)
   expect(asked).toContain('Budi Contoh wants to add Ari Contoh (ari) to Rumah Contoh.')
@@ -272,6 +329,7 @@ test('the bars: each when it has something to say, the one about being switched 
   expect(await html(Notices())).toContain('You have no successor.')
   await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', siti).execute()
 
+  await withoutAdmin()
   await signInAs(siti)
   await proposeSwitch('budi', 'off')
   await proposeUser('Ari Contoh', 'ari')
