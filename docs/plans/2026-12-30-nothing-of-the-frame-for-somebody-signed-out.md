@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16.5.3, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/90#issuecomment-8223995249 (version 2)
+**Spec:** https://github.com/fendyjong/treasury/issues/90#issuecomment-8223995249 (version 3, with Amendment 1)
 
 ## Global Constraints
 
@@ -37,7 +37,7 @@
 - Consumes: `currentUser()` from `@/modules/access/check`, as it is.
 - Produces: nothing another file uses.
 
-This code was run before the plan was written: the test failed without the change, at all six bodies, and passed with it. Commands run from the worktree's root; the development database is running.
+`src/app/(app)/default.tsx` must exist (from #84); without it, stop and report NEEDS_CONTEXT. This code was run before the plan was written: the test failed without the change, at all six bodies, and passed with it. Commands run from the worktree's root; the development database is running.
 
 - [ ] **Step 1: Write the failing test**
 
