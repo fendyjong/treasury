@@ -46,7 +46,8 @@
     "lineInvalid": "Each line needs an account and one amount, debit or credit.",
     "amountInvalid": "The amount is not valid. Type it without thousands separators and with at most two decimals, for example 1500000 or 1500000.50.",
     "unbalanced": "Debits and credits differ.",
-    "stale": "Someone else changed this entry. Reload the page."
+    "stale": "Someone else changed this entry. Reload the page.",
+    "assetInvalid": "What was typed about the asset is not valid, or this account cannot have an asset."
   },
   "save": "Save",
   "accounts": {
@@ -134,5 +135,10 @@
       "create": "Add accounts",
       "delete": "Remove accounts"
     }
+  },
+  "line": {
+    "asset": "Asset",
+    "noAsset": "No asset",
+    "newAsset": "A new asset"
   }
 }

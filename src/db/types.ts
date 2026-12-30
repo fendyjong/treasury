@@ -49,12 +49,13 @@ export interface AccessGrants {
   created_at: Generated<Timestamp>
   ends_on: Timestamp | null
   given_by: string
+  household_id: string | null
   id: Generated<string>
   record_id: string | null
   record_kind: string | null
   record_label: string | null
   taken_back_at: Timestamp | null
-  taxpayer_id: string
+  taxpayer_id: string | null
   to_user_id: string
 }
 
@@ -85,6 +86,24 @@ export interface AccessResets {
   request_id: string
   token_hash: Buffer
   usable_from: Timestamp | null
+}
+
+export interface Assets {
+  created_at: Generated<Timestamp>
+  current_version: number
+  id: Generated<string>
+  seal: Buffer
+  taxpayer_id: string
+}
+
+export interface AssetVersions {
+  asset_id: string
+  data: string
+  fingerprint: Buffer
+  previous: Buffer | null
+  saved_at: Timestamp
+  saved_by: string
+  version: number
 }
 
 export interface BooksAccounts {
@@ -131,12 +150,28 @@ export interface BooksLedgers {
 
 export interface BooksLines {
   account_id: string
+  asset_id: string | null
   credit: Generated<Numeric>
   debit: Generated<Numeric>
   id: Generated<string>
   memo: string | null
   position: number
   version_id: string
+}
+
+export interface Documents {
+  added_by: string
+  created_at: Generated<Timestamp>
+  expires_on: Timestamp | null
+  household_id: string | null
+  id: Generated<string>
+  is_old: Generated<boolean>
+  issued_on: Timestamp | null
+  kind: string
+  name: string | null
+  notes: string | null
+  number: string | null
+  taxpayer_id: string | null
 }
 
 export interface Files {
@@ -214,11 +249,14 @@ export interface DB {
   access_request_people: AccessRequestPeople
   access_requests: AccessRequests
   access_resets: AccessResets
+  asset_versions: AssetVersions
+  assets: Assets
   books_accounts: BooksAccounts
   books_entries: BooksEntries
   books_entry_versions: BooksEntryVersions
   books_ledgers: BooksLedgers
   books_lines: BooksLines
+  documents: Documents
   files: Files
   households: Households
   schema_migrations: SchemaMigrations

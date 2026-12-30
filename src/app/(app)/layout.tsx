@@ -19,6 +19,7 @@ export default async function AppLayout({ children, notices }: Props) {
         { href: '/households', label: t('nav.households') },
         { href: '/books', label: t('nav.books') },
         { href: '/assets', label: t('nav.assets') },
+        { href: '/documents', label: t('nav.documents') },
         { href: '/tax', label: t('nav.tax') },
         { href: '/assistant', label: t('nav.assistant') },
       ]}

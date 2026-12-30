@@ -24,6 +24,18 @@ export async function openBooks(_: Answer | null, form: FormData): Promise<Answe
   return guarded(async () => shown(await open(text(form, 'taxpayer'), text(form, 'currency'))))
 }
 
+/** The asset of a line: an id, a new one's fields as a JSON object, or empty for none; undefined without the field. */
+function assetIn(typed: string | undefined) {
+  if (!typed) return typed === undefined ? undefined : null
+  if (!typed.startsWith('{')) return typed
+  try {
+    return JSON.parse(typed) as Record<string, unknown>
+  } catch {
+    // No id either, so it is refused.
+    return typed
+  }
+}
+
 /** To the page of the entry, or to the books when the user may not see it there. An entry's own page stays open. */
 async function afterSaving(taxpayer: string, entry: string, isNew: boolean): Promise<Answer> {
   const mayOpen = await entries.maySeeEntry(taxpayer, entry)
@@ -37,7 +49,9 @@ export async function saveEntry(_: Answer | null, form: FormData): Promise<Answe
     const taxpayer = text(form, 'taxpayer')
     const isNew = !form.has('entry')
     // The fields of a line stand in the same order under each name.
-    const [debit, credit, memo] = ['debit', 'credit', 'memo'].map((name) => texts(form, name))
+    const [debit, credit, memo, position, asset] = ['debit', 'credit', 'memo', 'position', 'asset'].map((name) =>
+      texts(form, name)
+    )
     const answer = await entries.saveEntry({
       taxpayer,
       ...(!isNew && { entry: text(form, 'entry'), version: Number(text(form, 'version')) }),
@@ -48,6 +62,8 @@ export async function saveEntry(_: Answer | null, form: FormData): Promise<Answe
         debit: debit[index] ?? '',
         credit: credit[index] ?? '',
         memo: memo[index] ?? '',
+        position: position[index] ? Number(position[index]) : null,
+        asset: assetIn(asset[index]),
       })),
     })
     return answer.ok ? afterSaving(taxpayer, answer.entry, isNew) : answer

@@ -22,6 +22,9 @@ type Event = {
     | 'reset_used'
     | 'password_changed'
     | 'authenticator_changed'
+    | 'document_added'
+    | 'document_changed'
+    | 'document_removed'
   actor?: string
   subject?: string
   detail?: JsonObject

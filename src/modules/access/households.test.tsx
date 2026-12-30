@@ -163,6 +163,16 @@ test('shows what was given in another household, and renames the taxpayer there 
   expect(await page()).toContain('Toko Baru')
 })
 
+test('shows what was given of a household with its name and the record', async () => {
+  const elsewhere = await addHousehold()
+  await db.updateTable('households').set({ name: 'Rumah Jauh' }).where('id', '=', elsewhere).execute()
+  const joko = await addUser(elsewhere)
+  const record = { record_kind: 'documents.household', record_id: randomUUID() }
+  await addGrant({ to_user_id: budi, given_by: joko, household_id: elsewhere, ...record }, ['documents.household.view'])
+  const html = await page()
+  for (const text of ['Given to you', 'Rumah Jauh', 'Kas Contoh', 'View the document']) expect(html).toContain(text)
+})
+
 test('adds a person and a business, kept by the user, and writes the events', async () => {
   expect(await add({ name: ' Budi Contoh ', kind: 'person', isSelf: 'on' })).toEqual({ ok: true })
   // The box is ignored for a business.

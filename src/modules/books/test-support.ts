@@ -1,16 +1,12 @@
 // Only for tests, like the one of `access`, which stands in for Next.js.
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
-import { loadMessages } from '@/i18n/messages'
 import { addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
-import { createTranslator } from 'next-intl'
 import { saveEntry, type EntryFields, type LineFields } from './entries'
 import { openBooks } from './ledger'
 
-/** For `vi.mock('next-intl/server', …)`: outside a server component next-intl exports stand-ins that throw. */
-export const getLocale = async () => 'en'
-export const getTranslations = async (namespace?: string) =>
-  createTranslator({ locale: 'en', messages: await loadMessages('en'), namespace })
+// For `vi.mock('next-intl/server', …)`.
+export { getLocale, getTranslations } from '@/i18n/test-support'
 
 /** A household with a keeper, who is signed in, two more users, and a taxpayer with open books in rupiah. */
 export async function openBooksOfKeeper() {
@@ -65,6 +61,22 @@ export async function fieldsOf(
 /** Saves an entry as the signed-in user and returns its id. */
 export async function enter(...fields: Parameters<typeof fieldsOf>) {
   const saved = await saveEntry(await fieldsOf(...fields))
+  if (!saved.ok) throw new Error(saved.error)
+  return saved.entry
+}
+
+export type Lines = [code: string, amount: number, asset?: LineFields['asset']][]
+
+/** The fields of an entry whose lines may name an asset; a line without one says nothing about it. */
+export async function fieldsWith(taxpayer: string, date: string, lines: Lines, more: Partial<EntryFields> = {}) {
+  const amounts = lines.map(([code, amount]): [string, number] => [code, amount])
+  const fields = await fieldsOf(taxpayer, date, amounts, more)
+  return { ...fields, lines: fields.lines.map((line, index) => ({ ...line, asset: lines[index][2] })) }
+}
+
+/** Saves such an entry as the signed-in user and returns its id. */
+export async function enterWith(...fields: Parameters<typeof fieldsWith>) {
+  const saved = await saveEntry(await fieldsWith(...fields))
   if (!saved.ok) throw new Error(saved.error)
   return saved.entry
 }

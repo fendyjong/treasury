@@ -64,6 +64,7 @@
     "givenToYou": "授予您的访问权限",
     "userNotFound": "找不到该用户。",
     "self": "不能向自己授予访问权限。",
+    "hasAlready": "该用户作为家庭成员已拥有访问权限。",
     "noActions": "请至少选择一项操作。",
     "endInPast": "截止日期无效或已过。"
   },
