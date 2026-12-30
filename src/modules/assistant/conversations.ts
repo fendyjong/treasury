@@ -10,7 +10,8 @@ import type { Read } from './tools'
 // A conversation is its user's alone. Every function here takes the signed-in user, and none takes a user from its caller.
 
 export type Message =
-  | { role: 'user'; content: string }
+  /** `file` is the name of the file that went with the question. */
+  | { role: 'user'; content: string; file?: string }
   /** `proposals` is absent when there are none. */
   | { role: 'assistant'; content: string; read: Read[]; proposals?: Proposal[] }
 

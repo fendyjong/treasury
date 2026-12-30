@@ -379,6 +379,9 @@ const tools = {
 export type ToolName = keyof typeof tools
 const isTool = (name: unknown): name is ToolName => typeof name === 'string' && Object.hasOwn(tools, name)
 
+/** Whether a call that the model made is of a tool that proposes. */
+export const isProposing = (name: unknown) => isTool(name) && tools[name].proposes === true
+
 /** The tools as a request to the model names them. */
 export const toolList = Object.entries<Tool>(tools).map(([name, { description, needs, may }]) => ({
   type: 'function' as const,
