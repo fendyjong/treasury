@@ -140,5 +140,22 @@
     "asset": "资产",
     "noAsset": "无资产",
     "newAsset": "新资产"
+  },
+  "stat": {
+    "before": "去年 {amount}",
+    "better": "好转",
+    "worse": "变差",
+    "hiddenBefore": "去年同期有 {count} 笔分录因涉及您无权查看的科目而未显示。",
+    "owned": "拥有",
+    "owed": "欠款",
+    "netWorth": "净资产",
+    "entries": "分录数",
+    "entered": "入账合计",
+    "balanceStart": "期初余额",
+    "added": "增加",
+    "takenOff": "减少",
+    "balanceEnd": "期末余额",
+    "assets": "资产数",
+    "atCost": "取得成本"
   }
 }

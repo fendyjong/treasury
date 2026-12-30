@@ -32,7 +32,7 @@ export function reportDates(address: { asOf?: unknown; from?: unknown; to?: unkn
 type Row = { account: Account; amount: string }
 export type Section<Of> = { of: Of; rows: Row[]; total: string }
 
-const minus = (one: string, other: string) => fromHundredths(toHundredths(one) - toHundredths(other))
+export const minus = (one: string, other: string) => fromHundredths(toHundredths(one) - toHundredths(other))
 const isDebitSide = (type: AccountType) => type === 'asset' || type === 'expense'
 
 /**

@@ -1,0 +1,66 @@
+/* This project's look. Written once; every page in this folder links it.
+   Change a value here and every page follows. Name a new component class here
+   when the same run of utility classes appears on a third element. */
+@layer theme, base, components, utilities;
+
+:root {
+  --bg: #f4f4f5;
+  --surface: #ffffff;
+  --ink: #09090b;
+  --muted: #71717a;
+  --line: #e4e4e7;
+  --brand: #18181b;
+  --on-brand: #ffffff;
+  --danger: #e11d48;
+  --ok: #059669;
+  --radius: 0.5rem;
+  --now: #18181b;
+  --before: #d4d4d8;
+  --part-1: #18181b;
+  --part-2: #52525b;
+  --part-3: #a1a1aa;
+  --part-4: #d4d4d8;
+  --font: ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer components {
+  body { background: var(--bg); color: var(--ink); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.25rem; }
+  .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-weight: 500; cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  .btn:focus-visible, .field:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+  .btn-danger { background: var(--danger); border-color: var(--danger); color: var(--on-brand); }
+  .field { display: block; width: 100%; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  .field[aria-invalid="true"] { border-color: var(--danger); }
+  .label { display: block; margin-bottom: 0.25rem; font-size: 0.875rem; font-weight: 500; }
+  .hint { font-size: 0.875rem; color: var(--muted); }
+  .hint-error { color: var(--danger); }
+  .badge { display: inline-block; padding: 0.125rem 0.5rem; border-radius: 999px; background: var(--line); font-size: 0.75rem; font-weight: 500; }
+  .badge-ok { background: var(--ok); color: var(--on-brand); }
+  .nav-item { display: block; padding: 0.5rem 0.75rem; border-radius: var(--radius); color: var(--muted); }
+  .nav-item[aria-current="page"] { background: var(--bg); color: var(--ink); font-weight: 500; }
+  .table { width: 100%; border-collapse: collapse; }
+  .table th { text-align: left; font-size: 0.75rem; color: var(--muted); font-weight: 500; }
+  .table th, .table td { padding: 0.625rem 0.75rem; border-bottom: 1px solid var(--line); }
+  .stat-label { font-size: 0.875rem; color: var(--muted); }
+  .stat-value { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat-before { font-size: 0.875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .up { color: var(--ok); font-weight: 500; }
+  .down { color: var(--danger); font-weight: 500; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .table th.num { text-align: right; }
+  .bars { display: flex; align-items: flex-end; gap: 0.5rem; height: 10rem; border-bottom: 1px solid var(--line); }
+  .bars > div { flex: 1; display: flex; align-items: flex-end; gap: 2px; height: 100%; }
+  .bar-now { flex: 1; background: var(--now); border-radius: 2px 2px 0 0; }
+  .bar-before { flex: 1; background: var(--before); border-radius: 2px 2px 0 0; }
+  .months { display: flex; gap: 0.5rem; font-size: 0.75rem; color: var(--muted); }
+  .months > span { flex: 1; text-align: center; }
+  .key { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 2px; margin-right: 0.375rem; vertical-align: -1px; }
+  .key-now { background: var(--now); } .key-before { background: var(--before); }
+  .key-1 { background: var(--part-1); } .key-2 { background: var(--part-2); } .key-3 { background: var(--part-3); } .key-4 { background: var(--part-4); }
+  .ring { flex: none; width: 9rem; height: 9rem; border-radius: 999px; background: conic-gradient(var(--part-1) 0 38%, var(--part-2) 38% 64%, var(--part-3) 64% 83%, var(--part-4) 83% 100%); display: grid; place-items: center; }
+  .ring > div { width: 5.5rem; height: 5.5rem; border-radius: 999px; background: var(--surface); display: grid; place-items: center; font-size: 0.75rem; color: var(--muted); text-align: center; }
+  .option { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+}
