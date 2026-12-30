@@ -4,7 +4,7 @@ import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { removeAccount } from './accounts'
-import { cancelEntry, entryOf, journalOf, journalTotals, saveEntry, type EntryFields } from './entries'
+import { bookedAlready, cancelEntry, entryOf, journalOf, journalTotals, saveEntry, type EntryFields } from './entries'
 import { openBooks } from './ledger'
 import { sumOf } from './money'
 import { accountId, addPrivateCash, enter, fieldsOf, openBooksOfKeeper } from './test-support'
@@ -292,4 +292,58 @@ test('the totals of the journal are those of all its pages, without what is canc
 
   await signInAs(other)
   expect(await journalTotals(taxpayer, year)).toBeNull()
+})
+
+test('what looks booked already is the first visible entry of that day with that amount on that side of the account', async () => {
+  const cash = await accountId(taxpayer, '1000')
+  const line = { date: '2026-03-01', account: cash, debit: '5.00', credit: '' }
+  const look = (more: Partial<typeof line> = {}) => bookedAlready(taxpayer, { ...line, ...more })
+  expect(await look()).toBeNull()
+  const first = await enter(taxpayer, '2026-03-01', sale())
+  await enter(taxpayer, '2026-03-01', sale())
+  expect(await look()).toEqual({ id: first, number: 1 })
+
+  const others = [
+    { date: '2026-02-28' },
+    { date: '2026-03-02' },
+    { debit: '5.01' },
+    { debit: '4.99' },
+    { debit: '', credit: '5.00' },
+    { credit: '5.00' },
+    { account: await accountId(taxpayer, '4000') },
+  ]
+  for (const other of others) expect([other, await look(other)]).toEqual([other, null])
+  const second = await addTaxpayerOf(keeper, household)
+  await openBooks(second, 'IDR')
+  expect(await bookedAlready(second, line)).toBeNull()
+
+  // A cancelled entry does not count, and neither does a version that was replaced.
+  await cancelEntry(taxpayer, first, 1)
+  expect(await look()).toMatchObject({ number: 2 })
+  const { id, version } = (await entryOf(taxpayer, (await look())!.id))!
+  await save({ entry: id, version }, sale(7))
+  expect(await look()).toBeNull()
+  expect(await look({ debit: '7' })).toMatchObject({ number: 2 })
+})
+
+test('what looks booked already is told only to whoever may see that entry', async () => {
+  const cash = await accountId(taxpayer, '1000')
+  const theirs = await addPrivateCash(taxpayer, owner)
+  const look = () => bookedAlready(taxpayer, { date: '2026-03-01', account: cash, debit: '', credit: '5.00' })
+  await give(owner, ['books.entry.view', 'books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  const fields = await fieldsOf(taxpayer, '2026-03-01', sale(-5))
+  fields.lines[1].account = theirs
+  expect(await saveEntry(fields)).toMatchObject({ ok: true })
+  expect(await look()).toMatchObject({ number: 1 })
+
+  // The keeper sees the cash account, and not the entry that touches somebody's private one.
+  await signInAs(keeper)
+  expect(await look()).toBeNull()
+  // Whoever may see the account and no entry.
+  await enter(taxpayer, '2026-03-01', sale(-5))
+  expect(await look()).toMatchObject({ number: 2 })
+  await give(other, ['books.account.view'])
+  await signInAs(other)
+  expect(await look()).toBeNull()
 })
