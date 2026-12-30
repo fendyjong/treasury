@@ -39,3 +39,4 @@ Users, sign-in, households, taxpayers, and who may do what.
 - What is done inside a record is named under the record's kind: posting to an account is `books.account.post`. (#12)
 - The part that owns a kind of record loads the record itself, with its taxpayer or, for a household's record, its household, and passes both to the grant functions; nothing a browser says about a record is trusted. When it deletes the record, it calls `removeRecordGrants` in the same transaction. (#12, #20)
 - A grant, also one taken back, counts as a record: its holder, giver and taxpayer can no longer be deleted. A grant may also be for one record of a household, and then that household cannot be deleted. (#12, #20)
+- Giving an access that the same giver already gave and that is in force in exactly that form stores nothing. (#54)
