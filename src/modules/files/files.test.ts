@@ -18,7 +18,7 @@ vi.mock('next/navigation', () => import('@/modules/access/test-support'))
 vi.mock('@/modules/access/events', { spy: true })
 vi.mock('./store', { spy: true })
 const answers = vi.hoisted(() => ({ mayView: vi.fn(), mayChange: vi.fn() }))
-vi.mock('./owners', () => ({ owners: { 'test.record': answers } }))
+vi.mock('./owners', () => ({ owners: { 'test.record': answers, 'test.another': answers } }))
 
 const KIND = 'test.record'
 const record = randomUUID()
@@ -257,6 +257,8 @@ test('forgets every file of a record in the transaction it is given, and clears 
   const mine = [await added('satu.pdf'), await added('dua.pdf')]
   const other = randomUUID()
   await addFile(KIND, other, pdf('lain.pdf'))
+  // Another part's record may have the same id.
+  await addFile('test.another', record, pdf('asing.pdf'))
   const signedIn = await requireUser()
   const before = (await events()).length
 
@@ -265,8 +267,8 @@ test('forgets every file of a record in the transaction it is given, and clears 
     throw new Error('undone')
   })
   await expect(undone).rejects.toThrow('undone')
-  expect(await rows()).toHaveLength(3)
-  expect(await onDisk()).toHaveLength(3)
+  expect(await rows()).toHaveLength(4)
+  expect(await onDisk()).toHaveLength(4)
   expect(await events()).toHaveLength(before)
 
   const clearDisk = await db.transaction().execute(async (trx) => {
@@ -280,8 +282,8 @@ test('forgets every file of a record in the transaction it is given, and clears 
     }
     return clearDisk
   })
-  expect((await rows()).map(({ record_id }) => record_id)).toEqual([other])
-  expect(await onDisk()).toHaveLength(3)
+  expect((await rows()).map(({ name }) => name).sort()).toEqual(['asing.pdf', 'lain.pdf'])
+  expect(await onDisk()).toHaveLength(4)
   const removed = (await events()).slice(before)
   expect(removed).toHaveLength(2)
   for (const file of mine)
@@ -294,7 +296,7 @@ test('forgets every file of a record in the transaction it is given, and clears 
   // A disk that refuses one file is only logged, and the others still go.
   vi.mocked(remove).mockRejectedValueOnce(new Error('the disk refuses'))
   await clearDisk()
-  expect(await onDisk()).toHaveLength(2)
+  expect(await onDisk()).toHaveLength(3)
   expect(console.error).toHaveBeenCalledTimes(1)
 })
 
