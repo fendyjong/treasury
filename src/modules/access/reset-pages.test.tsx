@@ -8,7 +8,7 @@ import { loadMessages } from '@/i18n/messages'
 import { createFormatter, createTranslator, NextIntlClientProvider } from 'next-intl'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { proposeSwitch, proposeUser } from './request-kinds'
+import { proposeSwitch } from './request-kinds'
 import { approve, ask, codeOf, refuse } from './reset'
 import { addAbleUser, addHousehold, ageResets, cookieOf, newBrowser, setCookie, signInAs } from './test-support'
 
@@ -150,7 +150,8 @@ test('a person asked sees one line with a field for the code, and the bar counts
   expect(await barsOf(siti)).toContain('1 request waits for your answer.')
 
   // Another request beside it is counted and listed as before.
-  await as(budi, () => proposeUser('Ari Contoh', 'ari'))
+  await addAbleUser(household, { username: 'joko' })
+  await as(budi, () => proposeSwitch('joko', 'off'))
   expect(await barsOf(siti)).toContain('2 requests wait for your answer.')
   expect(listed(await requestsOf(siti), 'Waiting for your answer').match(/<strong/g)).toHaveLength(2)
 
