@@ -1,0 +1,25 @@
+# Roles 2, the admin adds, switches off and resets members alone: Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: use pitcall:race
+> to implement this plan lap by lap. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** In a household with an admin who can act, the admin adds a member, switches one off or on and lets a newcomer in, alone and at once, and answers a member's request to get back in. Every step against an admin, and every step where no admin can act, stays with approvals and gets a wait and an objection that holds.
+
+**Architecture:** One column `access_requests.admin_decides`, set when a request is made. The rule without a database, `request-outcome.ts`, says what an admin's answer, an approval, an objection and time do; `requests.ts` reads who is an admin now. `request-kinds.ts` and `reset.ts` decide under the lock of the household who decides, and `role_take` is one more kind.
+
+**Tech Stack:** Next.js 16, React 19, next-intl, Kysely, pg, Postgres, Vitest, Playwright. No new library.
+
+**Spec:** https://github.com/fendyjong/treasury/issues/64#issuecomment-8218715844 (version 6, Amendments 1 and 2 included)
+
+## Global Constraints
+
+- Spec check: 4 mismatches the code settles, 5 decisions, at 4f6ff01
+- Spec mismatch: the spec's "Tests" does not name every test that today's approvals run through; the code has four more: src/modules/access/people-actions.test.ts:66 (an admin adds a user, now at once), src/modules/access/reset-pages.test.tsx:153 (the same), src/modules/access/succession.test.ts:181 (an approval that switches off, now on day 14), and tests/e2e/people.spec.ts:81 (its users are admins, and it needs requests that wait; line 130 of it proposes a second time right after an objection, now refused for 60 days); the plan follows the code and changes these too.
+- Spec mismatch: amendment 1 names tests/e2e/people.spec.ts:256 among the tests that change; the code has both users there as admins (tests/e2e/helpers.ts:12), so the step is one against an admin and still waits; the plan follows the code and leaves that test as it is.
+- Spec mismatch: §3 lets `outcome` give `done` for a request with `adminDecides` when nobody was asked; the code has a test that a request without a proposer never takes effect without an approval (src/modules/access/request-outcome.test.ts:90), and a `sign_in_reset` has none; the plan follows the code: nobody asked is `done` only with a proposer, else `lapsed`. No request the app makes comes to this.
+- Spec mismatch: §3 writes the end of every reset into `switchOff`; the code has the same two statements in src/modules/access/credentials.ts:61, a file §1 does not name; the plan follows the code: they become one function there, `endResetsOf`, and both use it.
+- Spec decision: an admin's step alone meets a request by approval of the same kind that is still open about the same person or user name, made while no admin could act or while that person was an admin. The code allows one open request of a kind for one person (`access_requests_once`), so the admin is told `users.alreadyOpen` and cannot switch that member off, or add that user, until the older request ends, up to 60 days. Proposed: the admin's step closes the older one as `lapsed`, as `makeWay` does for a hand-over, and takes effect. The other way: it is refused as the code has it. — decided: open
+- Spec decision: §3 refuses `proposeSwitch` to `off` with `users.objectedLately` for 60 days after an objection, without saying whether that binds an admin's step alone. It comes up when the person objected while they were an admin, or while no admin could act, and is a plain member of a household with an admin now: ruling 1 says at once, ruling 12 says not for 60 days. Proposed: refused, as §3 is written, because the other way loosens a protection. The other way: an admin's step alone is not held up. — decided: open
+- Spec decision: "Rollout" says that open requests "end by the old rules", and "Brainstormer's choices" that they get "the new waits and the new objection". The two exclude each other for a request that is open when this lands. Proposed: the new rules for all of them, which are the stricter ones and need no date in the code. — decided: open
+- Spec decision: the mark `admin_decides` never changes, so a reset asked while the person was a member, who becomes an admin before it is answered, is approved by one admin alone and not by related people. The 7 days and the person's right to stop it hold. Proposed: as the spec has it. The other way: the reset lapses when the person is an admin by the time it is decided, and has to be asked again. — decided: open
+- Spec decision: asking for a reset now locks the person's row and then the household's, so the database can end it when it meets an admin's step at once whose heir is that person. `ask` has no answer for that: the error goes through as any other, the app's general error page shows, nothing is stored and the person asks again. Proposed: leave it so, as it takes two steps in the same moment. The other way: a text of its own, or a second try by itself. — decided: open
