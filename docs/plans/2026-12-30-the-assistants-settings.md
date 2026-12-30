@@ -2083,6 +2083,8 @@ test('a household enters its key, picks a model, finds both again, and removes t
   await expect(page.getByRole('option')).toHaveCount(1)
   await expect(page.getByRole('option')).toContainText('$1,50 masuk · $6,00 keluar, per sejuta token')
   await page.getByRole('option', { name: 'Contoh: Mawar' }).click()
+  // While the list closes, the rest of the page takes no focus, and `press` does not wait for that.
+  await expect(page.getByRole('listbox')).toHaveCount(0)
   await save.press('Space')
   await expect(page.getByText('Pilih model untuk memakai asisten.')).toHaveCount(0)
 
