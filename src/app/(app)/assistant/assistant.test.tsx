@@ -20,6 +20,7 @@ vi.mock('@/modules/assistant/models', () => ({ modelsFor: vi.fn() }))
 const KEY = 'kunci contoh milik Budi'
 const NO_KEY = 'This household has no assistant yet.'
 const UNREADABLE = 'The stored key can no longer be read.'
+const LOADING = 'Loading the list of models…'
 const PICK = 'Pick a model to use the assistant.'
 const LIST_FAILED = 'The list of models could not be fetched from OpenRouter.'
 const jambu: Model = {
@@ -97,7 +98,7 @@ test('with a key there is its end, who set it and the day, and the models to pic
   expect(html).toContain('A key ending in Budi was set by Budi Contoh on Dec 31, 2026.')
   expect(html).toContain(PICK)
   expect(buttons(html)).toEqual(['Replace the key', 'Remove the key', 'Save the model'])
-  expect(html).not.toContain(NO_KEY)
+  for (const text of [NO_KEY, LOADING]) expect(html).not.toContain(text)
   expect(modelsFor).toHaveBeenCalledWith(KEY)
 })
 
@@ -113,11 +114,13 @@ test('the key and what was spent are there before OpenRouter answers', async () 
     first += value
   }
   expect(buttons(first)).toEqual(['Replace the key', 'Remove the key'])
+  expect(first).toMatch(new RegExp(`<div role="status"><p[^>]*>${LOADING}</p></div>`))
 
   resolve([jambu])
   let rest = ''
   for (let part = await parts.read(); !part.done; part = await parts.read()) rest += part.value
   expect(buttons(rest)).toEqual(['Save the model'])
+  expect(rest).not.toContain(LOADING)
 })
 
 test('the stored model is picked, or is said to be gone', async () => {

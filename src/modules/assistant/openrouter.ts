@@ -58,7 +58,9 @@ function isEndpoint(item: Partial<Endpoint> | null): item is Endpoint {
     isFilled(item?.model_id) &&
     isFilled(item.tag) &&
     typeof item.model_name === 'string' &&
-    [item.pricing?.prompt, item.pricing?.completion].every((price) => isFilled(price) && isFinite(Number(price))) &&
+    [item.pricing?.prompt, item.pricing?.completion].every(
+      (price) => isFilled(price) && isFinite(Number(price)) && Number(price) >= 0
+    ) &&
     Array.isArray(item.supported_parameters) &&
     typeof item.safety_retention === 'boolean'
   )
