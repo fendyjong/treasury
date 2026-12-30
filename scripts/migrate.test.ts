@@ -104,6 +104,7 @@ test('two runners at once apply each file once', async () => {
 
 test.each([
   ['an unknown part', '20260102000000_payroll_first.sql'],
+  ['the part import, which is gone', '20260101000000_import_x.sql'],
   ['a malformed time', '20261302000000_platform_first.sql'],
   ['a day that does not exist', '20260230000000_platform_first.sql'],
   ['a short time', '202601020000_platform_first.sql'],

@@ -11,7 +11,6 @@ Treasury is an accounting system for households: each household keeps separate b
 - **Assets**: what a household owns, its documents and payments, and the yearly asset list.
 - **Documents**: the personal documents of members and the documents of a household.
 - **Tax reports**: the figures for the monthly and yearly reports, by country.
-- **Import**: brings in the books kept in an older accounting program.
 - **Handing down**: what a household holds can pass to another household, with its history.
 - **Assistant**: an AI agent that helps to find and enter records.
 
