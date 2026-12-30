@@ -1,7 +1,7 @@
 'use client'
 
-import { Button } from '@/components/catalyst/button'
 import { Text } from '@/components/catalyst/text'
+import { PendingButton } from '@/components/ui/pending-button'
 import { answerRequest, makeCode, objectToRequest, withdrawRequest } from '@/modules/access/people-actions'
 import { PeopleAnswerText, usePeopleForm } from '@/modules/access/people-form'
 import { useTranslations } from 'next-intl'
@@ -17,12 +17,12 @@ export function AnswerForm({ id, about }: Props) {
     <form action={submit} aria-label={about} className="space-y-2">
       <input type="hidden" name="request" value={id} />
       <div className="flex gap-2">
-        <Button type="submit" name="answer" value="approve" disabled={pending}>
+        <PendingButton name="answer" value="approve" pending={pending}>
           {t('approve')}
-        </Button>
-        <Button type="submit" name="answer" value="refuse" outline disabled={pending}>
+        </PendingButton>
+        <PendingButton name="answer" value="refuse" outline pending={pending}>
           {t('refuse')}
-        </Button>
+        </PendingButton>
       </div>
       <PeopleAnswerText answer={answer} />
     </form>
@@ -36,9 +36,7 @@ export function ObjectForm({ id, about }: Props) {
   return (
     <form action={submit} aria-label={about} className="space-y-2">
       <input type="hidden" name="request" value={id} />
-      <Button type="submit" disabled={pending}>
-        {t('object')}
-      </Button>
+      <PendingButton pending={pending}>{t('object')}</PendingButton>
       <PeopleAnswerText answer={answer} />
     </form>
   )
@@ -51,9 +49,9 @@ export function WithdrawForm({ id, about }: Props) {
   return (
     <form action={submit} aria-label={about} className="space-y-2">
       <input type="hidden" name="request" value={id} />
-      <Button type="submit" outline disabled={pending}>
+      <PendingButton outline pending={pending}>
         {t('withdraw')}
-      </Button>
+      </PendingButton>
       <PeopleAnswerText answer={answer} />
     </form>
   )
@@ -66,9 +64,9 @@ export function SetupCodeForm({ id, name }: { id: string; name: string }) {
   return (
     <form action={submit} aria-label={name} className="space-y-2">
       <input type="hidden" name="user" value={id} />
-      <Button type="submit" outline disabled={pending}>
+      <PendingButton outline pending={pending}>
         {t('makeCode')}
-      </Button>
+      </PendingButton>
       <div role="status" className="empty:hidden">
         {answer?.ok && answer.code && <Text>{t('codeOnce', { name, code: answer.code })}</Text>}
       </div>

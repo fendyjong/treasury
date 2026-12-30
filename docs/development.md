@@ -79,6 +79,8 @@ How to run treasury for real is in [operations.md](operations.md).
 - `src/db/client.ts` is the one database client. It works on the server only.
 - Before writing a component, look in `src/components/ui/`. A component that a second part needs moves there; it is not
   copied. `src/components/catalyst/` holds the UI kit; its `README.md` says when a file there may be edited.
+- A button that waits for an answer is `PendingButton` of `src/components/ui/`, never a `disabled` one: the browser takes
+  the focus from a disabled button.
 - Unit and database tests sit beside the code as `*.test.ts` or, for a component, `*.test.tsx`. Browser tests are
   `tests/e2e/*.spec.ts`, and invented test data is in `tests/fixtures/`.
 

@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl'
 import { useActionState, useId, useState } from 'react'
 import { FormError } from './form-error'
 import { presetActions, presets } from './grant-presets'
+import { PendingButton } from './pending-button'
 
 type Props = {
   /** The people suggested. Any other user name can be typed. */
@@ -104,9 +105,7 @@ export function GrantForm({ users, groups, action, hidden }: Props) {
       </Field>
 
       <FormError text={answer && !answer.ok ? t(answer.error) : undefined} />
-      <Button type="submit" disabled={pending}>
-        {t('grants.save')}
-      </Button>
+      <PendingButton pending={pending}>{t('grants.save')}</PendingButton>
     </form>
   )
 }
