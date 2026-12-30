@@ -213,3 +213,76 @@ test('whoever is due to be switched off opens the sign-in page, with nothing of 
   await expect(theirs.getByRole('heading', { level: 1 })).toHaveText('Masuk')
   await others.close()
 })
+
+test('an answer to a request that was just closed is told so above the lists, until the next answer', async ({
+  page,
+  browser,
+}) => {
+  const user = await createUser()
+  const { household } = user
+  const second = await createUser({ household })
+  const newPage = async () => (await browser.newContext()).newPage()
+  const [siti, joko, locked] = [await newPage(), await newPage(), await newPage()]
+  await setUpAndSignIn(page, user)
+  await setUpAndSignIn(siti, second)
+  await setUpAndSignIn(joko, await createUser({ household }))
+
+  // Three requests: a new user, switching Siti off, and a reset of the sign-in of the one who made the other two.
+  await proposeOff(page, second.username)
+  const add = page.getByRole('form', { name: 'Tambah pengguna' })
+  await add.getByLabel('Nama', { exact: true }).fill('Ari Contoh')
+  await add.getByLabel('Nama pengguna').fill(`${user.username}-b`)
+  await add.getByRole('button', { name: 'Ajukan' }).click()
+  await expect(add.getByText('Permintaan sudah dibuat.')).toBeVisible()
+  await locked.goto('/sign-in/reset')
+  await locked.getByLabel('Nama pengguna').fill(user.username)
+  await locked.getByRole('button', { name: 'Minta', exact: true }).click()
+  await expect(locked.getByText('sebutkan kode ini:')).toBeVisible()
+  for (const person of [page, siti, joko]) await person.goto('/households/requests')
+
+  const closed = 'Permintaan ini sudah selesai.'
+  const told = (person: Page) => person.locator('main p[role=alert]').first()
+  const press = async (person: Page, list: string, name: string, button: string) => {
+    const region = person.getByRole('region', { name: list })
+    const form = region.getByRole('form', { name })
+    await form.getByRole('button', { name: button }).press('Space')
+    await expect(form).toHaveCount(0)
+    await expect(region.getByRole('heading')).toBeFocused()
+  }
+  for (const person of [page, siti, joko]) await expect(told(person)).toBeEmpty()
+
+  await press(siti, 'Menunggu', 'Ari Contoh', 'Tolak')
+  await expect(told(siti)).toBeEmpty()
+  await press(joko, 'Menunggu', 'Ari Contoh', 'Setujui')
+  await expect(told(joko)).toHaveText(closed)
+  await press(page, 'Permintaan Anda', 'Ari Contoh', 'Batalkan')
+  await expect(told(page)).toHaveText(closed)
+
+  // The same text a second time is a change of the page again, or a screen reader would not read it out.
+  await told(joko).evaluate((place) => {
+    const texts: string[] = []
+    Object.assign(window, { texts })
+    new MutationObserver(() => texts.push(place.textContent)).observe(place, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    })
+  })
+  await press(siti, 'Menunggu', 'tidak bisa masuk', 'Tolak')
+  await joko.getByLabel('Kode yang disebutkan orang itu').fill('ABCD-EFGH')
+  await press(joko, 'Menunggu', 'tidak bisa masuk', 'Setujui')
+  await expect.poll(() => joko.evaluate(() => (window as unknown as { texts: string[] }).texts)).toEqual(['', closed])
+
+  await press(joko, 'Menunggu', second.username, 'Tolak')
+  await expect(told(joko)).toBeEmpty()
+  await press(siti, 'Tentang Anda', second.username, 'Saya keberatan')
+  await expect(told(siti)).toHaveText(closed)
+
+  // The text belongs to the visit: it is gone after a move by links and a step back.
+  await toMenu(siti, 'Beranda')
+  await expect(siti).toHaveURL('/')
+  await siti.goBack()
+  await expect(siti).toHaveURL('/households/requests')
+  await expect(siti.getByRole('region', { name: 'Tentang Anda' })).toBeVisible()
+  await expect(told(siti)).toBeEmpty()
+})

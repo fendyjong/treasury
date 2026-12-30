@@ -2,8 +2,9 @@
 
 import { Text } from '@/components/catalyst/text'
 import { PendingButton } from '@/components/ui/pending-button'
+import { useToldClosed } from '@/modules/access/closed-notice'
 import { answerRequest, makeCode, objectToRequest, withdrawRequest } from '@/modules/access/people-actions'
-import { PeopleAnswerText, usePeopleForm } from '@/modules/access/people-form'
+import { isClosed, PeopleAnswerText, usePeopleForm } from '@/modules/access/people-form'
 import { useTranslations } from 'next-intl'
 
 /** `about` is the request's sentence, which tells one form from another. */
@@ -11,7 +12,8 @@ type Props = { id: string; about: string }
 
 export function AnswerForm({ id, about }: Props) {
   const t = useTranslations('people.requests')
-  const { answer, submit, pending } = usePeopleForm(answerRequest)
+  const say = useToldClosed()
+  const { answer, submit, pending } = usePeopleForm(answerRequest, undefined, (answer) => say(isClosed(answer)))
 
   return (
     <form action={submit} aria-label={about} className="space-y-2">
@@ -31,7 +33,8 @@ export function AnswerForm({ id, about }: Props) {
 
 export function ObjectForm({ id, about }: Props) {
   const t = useTranslations('people.requests')
-  const { answer, submit, pending } = usePeopleForm(objectToRequest)
+  const say = useToldClosed()
+  const { answer, submit, pending } = usePeopleForm(objectToRequest, undefined, (answer) => say(isClosed(answer)))
 
   return (
     <form action={submit} aria-label={about} className="space-y-2">
@@ -44,7 +47,8 @@ export function ObjectForm({ id, about }: Props) {
 
 export function WithdrawForm({ id, about }: Props) {
   const t = useTranslations('people.requests')
-  const { answer, submit, pending } = usePeopleForm(withdrawRequest)
+  const say = useToldClosed()
+  const { answer, submit, pending } = usePeopleForm(withdrawRequest, undefined, (answer) => say(isClosed(answer)))
 
   return (
     <form action={submit} aria-label={about} className="space-y-2">
