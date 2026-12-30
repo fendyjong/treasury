@@ -60,11 +60,20 @@ test('what is not given stays empty and is not counted as left out', async () =>
   const lines = [
     {},
     { debit: '', account_code: '', memo: ' ' },
+    { debit: ' ', credit: '\t', account_code: ' ' },
     ...zeros.map((zero) => ({ debit: zero, credit: zero })),
   ]
-  expect(await entry({ date: '', lines })).toEqual({
+  for (const date of ['', ' '])
+    expect(await entry({ date, lines })).toEqual({
+      sent: sent(0),
+      proposal: { form: 'entry', taxpayer, date: '', description: '', lines: lines.map(() => blank), empty: false },
+    })
+})
+
+test('a space around an account, an amount or a day changes nothing', async () => {
+  expect(await entry({ date: ' 2026-03-01', lines: [{ account_code: '1000 ', debit: ' 5 ' }] })).toMatchObject({
     sent: sent(0),
-    proposal: { form: 'entry', taxpayer, date: '', description: '', lines: lines.map(() => blank), empty: false },
+    proposal: { date: '2026-03-01', lines: [{ account: await accountId(taxpayer, '1000'), debit: '5.00' }] },
   })
 })
 

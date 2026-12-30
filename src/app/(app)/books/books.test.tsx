@@ -655,9 +655,19 @@ test('a proposal fills in the form of a new entry, which stays one', async () =>
   contains(html, [NOTICE, 'value="2026-02-03"', 'value="Asuransi"', 'value="1234.50"', 'value="Polis"'])
   expect(chosen(html)).toEqual([await accountId(taxpayer, '5000'), await accountId(taxpayer, '1000')])
   expect(html).not.toMatch(/name="(entry|version)"/)
-  // Without a date it is today.
+  // Without a date the user has to choose one.
   const undated = await newEntry(taxpayer, { proposal: await proposedWith({ date: '' }) })
-  expect(undated).toMatch(/type="date"[^>]*value="\d{4}-\d{2}-\d{2}"/)
+  expect(undated).toMatch(/type="date"[^>]*required=""[^>]*value=""/)
+})
+
+test('the form of a new entry starts anew with each proposal', async () => {
+  const pageAt = async (address: Address) =>
+    JSON.stringify(
+      await NewEntryPage({ params: Promise.resolve({ taxpayer }), searchParams: Promise.resolve(address) })
+    )
+  const proposal = await proposedWith()
+  expect(await pageAt({ proposal })).toContain(`"key":"${proposal}"`)
+  expect(await pageAt({})).toContain('"key":""')
 })
 
 test('an account that was archived after the proposal is empty in the form', async () => {
