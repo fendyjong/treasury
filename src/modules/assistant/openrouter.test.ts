@@ -7,6 +7,8 @@ vi.mock('./models', () => ({ fitting: vi.fn() }))
 
 const KEY = 'kunci contoh'
 const API = 'https://openrouter.ai/api/v1'
+// Read before `beforeEach` sets its own: what every unit test starts with.
+const urlAtStart = process.env.OPENROUTER_URL
 const answer = (status: number, body: unknown = {}) =>
   new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
 
@@ -62,6 +64,10 @@ test('no answer, and a key that no request can carry, are unreachable', async ()
   vi.unstubAllGlobals()
   vi.stubEnv('OPENROUTER_URL', 'http://127.0.0.1:9')
   expect(await checkKey(`${KEY}\nbaris kedua`)).toBe('unreachable')
+})
+
+test('a unit test that sets no address has one on which nothing answers', () => {
+  expect(urlAtStart).toBe('http://127.0.0.1:9')
 })
 
 test('the address is that of OPENROUTER_URL when it is set', async () => {
