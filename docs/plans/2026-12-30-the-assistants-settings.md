@@ -49,6 +49,7 @@
 | 2 | 4 | the settings and their actions need the tables and the calls |
 | 3 | 5 | the page needs the settings and the actions |
 | 4 | 6 | the browser test needs the page |
+| 5 | 7, 8 | the sweep: the server's side and the page, disjoint files, neither needs the other |
 
 ### Task 1: The tables, the two actions and the screen text
 
@@ -2209,4 +2210,581 @@ Make each break by itself, see the named test fail, and put the file back.
 ```bash
 git add -A
 git commit -m "test: the assistant's settings in a browser, with a stand-in for OpenRouter (#48)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+```
+
+## Sweep
+
+What review #1 found at 2a0cd9c and amendment 3 of the spec (v7) decided. The code is finished; the failing test comes first all the same.
+
+### Task 7: The calls to OpenRouter and the key that is sent
+
+**Files:**
+- Modify: `src/modules/assistant/openrouter.ts`
+- Modify: `src/modules/assistant/openrouter.test.ts`
+- Modify: `src/modules/assistant/actions.ts`
+- Modify: `src/modules/assistant/settings.test.ts`
+
+**Interfaces:**
+- Depends: none
+- Model: cheapest
+- Consumes: nothing.
+- Produces: `ask(key, model, { messages, tools, tool_choice }, { timeoutMs })`, for #49.
+
+Items of review #1: `ask` lets only `messages`, `tools` and `tool_choice` of a body through; an answer of 200 that is no object is `failed`; a price that is no number, and an empty `tag` or `model_id`, make the list one of an unknown form; a key that no header can carry is `key.invalid` before anything is sent; `settings.test.ts` reads four ways of logging.
+
+- [ ] **Step 1: Take the code over**
+
+The script that the dispatch names applies the patches of both steps at once.
+
+The tests:
+
+Patch `src/modules/assistant/openrouter.test.ts`:
+
+````diff
+diff --git a/src/modules/assistant/openrouter.test.ts b/src/modules/assistant/openrouter.test.ts
+index 808ae87..7539875 100644
+--- a/src/modules/assistant/openrouter.test.ts
++++ b/src/modules/assistant/openrouter.test.ts
+@@ -100,6 +100,10 @@ test('the list is what OpenRouter answers, or null when it is not of the known f
+     answer(200, { data: {} }),
+     answer(200, { data: [endpoint, without] }),
+     answer(200, { data: [{ ...endpoint, pricing: null }] }),
++    answer(200, { data: [{ ...endpoint, pricing: { prompt: 'gratis', completion: '0.2' } }] }),
++    answer(200, { data: [{ ...endpoint, pricing: { prompt: '0.1', completion: '' } }] }),
++    answer(200, { data: [{ ...endpoint, tag: '' }] }),
++    answer(200, { data: [{ ...endpoint, model_id: ' ' }] }),
+     answer(200, { data: [null] }),
+   ]
+   for (const one of wrong) {
+@@ -108,13 +112,13 @@ test('the list is what OpenRouter answers, or null when it is not of the known f
+   }
+ })
+ 
+-test('a question goes to the fitting endpoints only, whatever its body says', async () => {
++test('a question goes to the fitting endpoints only, with the known fields of its body only', async () => {
+   const said = { id: 'x', choices: [], usage: { cost: 0.01 } }
+   fetched.mockResolvedValue(answer(200, said))
+   const provider = { only: ['lain'], zdr: false, data_collection: 'allow', allow_fallbacks: true, order: ['lain'] }
+-  expect(
+-    await ask(KEY, 'contoh/satu', { ...question, model: 'contoh/lain', models: ['contoh/lain'], provider })
+-  ).toEqual({ ok: said })
++  const known = { ...question, tools: [{ type: 'function' as const, function: { name: 'cari' } }], tool_choice: 'auto' }
++  const others = { model: 'contoh/lain', models: ['contoh/lain'], provider, plugins: [{ id: 'web' }], user: 'budi' }
++  expect(await ask(KEY, 'contoh/satu', { ...known, ...others })).toEqual({ ok: said })
+ 
+   expect(fitting).toHaveBeenCalledWith(KEY, 'contoh/satu')
+   const [address, init] = fetched.mock.calls[0]
+@@ -122,7 +126,7 @@ test('a question goes to the fitting endpoints only, whatever its body says', as
+   expect(init).toMatchObject({ method: 'POST', cache: 'no-store', redirect: 'error' })
+   expect(init!.headers).toEqual({ Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' })
+   expect(JSON.parse(init!.body as string)).toEqual({
+-    ...question,
++    ...known,
+     model: 'contoh/satu',
+     provider: { only: ['satu', 'dua/cepat'], zdr: true, data_collection: 'deny', allow_fallbacks: false },
+   })
+@@ -143,6 +147,9 @@ test.each([
+   [404, {}, 'noProvider'],
+   [500, {}, 'failed'],
+   [200, 'no JSON', 'failed'],
++  [200, [], 'failed'],
++  [200, '"x"', 'failed'],
++  [200, 5, 'failed'],
+   [200, { error: { code: 502, message: KEY } }, 'failed'],
+ ])('a question that is answered with %i %j is %s', async (status, body, error) => {
+   fetched.mockResolvedValue(answer(status, body))
+````
+
+Patch `src/modules/assistant/settings.test.ts`:
+
+````diff
+diff --git a/src/modules/assistant/settings.test.ts b/src/modules/assistant/settings.test.ts
+index 22b633d..b8b28bb 100644
+--- a/src/modules/assistant/settings.test.ts
++++ b/src/modules/assistant/settings.test.ts
+@@ -27,7 +27,7 @@ let household: string
+ let elsewhere: string
+ let budi: string
+ let stranger: string
+-const errors = vi.spyOn(console, 'error')
++const logs = (['log', 'info', 'warn', 'error'] as const).map((name) => vi.spyOn(console, name))
+ 
+ beforeEach(async () => {
+   await resetDatabase()
+@@ -45,7 +45,7 @@ beforeEach(async () => {
+ 
+ afterEach(async () => {
+   // Whatever a test did: the key is in no event, no log, and nowhere else in the clear.
+-  expect(inspect([await events(), errors.mock.calls], { depth: null })).not.toContain(KEY)
++  expect(inspect([await events(), logs.map((log) => log.mock.calls)], { depth: null })).not.toContain(KEY)
+   const stored = (await rows()).map(({ key_sealed, ...row }) => [key_sealed?.toString('latin1'), row])
+   expect(JSON.stringify(stored)).not.toContain(KEY)
+   vi.unstubAllEnvs()
+@@ -85,6 +85,9 @@ test('a key that is empty, not accepted or not checked is not stored, and the ol
+   await saveKey(KEY)
+   const before = await rows()
+   expect(await saveKey(' \n')).toEqual({ ok: false, error: 'key.empty' })
++  // With a character that no request can carry, as a copied text can have between its letters.
++  for (const key of ['kunci\u200blain', 'kunci\nlain'])
++    expect(await saveKey(key)).toEqual({ ok: false, error: 'key.invalid' })
+   expect(checkKey).toHaveBeenCalledTimes(1)
+   for (const checked of ['invalid', 'unreachable'] as const) {
+     vi.mocked(checkKey).mockResolvedValue(checked)
+````
+
+The code:
+
+Patch `src/modules/assistant/openrouter.ts`:
+
+````diff
+diff --git a/src/modules/assistant/openrouter.ts b/src/modules/assistant/openrouter.ts
+index 60514fc..eb6d7ec 100644
+--- a/src/modules/assistant/openrouter.ts
++++ b/src/modules/assistant/openrouter.ts
+@@ -51,11 +51,15 @@ export async function checkKey(key: string): Promise<'ok' | 'invalid' | 'unreach
+   return status === 401 || status === 403 ? 'invalid' : 'unreachable'
+ }
+ 
++const isFilled = (text: unknown): text is string => typeof text === 'string' && text.trim() !== ''
++
+ function isEndpoint(item: Partial<Endpoint> | null): item is Endpoint {
+-  const texts = [item?.model_id, item?.model_name, item?.tag, item?.pricing?.prompt, item?.pricing?.completion]
+   return (
+-    texts.every((text) => typeof text === 'string') &&
+-    Array.isArray(item?.supported_parameters) &&
++    isFilled(item?.model_id) &&
++    isFilled(item.tag) &&
++    typeof item.model_name === 'string' &&
++    [item.pricing?.prompt, item.pricing?.completion].every((price) => isFilled(price) && isFinite(Number(price))) &&
++    Array.isArray(item.supported_parameters) &&
+     typeof item.safety_retention === 'boolean'
+   )
+ }
+@@ -68,21 +72,34 @@ export async function zdrEndpoints(key: string): Promise<Endpoint[] | null> {
+ }
+ 
+ /**
+- * Sends a chat request, only to the endpoints of the model that keep nothing: `model` and `provider` of the body are
+- * overwritten, and `models`, which names others to fall back on, is dropped.
+- * Without such an endpoint nothing is sent.
++ * What a caller may say in a chat request. Another field can send the content elsewhere, or say who is asking; so can a
++ * tool of another type, which OpenRouter itself would run.
++ */
++type Body = { messages: object[]; tools?: { type: 'function'; function: object }[]; tool_choice?: unknown }
++
++const isObject = (value: unknown): value is Record<string, unknown> =>
++  typeof value === 'object' && value !== null && !Array.isArray(value)
++
++/**
++ * Sends a chat request, only to the endpoints of the model that keep nothing, and of the body only the fields of
++ * `Body`. Without such an endpoint nothing is sent.
+  */
+ export async function ask(
+   key: string,
+   model: string,
+-  body: Record<string, unknown>,
++  { messages, tools, tool_choice }: Body,
+   { timeoutMs = 120_000 } = {}
+ ): Promise<{ ok: Record<string, unknown> } | { error: AskError }> {
+   const only = await fitting(key, model)
+   if (only.length === 0) return { error: 'noProvider' }
+   const provider = { only, zdr: true, data_collection: 'deny', allow_fallbacks: false }
+-  const got = await call(key, '/chat/completions', timeoutMs, { ...body, models: undefined, model, provider })
+-  const answer = got?.status === 200 && (got.answer as Record<string, unknown> | null)
+-  if (answer && !answer.error) return { ok: answer }
++  const got = await call(key, '/chat/completions', timeoutMs, {
++    messages,
++    tools,
++    tool_choice,
++    model,
++    provider,
++  })
++  if (got?.status === 200 && isObject(got.answer) && !got.answer.error) return { ok: got.answer }
+   return { error: errorOf[got?.status ?? 0] ?? 'failed' }
+ }
+````
+
+Patch `src/modules/assistant/actions.ts`:
+
+````diff
+diff --git a/src/modules/assistant/actions.ts b/src/modules/assistant/actions.ts
+index cb9217d..712c84b 100644
+--- a/src/modules/assistant/actions.ts
++++ b/src/modules/assistant/actions.ts
+@@ -32,6 +32,8 @@ export async function saveKey(_: Answer | null, form: FormData): Promise<Answer>
+     const user = await editor()
+     const key = text(form, 'key').trim()
+     if (!key) return { ok: false, error: 'key.empty' }
++    // No request could carry it, and that would look like an OpenRouter that does not answer.
++    if (!/^[\x20-\x7e]+$/.test(key)) return { ok: false, error: 'key.invalid' }
+     const checked = await checkKey(key)
+     if (checked !== 'ok') return { ok: false, error: `key.${checked}` }
+     await storeKey(user, key)
+````
+
+- [ ] **Step 2: See the tests fail without the code**
+
+Put the files of the code back for a moment (`git diff -- src/modules/assistant/openrouter.ts src/modules/assistant/actions.ts > /tmp/t7.patch && git checkout -- src/modules/assistant/openrouter.ts src/modules/assistant/actions.ts`), run the unit tests, and then apply the patch again (`git apply /tmp/t7.patch`).
+
+Expected: In `openrouter.test.ts` "the list is what OpenRouter answers, …", "a question goes to the fitting endpoints only, …" and the rows `[]`, `"x"` and `5` of "a question that is answered with …" fail; in `settings.test.ts` "a key that is empty, not accepted or not checked …" fails.
+
+- [ ] **Step 3: Run the checks**
+
+```bash
+bash scripts/with-env.sh npx vitest run src/modules/assistant
+npm run typecheck
+npm run lint
+```
+
+Expected: every test passes, and no command prints an error.
+
+- [ ] **Step 4: Prove the rest**
+
+Make each break by itself, see the named test fail, and put the file back.
+
+- `src/modules/assistant/openrouter.ts`: take `isFilled(item.tag) &&` out (the list test fails)
+- `src/modules/assistant/openrouter.ts`: take `&& isFinite(Number(price))` out (the list test fails)
+- `src/modules/assistant/settings.ts`: add `console.log(key)` to `storeKey` (every test of `settings.test.ts` that stores `KEY` fails in `afterEach`)
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "fix: only what a question needs goes to OpenRouter, and a key that cannot be sent is refused (#48)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+```
+
+### Task 8: The page does not wait for OpenRouter
+
+**Files:**
+- Modify: `src/modules/assistant/components/key-form.tsx`
+- Modify: `src/modules/assistant/components/model-form.tsx`
+- Modify: `src/app/(app)/assistant/page.tsx`
+- Modify: `src/app/(app)/assistant/assistant.test.tsx`
+- Modify: `tests/e2e/assistant.spec.ts`
+- Modify: `tests/e2e/shell.spec.ts`
+- Modify: `messages/en/common.json`
+- Modify: `messages/id/common.json`
+- Modify: `messages/zh/common.json`
+
+**Interfaces:**
+- Depends: none
+- Model: standard
+- Consumes: nothing.
+- Produces: nothing.
+
+Items of review #1: the model's part is behind `Suspense` and gets the promise of `modelsFor`, never the key; the picker follows the stored model when it changes; the key's field has `autoComplete="new-password"`; the page's test no longer strips tags with a pattern, which CI's code scan refuses (the must-fix). Also the clean-up the spec's §1 asks for: no page is a placeholder any more, so its browser test and the text `notAvailableYet` go. What that test said about the marked entry is now asked in `assistant.spec.ts`.
+
+- [ ] **Step 1: Take the code over**
+
+The script that the dispatch names applies the patches of both steps at once.
+
+The tests:
+
+Patch `src/app/(app)/assistant/assistant.test.tsx`:
+
+````diff
+diff --git a/src/app/(app)/assistant/assistant.test.tsx b/src/app/(app)/assistant/assistant.test.tsx
+index 88d1604..543d9a1 100644
+--- a/src/app/(app)/assistant/assistant.test.tsx
++++ b/src/app/(app)/assistant/assistant.test.tsx
+@@ -6,6 +6,7 @@ import { addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/te
+ import { modelsFor, type Model } from '@/modules/assistant/models'
+ import { NextIntlClientProvider } from 'next-intl'
+ import { randomBytes } from 'node:crypto'
++import { renderToReadableStream } from 'react-dom/server'
+ import { prerenderToNodeStream } from 'react-dom/static'
+ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+ import AssistantPage from './page'
+@@ -48,12 +49,14 @@ afterEach(() => {
+   vi.unstubAllEnvs()
+ })
+ 
++const page = async () => (
++  <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
++    {await AssistantPage()}
++  </NextIntlClientProvider>
++)
++
+ async function render() {
+-  const { prelude } = await prerenderToNodeStream(
+-    <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
+-      {await AssistantPage()}
+-    </NextIntlClientProvider>
+-  )
++  const { prelude } = await prerenderToNodeStream(await page())
+   let html = ''
+   for await (const chunk of prelude) html += chunk
+   expect(html).not.toContain(KEY)
+@@ -75,14 +78,14 @@ const store = (model: string | null = null) =>
+     .execute()
+ const buttons = (html: string) =>
+   [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)]
+-    .map(([, inside]) => inside.replace(/<[^>]*>/g, ''))
++    .map(([, inside]) => [...inside.matchAll(/(?:^|>)([^<]+)/g)].map(([, text]) => text).join(''))
+     .filter(Boolean)
+ 
+ test('without a key there is the form for one, and nothing about a model', async () => {
+   const html = await render()
+   for (const text of [NO_KEY, 'Only providers that keep nothing', 'Nothing was spent yet.', 'type="password"'])
+     expect(html).toContain(text)
+-  expect(html).toMatch(/<input[^>]*autoComplete="off"/i)
++  expect(html).toMatch(/<input[^>]*autoComplete="new-password"/i)
+   expect(buttons(html)).toEqual(['Save the key'])
+   expect(html).not.toContain(PICK)
+   expect(modelsFor).not.toHaveBeenCalled()
+@@ -98,6 +101,21 @@ test('with a key there is its end, who set it and the day, and the models to pic
+   expect(modelsFor).toHaveBeenCalledWith(KEY)
+ })
+ 
++test('the key and what was spent are there before OpenRouter answers', async () => {
++  await store()
++  const { promise, resolve } = Promise.withResolvers<Model[] | null>()
++  vi.mocked(modelsFor).mockReturnValue(promise)
++  const parts = (await renderToReadableStream(await page())).pipeThrough(new TextDecoderStream()).getReader()
++  let first = ''
++  while (!first.includes('Nothing was spent yet.')) first += (await parts.read()).value
++  expect(buttons(first)).toEqual(['Replace the key', 'Remove the key'])
++
++  resolve([jambu])
++  let rest = ''
++  for (let part = await parts.read(); !part.done; part = await parts.read()) rest += part.value
++  expect(buttons(rest)).toEqual(['Save the model'])
++})
++
+ test('the stored model is picked, or is said to be gone', async () => {
+   await store(jambu.id)
+   const html = await render()
+````
+
+Patch `tests/e2e/assistant.spec.ts`:
+
+````diff
+diff --git a/tests/e2e/assistant.spec.ts b/tests/e2e/assistant.spec.ts
+index e9e087a..0a346e8 100644
+--- a/tests/e2e/assistant.spec.ts
++++ b/tests/e2e/assistant.spec.ts
+@@ -20,6 +20,7 @@ test('a household enters its key, picks a model, finds both again, and removes t
+   await setUpAndSignIn(page, await createUser())
+   const sent = textsSentTo(page)
+   await page.goto('/assistant')
++  await expect(page.locator('nav [aria-current=page]')).toHaveText('Asisten')
+   await expect(page.getByText('Rumah tangga ini belum punya asisten.')).toBeVisible()
+   await expect(page.getByText('Belum ada yang dipakai.')).toBeVisible()
+ 
+@@ -73,3 +74,25 @@ test('a household enters its key, picks a model, finds both again, and removes t
+   expect(texts.some((text) => text.includes('rima'))).toBe(true)
+   expect(texts.filter((text) => text.includes(KEY))).toEqual([])
+ })
++
++test('the picker follows a model that was picked elsewhere', async ({ page, context }) => {
++  await setUpAndSignIn(page, await createUser())
++  await page.goto('/assistant')
++  const model = page.getByRole('combobox', { name: 'Model' })
++  const field = page.getByLabel('Kunci OpenRouter', { exact: true }).and(page.locator('input'))
++  await field.fill(KEY)
++  await page.getByRole('button', { name: 'Simpan kunci' }).click()
++  await expect(model).toHaveValue('')
++
++  const other = await context.newPage()
++  await other.goto('/assistant')
++  await other.getByRole('combobox', { name: 'Model' }).fill('awar')
++  await other.getByRole('option', { name: 'Contoh: Mawar' }).click()
++  await other.getByRole('button', { name: 'Simpan model' }).click()
++  await expect(other.getByText('Pilih model untuk memakai asisten.')).toHaveCount(0)
++
++  // Replacing the key brings the page up to date without loading it again.
++  await field.fill(KEY)
++  await page.getByRole('button', { name: 'Ganti kunci' }).click()
++  await expect(model).toHaveValue('Contoh: Mawar')
++})
+````
+
+Patch `tests/e2e/shell.spec.ts`:
+
+````diff
+diff --git a/tests/e2e/shell.spec.ts b/tests/e2e/shell.spec.ts
+index 4089a60..b208a4e 100644
+--- a/tests/e2e/shell.spec.ts
++++ b/tests/e2e/shell.spec.ts
+@@ -33,13 +33,6 @@ test('starts in Indonesian and follows the language a member picks', async ({ pa
+   await expect(page.getByRole('combobox', { name: 'Language' })).toHaveValue('en')
+ })
+ 
+-test('a placeholder page says it is not available yet and marks its entry', async ({ page }) => {
+-  await page.goto('/tax')
+-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pajak')
+-  await expect(page.getByText('Belum tersedia')).toBeVisible()
+-  await expect(page.locator('nav [aria-current=page]')).toHaveText('Pajak')
+-})
+-
+ test('on a phone the menu button opens the navigation', async ({ page }) => {
+   await page.setViewportSize({ width: 375, height: 812 })
+   await page.goto('/')
+````
+
+The code:
+
+Patch `src/modules/assistant/components/key-form.tsx`:
+
+````diff
+diff --git a/src/modules/assistant/components/key-form.tsx b/src/modules/assistant/components/key-form.tsx
+index 762ad7f..a80f087 100644
+--- a/src/modules/assistant/components/key-form.tsx
++++ b/src/modules/assistant/components/key-form.tsx
+@@ -22,7 +22,8 @@ export function KeyForm({ action, button }: Props) {
+     <form {...form} aria-label={t('key.label')} className="max-w-md space-y-6">
+       <Field>
+         <Label>{t('key.label')}</Label>
+-        <Input type="password" name="key" autoComplete="off" />
++        {/* `off` is ignored for a password, and the one filled in would be that of the sign-in. */}
++        <Input type="password" name="key" autoComplete="new-password" />
+       </Field>
+       <FormError text={refusal} />
+       <PendingButton pending={pending}>{t(button)}</PendingButton>
+````
+
+Patch `src/modules/assistant/components/model-form.tsx`:
+
+````diff
+diff --git a/src/modules/assistant/components/model-form.tsx b/src/modules/assistant/components/model-form.tsx
+index fb29aa2..fb01040 100644
+--- a/src/modules/assistant/components/model-form.tsx
++++ b/src/modules/assistant/components/model-form.tsx
+@@ -21,7 +21,14 @@ type Props = {
+ export function ModelForm({ action, rows, stored }: Props) {
+   const t = useTranslations('assistant')
+   const format = useFormatter()
+-  const [chosen, setChosen] = useState(rows.find(({ id }) => id === stored) ?? null)
++  const find = () => rows.find(({ id }) => id === stored) ?? null
++  const [chosen, setChosen] = useState(find)
++  const [shown, setShown] = useState(stored)
++  // Another user picked another model: saving here must not put the old one back.
++  if (shown !== stored) {
++    setShown(stored)
++    setChosen(find)
++  }
+   const { form, pending, refusal } = useFormAction(action, (refused) => {
+     if (refused.error !== 'model.gone') return t(refused.error)
+     return refused.model ? t('model.gone', { model: refused.model }) : t('model.pick')
+````
+
+Patch `src/app/(app)/assistant/page.tsx`:
+
+````diff
+diff --git a/src/app/(app)/assistant/page.tsx b/src/app/(app)/assistant/page.tsx
+index ac289c2..0a346a5 100644
+--- a/src/app/(app)/assistant/page.tsx
++++ b/src/app/(app)/assistant/page.tsx
+@@ -12,10 +12,12 @@ import { modelsFor, type Model } from '@/modules/assistant/models'
+ import { settingsOf, spentIn } from '@/modules/assistant/settings'
+ import { ownZone } from '@/modules/books/reports'
+ import { getLocale, getTranslations } from 'next-intl/server'
++import { Suspense } from 'react'
+ 
+ /** The picker, or what is known without the list. */
+-async function ModelPart({ models, stored }: { models: Model[] | null; stored: string | null }) {
++async function ModelPart({ list, stored }: { list: Promise<Model[] | null>; stored: string | null }) {
+   const t = await getTranslations('assistant')
++  const models = await list
+   if (!models)
+     return (
+       <div className="space-y-2">
+@@ -116,8 +118,12 @@ export default async function AssistantPage() {
+           />
+           {settings.state !== 'noKey' && <RemoveKeyForm action={removeKey} />}
+         </div>
+-        {/* The key goes no further than this function: never into a component. */}
+-        {settings.state === 'set' && <ModelPart models={await modelsFor(settings.key)} stored={settings.model} />}
++        {/* The key goes no further than this function: never into a component. The rest does not wait for OpenRouter. */}
++        {settings.state === 'set' && (
++          <Suspense>
++            <ModelPart list={modelsFor(settings.key)} stored={settings.model} />
++          </Suspense>
++        )}
+         <Spent household={household} zone={zone} />
+       </div>
+     </>
+````
+
+Patch `messages/en/common.json`:
+
+````diff
+diff --git a/messages/en/common.json b/messages/en/common.json
+index 38547ee..430b223 100644
+--- a/messages/en/common.json
++++ b/messages/en/common.json
+@@ -11,7 +11,6 @@
+     "open": "Open navigation",
+     "close": "Close navigation"
+   },
+-  "notAvailableYet": "Not available yet",
+   "language": "Language",
+   "backupStale": "Backups are not working. Last good backup: {date}. Tell the person who runs the server."
+ }
+````
+
+Patch `messages/id/common.json`:
+
+````diff
+diff --git a/messages/id/common.json b/messages/id/common.json
+index 1c0b413..4a15e37 100644
+--- a/messages/id/common.json
++++ b/messages/id/common.json
+@@ -11,7 +11,6 @@
+     "open": "Buka navigasi",
+     "close": "Tutup navigasi"
+   },
+-  "notAvailableYet": "Belum tersedia",
+   "language": "Bahasa",
+   "backupStale": "Pencadangan bermasalah. Cadangan baik terakhir: {date}. Beri tahu orang yang mengurus server."
+ }
+````
+
+Patch `messages/zh/common.json`:
+
+````diff
+diff --git a/messages/zh/common.json b/messages/zh/common.json
+index 9e25a7d..ed1862d 100644
+--- a/messages/zh/common.json
++++ b/messages/zh/common.json
+@@ -11,7 +11,6 @@
+     "open": "打开导航",
+     "close": "关闭导航"
+   },
+-  "notAvailableYet": "尚未开放",
+   "language": "语言",
+   "backupStale": "备份出现问题。上次成功备份：{date}。请告知负责服务器的人。"
+ }
+````
+
+- [ ] **Step 2: See the tests fail without the code**
+
+Put the files of the code back for a moment (`git diff -- src/modules/assistant/components/key-form.tsx src/modules/assistant/components/model-form.tsx 'src/app/(app)/assistant/page.tsx' messages/en/common.json messages/id/common.json messages/zh/common.json > /tmp/t8.patch && git checkout -- src/modules/assistant/components/key-form.tsx src/modules/assistant/components/model-form.tsx 'src/app/(app)/assistant/page.tsx' messages/en/common.json messages/id/common.json messages/zh/common.json`), run the unit tests, and then apply the patch again (`git apply /tmp/t8.patch`).
+
+Expected: In `assistant.test.tsx` "without a key there is the form for one, …" fails on `new-password`, and "the key and what was spent are there before OpenRouter answers" runs out of time, because the page waits. The code scan's finding has no local check: CI's job `codeql` is its test.
+
+- [ ] **Step 3: Run the checks**
+
+```bash
+bash scripts/with-env.sh npx vitest run 'src/app/(app)/assistant' src/i18n
+npm run test:e2e -- assistant.spec.ts shell.spec.ts
+npm run typecheck
+npm run lint
+! grep -rn notAvailableYet src messages tests
+```
+
+Expected: every test passes, and no command prints an error.
+
+- [ ] **Step 4: Prove the rest**
+
+Make each break by itself, see the named test fail, and put the file back.
+
+- `src/modules/assistant/components/model-form.tsx`: take the block `if (shown !== stored)` out (in the browser, "the picker follows a model that was picked elsewhere" fails at its last line)
+- `src/app/(app)/assistant/page.tsx`: take the `Suspense` around `ModelPart` away ("the key and what was spent are there before OpenRouter answers" fails)
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "fix: the assistant's page does not wait for OpenRouter, and its picker follows the stored model (#48)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 ```
