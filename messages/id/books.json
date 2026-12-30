@@ -46,7 +46,8 @@
     "lineInvalid": "Setiap baris memerlukan akun dan satu jumlah, debit atau kredit.",
     "amountInvalid": "Jumlah tidak sah. Ketik tanpa pemisah ribuan dan paling banyak dua desimal, misalnya 1500000 atau 1500000,50.",
     "unbalanced": "Debit dan kredit tidak sama.",
-    "stale": "Jurnal ini sudah diubah orang lain. Muat ulang halaman."
+    "stale": "Jurnal ini sudah diubah orang lain. Muat ulang halaman.",
+    "assetInvalid": "Isian aset tidak sah, atau akun ini tidak dapat memiliki aset."
   },
   "save": "Simpan",
   "accounts": {
@@ -134,5 +135,10 @@
       "create": "Tambah akun",
       "delete": "Hapus akun"
     }
+  },
+  "line": {
+    "asset": "Aset",
+    "noAsset": "Tanpa aset",
+    "newAsset": "Aset baru"
   }
 }

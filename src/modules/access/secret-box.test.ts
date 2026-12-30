@@ -1,6 +1,6 @@
 import { createDecipheriv, randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { seal, unseal } from './secret-box'
+import { keyFor, seal, unseal } from './secret-box'
 
 const anyKey = () => randomBytes(32).toString('hex')
 const plain = Buffer.from('an example of twenty')
@@ -43,4 +43,14 @@ test('another key fails', () => {
 test.each(['', 'abc', '0'.repeat(63), 'g'.repeat(64)])('SECRET_KEY %j counts as not set', (value) => {
   vi.stubEnv('SECRET_KEY', value)
   expect(() => seal(plain)).toThrow('SECRET_KEY is not set')
+  expect(() => keyFor('x')).toThrow('SECRET_KEY is not set')
+})
+
+test('the key for a purpose is HKDF-SHA-256 of SECRET_KEY, without a salt', () => {
+  vi.stubEnv('SECRET_KEY', '00'.repeat(32))
+  // Made with: openssl kdf -keylen 32 -kdfopt digest:SHA256 -kdfopt hexkey:<SECRET_KEY> -kdfopt info:asset-history HKDF
+  expect(keyFor('asset-history').toString('hex')).toBe(
+    '2b14679e17e48c3450cf06b79ebf0432c8c3c57ab5581534fcc2db6176152f8e'
+  )
+  expect(keyFor('another')).not.toEqual(keyFor('asset-history'))
 })

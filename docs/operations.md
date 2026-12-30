@@ -7,7 +7,8 @@
 > 2. On paper: the values of `RESTIC_PASSWORD` and `SECRET_KEY` from the file `settings.env` in that folder.
 >
 > Never put either on Google Drive. Whoever has `RESTIC_PASSWORD` can read every backup. **Without it nobody can read any
-> backup, ever.** Without `SECRET_KEY` everything can be restored, but no authenticator app works any more.
+> backup, ever.** Without `SECRET_KEY` everything can be restored, but no authenticator app works any more,
+> and the history of every asset shows as changed.
 
 Treasury runs in containers on one server at home. Nobody reaches it from the internet: each user's device joins a private
 network, made with Tailscale, on which there is nothing but treasury's page. Every night an encrypted backup goes to a
