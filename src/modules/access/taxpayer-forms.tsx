@@ -1,11 +1,11 @@
 'use client'
 
-import { Button } from '@/components/catalyst/button'
 import { Checkbox, CheckboxField } from '@/components/catalyst/checkbox'
 import { Field, Label } from '@/components/catalyst/fieldset'
 import { Input } from '@/components/catalyst/input'
 import { Select } from '@/components/catalyst/select'
 import { FormError } from '@/components/ui/form-error'
+import { PendingButton } from '@/components/ui/pending-button'
 import { useTranslations } from 'next-intl'
 import { useActionState } from 'react'
 import type { TaxpayerAnswer } from './households'
@@ -42,9 +42,7 @@ export function AddTaxpayerForm({ action, offerSelf }: { action: Action; offerSe
         </CheckboxField>
       )}
       <Refusal answer={answer} />
-      <Button type="submit" disabled={pending}>
-        {t('add')}
-      </Button>
+      <PendingButton pending={pending}>{t('add')}</PendingButton>
     </form>
   )
 }
@@ -58,9 +56,9 @@ export function RenameTaxpayerForm({ action, id, name }: { action: Action; id: s
       <input type="hidden" name="taxpayer" value={id} />
       <div className="flex gap-2">
         <Input name="name" aria-label={t('name')} defaultValue={name} required />
-        <Button type="submit" outline disabled={pending}>
+        <PendingButton outline pending={pending}>
           {t('save')}
-        </Button>
+        </PendingButton>
       </div>
       <Refusal answer={answer} />
     </form>

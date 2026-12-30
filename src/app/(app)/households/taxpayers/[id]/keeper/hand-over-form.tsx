@@ -1,10 +1,10 @@
 'use client'
 
-import { Button } from '@/components/catalyst/button'
 import { Checkbox, CheckboxField } from '@/components/catalyst/checkbox'
 import { Field, Label } from '@/components/catalyst/fieldset'
 import { Input } from '@/components/catalyst/input'
 import { Text } from '@/components/catalyst/text'
+import { PendingButton } from '@/components/ui/pending-button'
 import { handTaxpayerOver } from '@/modules/access/people-actions'
 import { PeopleAnswerText, usePeopleForm } from '@/modules/access/people-form'
 import { useTranslations } from 'next-intl'
@@ -36,9 +36,7 @@ export function HandOverForm({ taxpayer, offerOwn }: { taxpayer: string; offerOw
         <Label>{t('confirm')}</Label>
       </CheckboxField>
       <PeopleAnswerText answer={answer} />
-      <Button type="submit" disabled={pending}>
-        {t('submit')}
-      </Button>
+      <PendingButton pending={pending}>{t('submit')}</PendingButton>
     </form>
   )
 }

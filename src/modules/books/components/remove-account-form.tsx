@@ -1,7 +1,7 @@
 'use client'
 
-import { Button } from '@/components/catalyst/button'
 import { FormError } from '@/components/ui/form-error'
+import { PendingButton } from '@/components/ui/pending-button'
 import { useTranslations } from 'next-intl'
 import { useFormAction, type FormAction } from './use-form-action'
 
@@ -16,9 +16,9 @@ export function RemoveAccountForm({ action, taxpayer, account, archived }: Props
     <form {...form} className="space-y-2">
       <input type="hidden" name="taxpayer" value={taxpayer} />
       <input type="hidden" name="account" value={account} />
-      <Button type="submit" outline disabled={pending}>
+      <PendingButton outline pending={pending}>
         {t(archived ? 'unarchive' : 'remove')}
-      </Button>
+      </PendingButton>
       <FormError text={refusal} />
     </form>
   )

@@ -1,10 +1,10 @@
 'use client'
 
-import { Button } from '@/components/catalyst/button'
 import { Checkbox, CheckboxField } from '@/components/catalyst/checkbox'
 import { Field, Label } from '@/components/catalyst/fieldset'
 import { Input } from '@/components/catalyst/input'
 import { Select } from '@/components/catalyst/select'
+import { PendingButton } from '@/components/ui/pending-button'
 import { joinHousehold, startOwnHousehold } from '@/modules/access/people-actions'
 import { PeopleAnswerText, usePeopleForm } from '@/modules/access/people-form'
 import { useTranslations } from 'next-intl'
@@ -38,9 +38,7 @@ export function StartHouseholdForm({ countries }: { countries: { code: string; n
         <Label>{t('confirm')}</Label>
       </CheckboxField>
       <PeopleAnswerText answer={answer} />
-      <Button type="submit" disabled={pending}>
-        {t('start')}
-      </Button>
+      <PendingButton pending={pending}>{t('start')}</PendingButton>
     </form>
   )
 }
@@ -60,9 +58,7 @@ export function JoinHouseholdForm() {
         <Label>{t('confirm')}</Label>
       </CheckboxField>
       <PeopleAnswerText answer={answer} />
-      <Button type="submit" disabled={pending}>
-        {t('join')}
-      </Button>
+      <PendingButton pending={pending}>{t('join')}</PendingButton>
     </form>
   )
 }

@@ -1,9 +1,9 @@
 'use client'
 
-import { Button } from '@/components/catalyst/button'
 import { Checkbox, CheckboxField } from '@/components/catalyst/checkbox'
 import { Description, Label } from '@/components/catalyst/fieldset'
 import { FormError } from '@/components/ui/form-error'
+import { PendingButton } from '@/components/ui/pending-button'
 import { useTranslations } from 'next-intl'
 import { useFormAction, type FormAction } from './use-form-action'
 
@@ -24,9 +24,7 @@ export function PrivateForm({ action, taxpayer, account, isPrivate }: Props) {
         <Description>{t('accounts.privateHint')}</Description>
       </CheckboxField>
       <FormError text={refusal} />
-      <Button type="submit" disabled={pending}>
-        {t('save')}
-      </Button>
+      <PendingButton pending={pending}>{t('save')}</PendingButton>
     </form>
   )
 }
