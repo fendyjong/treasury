@@ -9,17 +9,17 @@
 
 **Tech Stack:** Next.js server components, Tailwind, next-intl, Kysely on Postgres, Vitest, Playwright. No new dependency.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/45#issuecomment-8217216521 (version 4, amendment 1 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/45#issuecomment-8217216521 (version 5, amendments 1 and 2 included)
 
 ## Global Constraints
 
 - Spec check: 1 mismatches the code settles, 4 decisions, at 16884d0
 - The parts of #46 were read on its branch at 43ecaf8. No lap starts before #46 is on `main` and `main` is merged in; then this check is held once more.
 - Spec mismatch: the spec writes the month labels with `Intl.DateTimeFormat(locale, { month: 'short' })`; the code has the rule that a date is always shown with an explicit time zone (docs/development.md, "A date or time is always shown with an explicit time zone"); the plan follows the code and adds `timeZone: 'UTC'`, as §2 does for the days.
-- Spec decision: the balances. §4 has three columns, account, now and last year, in a third of the page from `lg`, and lets a wide table scroll. Seen in Chromium with amounts in the billions: at 1440 px last year's amount is cut in the middle, so `Rp 5.958.000.000,00` reads as `Rp 5.958`; at 1024 px this year's amount is cut too; at 375 px last year's is. Nothing shows that the table scrolls. Options: (a) last year's amount under this year's in one column, with both heads under each other, and three blocks in a row only from `xl`, two from `lg`: every amount is whole at 375, 1024 and 1440 px; at 1024 px the quick links stand alone in a second row; (b) the spec's columns, with the balances over the whole width; (c) as the spec says. The racer recommends (a), and the plan is written with it. — decided: open
-- Spec decision: the total inside the ring. The drawing has the total of the expenses in the middle of the ring; §5 gives `RingChart` only its parts and says nothing of a total. The total also differs from the box "Expenses" when an account is below zero, because such an account is not in the ring. Options: (a) no total: the box above has it; (b) the total of the parts in the middle, in small type. The racer recommends (a), and the plan is written with it. — decided: open
-- Spec decision: the table of the latest entries. §4 wants it "as the journal shows them"; the journal's table is written inside `src/app/(app)/books/[taxpayer]/page.tsx`, which §1 does not list as edited. Options: (a) move that table, unchanged, into a component `EntriesTable` in `src/modules/books/components/` that both pages use; (b) a second copy in the home page. The racer recommends (a), by the ruling on reusable components, and the plan is written with it. — decided: open
-- Spec decision: very old years. An entry may be dated from the year 1 on. §2 lists every year from the earliest entry, and §3 compares with the year before, but the year before 1 is no day and the database refuses it, so the page would fail. A mistyped year such as 0202 also gives a list of some 1,800 years. Options: (a) the list begins at the year 2 at the earliest, and a mistyped year gives a long list until the entry is corrected; (b) the list begins at a later fixed year, for example 1900, and older entries count only in the balances. The racer recommends (a), and the plan is written with it. — decided: open
+- Spec decision: the balances. §4 has three columns, account, now and last year, in a third of the page from `lg`, and lets a wide table scroll. Seen in Chromium with amounts in the billions: at 1440 px last year's amount is cut in the middle, so `Rp 5.958.000.000,00` reads as `Rp 5.958`; at 1024 px this year's amount is cut too; at 375 px last year's is. Nothing shows that the table scrolls. Options: (a) last year's amount under this year's in one column, with both heads under each other, and three blocks in a row only from `xl`, two from `lg`: every amount is whole at 375, 1024 and 1440 px; at 1024 px the quick links stand alone in a second row; (b) the spec's columns, with the balances over the whole width; (c) as the spec says. The racer recommends (a). — decided: (a) (brainstormer, from §4 "nothing runs off the page"; amendment 2, v5)
+- Spec decision: the total inside the ring. The drawing has the total of the expenses in the middle of the ring; §5 gives `RingChart` only its parts and says nothing of a total. The total also differs from the box "Expenses" when an account is below zero, because such an account is not in the ring. Options: (a) no total: the box above has it; (b) the total of the parts in the middle, in small type. The racer recommends (a). — decided: (b), as the property `total` of `RingChart`, a text ready to show (brainstormer, from the drawing the owner chose, `prototype/dashboard.html`; amendment 2, v5)
+- Spec decision: the table of the latest entries. §4 wants it "as the journal shows them"; the journal's table is written inside `src/app/(app)/books/[taxpayer]/page.tsx`, which §1 does not list as edited. Options: (a) move that table, unchanged, into a component `EntriesTable` in `src/modules/books/components/` that both pages use; (b) a second copy in the home page. The racer recommends (a), by the ruling on reusable components. — decided: (a) (brainstormer, from the sector `platform`; amendment 2, v5)
+- Spec decision: very old years. An entry may be dated from the year 1 on. §2 lists every year from the earliest entry, and §3 compares with the year before, but the year before 1 is no day and the database refuses it, so the page would fail. A mistyped year such as 0202 also gives a list of some 1,800 years. Options: (a) the list begins at the year 2 at the earliest, and a mistyped year gives a long list until the entry is corrected; (b) the list begins at a later fixed year, for example 1900, and older entries count only in the balances. The racer recommends (a). — decided: (a) (brainstormer, a technical point; amendment 2, v5)
 - The repository is public: invented examples only. No real name, figure or path of a private file in code, tests, commits or reports. No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`.
 - These are figures of money. The expected numbers in the tests are worked out by hand from the spec's rules, never taken from what the code returns. When a test and the code differ, work the number out again from the spec; never change the number to what came out.
 - An amount is text with a dot, added and compared as whole hundredths (`toHundredths`), never as a floating-point number. A share and a height are numbers, made only for showing.
@@ -27,14 +27,14 @@
 - The current year runs from 1 January to today in the taxpayer's zone and is compared with the same days of last year; an earlier year is whole. This year's bars stop today; last year's twelve are whole.
 - Nothing tells a user whether a taxpayer they may not open exists.
 - The charts are readable without colour, by place, shade and text, and by a screen reader, from the table that only it reads and the list beside the ring.
-- The two charts share one scale, `max`. The ring has at most four parts.
+- The two charts share one scale, `max`. The ring has at most four parts, and their total, which a screen reader reads too, in the middle.
 - No API and no route. No chart library, no client component, no animation. No component holds a literal screen text. No hex colour in a component. No new dependency.
 - The files under `docs/circuit/` and `prototype/` are not edited: the circuit already says what this plan builds.
 - Comments say only why, in one line, in the plain English of the files around them.
 
 **While a lap runs:** a driver runs only the commands its task names, never `npm run check` or the whole of `npm run test:e2e`. A worktree without `node_modules` gets it from `npm ci`, and `src/db/types.ts` is in the repository. `npx prettier --write <file>` puts imports and classes in the project's order.
 
-**The code was run as a whole before this plan was written**, on a throwaway copy of #46's branch: lint, types, the unit tests named here and the browser test `home` passed.
+**The code was run as a whole before this plan was written**, on a throwaway copy of #46's branch: lint, types, the unit tests named here and the browser test `home` passed. Playwright looks for its arguments in the whole path of a file, so `home` alone matches every file under `/home`: name the files with `.spec.ts`.
 
 **For the racer, not for a driver** (the director's orders): push early and open a draft pull request; look at the page at 375, 1024 and 1440 px, light and dark, with amounts in the billions and with empty books, before review #1; ask the director for the landing order before the last full review; when `main` moves, merge it in, never rebase; run `scan-public.sh` before every push and every public text; one full check at a time.
 
@@ -61,7 +61,7 @@
 - Depends: none
 - Model: standard
 - Consumes: nothing from another task.
-- Produces: `firstYear(taxpayer: string): Promise<string | null>` (YYYY) and `is_self: boolean` on each answer of `booksOf`, in `ledger.ts`; `byMonth(taxpayer: string, year: string, lastDay?: string): Promise<{ income: string; expense: string }[] | null>` in `reports.ts`; in `dashboard.ts` `type RingPart = { name: string | null; share: number; before: number }` and `dashboardOf(taxpayer: string, year: string, today: string)`, which answers `null` or `{ period: { from, to }, lastPeriod: { from, to }, income: { now, before }, expense: { now, before }, result: { now, before }, cash: { accounts: { id, code, name, now, before }[], now, before }, months: { now: ({ income, expense } | null)[], before: { income, expense }[] }, parts: RingPart[], hidden: number, hiddenBefore: number }`, every amount a text with a dot.
+- Produces: `firstYear(taxpayer: string): Promise<string | null>` (YYYY) and `is_self: boolean` on each answer of `booksOf`, in `ledger.ts`; `byMonth(taxpayer: string, year: string, lastDay?: string): Promise<{ income: string; expense: string }[] | null>` in `reports.ts`; in `dashboard.ts` `type RingPart = { name: string | null; share: number; before: number }` and `dashboardOf(taxpayer: string, year: string, today: string)`, which answers `null` or `{ period: { from, to }, lastPeriod: { from, to }, income: { now, before }, expense: { now, before }, result: { now, before }, cash: { accounts: { id, code, name, now, before }[], now, before }, months: { now: ({ income, expense } | null)[], before: { income, expense }[] }, ring: { parts: RingPart[], total }, hidden: number, hiddenBefore: number }`, every amount a text with a dot.
 
 `movements` of `reports.ts` is split so that `byMonth` sums the very same lines: `linesIn` holds the entries that count, `withSums` puts sums beside accounts. The other reports do not change, and `reports.test.ts` must pass untouched.
 
@@ -94,7 +94,7 @@ git commit -m "feat: the figures of the dashboard (#45)"
 
 One at a time: make the break, run the named test file, quote the failure in the report, undo with `git checkout -- <file>`.
 
-- In `dashboard.ts` make `period` always `whole`: "this year stops today" fails on the income, 1299.00 for 300.00.
+- In `dashboard.ts` make `period` always `whole`: "this year stops today" fails on its first line, 2026-12-31 for 2026-03-15.
 - In `dashboard.ts` take `accountsOf` for `viewableAccounts`: "each user gets the figures of what they may see" fails, because the keeper gets the private account.
 - In `reports.ts` remove `.where(isVisible(accounts))` from `linesIn`: the same test fails on the keeper's income, 309.00 for 300.00.
 - In `reports.ts` remove `.where('v.cancelled', '=', false)`: "the months sum to the profit and loss" fails.
@@ -104,7 +104,7 @@ One at a time: make the break, run the named test file, quote the failure in the
 ```diff
 diff --git a/src/modules/books/dashboard.test.ts b/src/modules/books/dashboard.test.ts
 new file mode 100644
-index 0000000..74dc6da
+index 0000000..bcd166e
 --- /dev/null
 +++ b/src/modules/books/dashboard.test.ts
 @@ -0,0 +1,271 @@
@@ -218,7 +218,7 @@ index 0000000..74dc6da
 +  expect(found.months.now).toHaveLength(12)
 +  expect(found.months.now[10]).toEqual(month('0.00', '20.00'))
 +  expect(found.months.now).not.toContain(null)
-+  expect(found.parts).toEqual([
++  expect(found.ring.parts).toEqual([
 +    { name: 'Expenses', share: 0.6, before: 0 },
 +    { name: 'Taxes', share: 0.4, before: 0 },
 +  ])
@@ -282,13 +282,13 @@ index 0000000..74dc6da
 +  await move('2026-01-02', '5000', '1000', 60)
 +  await move('2026-01-03', '5100', '1000', 20)
 +  // Up to 15 March last year there was only the first account.
-+  expect((await dashboard()).parts).toEqual([
++  expect((await dashboard()).ring.parts).toEqual([
 +    { name: 'Expenses', share: 0.75, before: 1 },
 +    { name: 'Taxes', share: 0.25, before: 0 },
 +  ])
 +  await addExpense('5200')
 +  await move('2026-01-04', '5200', '1000', 80)
-+  expect((await dashboard()).parts).toEqual([
++  expect((await dashboard()).ring.parts).toEqual([
 +    { name: 'Cost 5200', share: 0.5, before: 0 },
 +    { name: 'Expenses', share: 0.375, before: 1 },
 +    { name: 'Taxes', share: 0.125, before: 0 },
@@ -306,21 +306,21 @@ index 0000000..74dc6da
 +  await move('2026-01-02', '5000', '1000', 50)
 +  // More came back than was spent.
 +  await move('2026-01-03', '1000', '5500', 10)
-+  const { parts, expense } = await dashboard()
++  const { ring, expense } = await dashboard()
 +  // The ring is of 50 + 20 + 20 + 8 + 2 = 100, the box of 90. Last year it was 30 and 10 of 40.
-+  expect(parts).toEqual([
++  expect(ring.parts).toEqual([
 +    { name: 'Expenses', share: 0.5, before: 0.75 },
 +    { name: 'Taxes', share: 0.2, before: 0 },
 +    { name: 'Cost 5200', share: 0.2, before: 0 },
 +    { name: null, share: 0.1, before: 0.25 },
 +  ])
-+  expect(parts.reduce((sum, { share }) => sum + share, 0)).toBeCloseTo(1)
-+  expect(expense.now).toBe('90.00')
++  expect(ring.parts.reduce((sum, { share }) => sum + share, 0)).toBeCloseTo(1)
++  expect([ring.total, expense.now]).toEqual(['100.00', '90.00'])
 +})
 +
 +test('without an expense above zero the ring has no part', async () => {
 +  await move('2026-01-03', '1000', '5000', 10)
-+  expect((await dashboard()).parts).toEqual([])
++  expect((await dashboard()).ring.parts).toEqual([])
 +})
 +
 +test('each user gets the figures of what they may see, and the number of entries left out', async () => {
@@ -354,7 +354,7 @@ index 0000000..74dc6da
 +  await signInAs(other)
 +  const nothing = await dashboard()
 +  expect([nothing.income.now, nothing.expense.now, nothing.cash.now]).toEqual(['0.00', '0.00', '0.00'])
-+  expect([nothing.cash.accounts, nothing.parts]).toEqual([[], []])
++  expect([nothing.cash.accounts, nothing.ring.parts]).toEqual([[], []])
 +  expect([nothing.hidden, nothing.hiddenBefore]).toEqual([11, 4])
 +})
 +
@@ -386,13 +386,13 @@ index 0000000..74dc6da
 ```diff
 diff --git a/src/modules/books/dashboard.ts b/src/modules/books/dashboard.ts
 new file mode 100644
-index 0000000..a082f99
+index 0000000..dddc00d
 --- /dev/null
 +++ b/src/modules/books/dashboard.ts
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,89 @@
 +import { can } from '@/modules/access/check'
 +import 'server-only'
-+import { sumOf, toHundredths } from './money'
++import { fromHundredths, sumOf, toHundredths } from './money'
 +import { balanceSheet, byMonth, profitLoss, type Section } from './reports'
 +import { yearBefore, yearOf } from './today'
 +import { hiddenCount, viewableAccounts } from './visible'
@@ -405,8 +405,8 @@ index 0000000..a082f99
 +const shareOf = (part: bigint, whole: bigint) => (whole === ZERO ? 0 : Number(part) / Number(whole))
 +const totalOf = (rows: { amount: bigint }[]) => rows.reduce((sum, { amount }) => sum + amount, ZERO)
 +
-+/** The three largest expense accounts and the rest, each with its share now and last year. */
-+function partsOf(now: Section<unknown>, before: Section<unknown>): RingPart[] {
++/** The three largest expense accounts and the rest, each with its share now and last year, and what they sum to now. */
++function partsOf(now: Section<unknown>, before: Section<unknown>): { parts: RingPart[]; total: string } {
 +  const aboveZero = ({ rows }: Section<unknown>) =>
 +    rows.map(({ account, amount }) => ({ account, amount: toHundredths(amount) })).filter(({ amount }) => amount > ZERO)
 +  // The rows come by code and the sort keeps that order on a tie.
@@ -417,7 +417,7 @@ index 0000000..a082f99
 +  const rest = own.slice(3)
 +  const lastOf = (id: string) => last.find(({ account }) => account.id === id)?.amount ?? ZERO
 +  const lastRest = largest.reduce((left, { account }) => left - lastOf(account.id), lastWhole)
-+  return [
++  const parts = [
 +    ...largest.map(({ account, amount }) => ({
 +      name: account.name,
 +      share: shareOf(amount, whole),
@@ -427,6 +427,7 @@ index 0000000..a082f99
 +      ? [{ name: null, share: shareOf(totalOf(rest), whole), before: shareOf(lastRest, lastWhole) }]
 +      : []),
 +  ]
++  return { parts, total: fromHundredths(whole) }
 +}
 +
 +/**
@@ -473,7 +474,7 @@ index 0000000..a082f99
 +    },
 +    /** Twelve each. A month of this year that has not begun is null. */
 +    months: { now: months, before: monthsBefore },
-+    parts: partsOf(now.expense, last.expense),
++    ring: partsOf(now.expense, last.expense),
 +    hidden: await hiddenCount({ taxpayer, to: period.to }),
 +    hiddenBefore: await hiddenCount({ taxpayer, to: lastPeriod.to }),
 +  }
@@ -629,7 +630,7 @@ index a6cb00e..b51dea3 100644
 - Depends: none
 - Model: cheapest
 - Consumes: nothing from another task.
-- Produces: in `@/components/ui/bar-chart` `type Bar = { label: string; now: string | null; before: string | null }` and `BarChart({ title: string, bars: Bar[], now: string, before: string, max: string, month: string, show: (amount: string) => string })`; in `@/components/ui/ring-chart` `RingChart({ parts: number[] })` and `RingKey({ index: number })`, the shade of a part for the list beside the ring.
+- Produces: in `@/components/ui/bar-chart` `type Bar = { label: string; now: string | null; before: string | null }` and `BarChart({ title: string, bars: Bar[], now: string, before: string, max: string, month: string, show: (amount: string) => string })`; in `@/components/ui/ring-chart` `RingChart({ parts: number[], total: string })` and `RingKey({ index: number })`, the shade of a part for the list beside the ring.
 
 Plain elements sized by the page: no client component, no library, no animation, no hex colour, no text of their own.
 
@@ -745,32 +746,33 @@ index 0000000..d822cd7
 +})
 diff --git a/src/components/ui/ring-chart.test.tsx b/src/components/ui/ring-chart.test.tsx
 new file mode 100644
-index 0000000..151d9b4
+index 0000000..8c4104f
 --- /dev/null
 +++ b/src/components/ui/ring-chart.test.tsx
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,24 @@
 +import { renderToStaticMarkup } from 'react-dom/server'
 +import { expect, test } from 'vitest'
 +import { RingChart, RingKey } from './ring-chart'
 +
 +test('each part takes its share of the ring, one after the other, in a shade of its own', () => {
-+  const html = renderToStaticMarkup(<RingChart parts={[0.5, 0.2, 0.2, 0.1]} />)
++  const html = renderToStaticMarkup(<RingChart parts={[0.5, 0.2, 0.2, 0.1]} total="T" />)
 +  expect(html).toContain(
 +    'conic-gradient(var(--ring-1) 0% 50%, var(--ring-2) 50% 70%, var(--ring-3) 70% 90%, var(--ring-4) 90% 100%)'
 +  )
-+  expect(renderToStaticMarkup(<RingChart parts={[1]} />)).toContain('conic-gradient(var(--ring-1) 0% 100%)')
++  expect(renderToStaticMarkup(<RingChart parts={[1]} total="T" />)).toContain('conic-gradient(var(--ring-1) 0% 100%)')
 +})
 +
-+test('the ring and its keys are hidden from screen readers and hold no text', () => {
++test('the ring and its keys are hidden from screen readers, and the total is the only text', () => {
 +  const html = renderToStaticMarkup(
 +    <>
-+      <RingChart parts={[1]} />
++      <RingChart parts={[1]} total="T" />
 +      <RingKey index={2} />
 +    </>
 +  )
 +  expect(html.match(/aria-hidden="true"/g)).toHaveLength(2)
 +  expect(html).toContain('background:var(--ring-3)')
-+  expect(html).not.toMatch(/>[^<]+</)
++  expect([...html.matchAll(/>([^<]+)</g)].map(([, text]) => text)).toEqual(['T'])
++  expect(html).toMatch(/<\/div><p [^>]*>T<\/p>/)
 +})
 ```
 
@@ -895,10 +897,10 @@ index 0000000..951ab16
 +}
 diff --git a/src/components/ui/ring-chart.tsx b/src/components/ui/ring-chart.tsx
 new file mode 100644
-index 0000000..53b16f0
+index 0000000..03127ea
 --- /dev/null
 +++ b/src/components/ui/ring-chart.tsx
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,46 @@
 +import clsx from 'clsx'
 +
 +// Each shade by a name of its own, so that a gradient and the dark theme can use it.
@@ -908,22 +910,30 @@ index 0000000..53b16f0
 +)
 +const percent = (ratio: number) => `${Math.round(ratio * 10000) / 100}%`
 +
-+/** A ring of up to four parts, given as ratios that sum to 1. The list beside it says the same, with a `RingKey` each. */
-+export function RingChart({ parts }: { parts: number[] }) {
++/**
++ * A ring of up to four parts, given as ratios that sum to 1, with their total, ready to show, in the middle. The list
++ * beside it says the same of the parts, with a `RingKey` each.
++ */
++export function RingChart({ parts, total }: { parts: number[]; total: string }) {
 +  const stops = parts.map((part, index) => {
 +    const start = parts.slice(0, index).reduce((sum, one) => sum + one, 0)
 +    return `var(--ring-${index + 1}) ${percent(start)} ${percent(start + part)}`
 +  })
 +
 +  return (
-+    <div
-+      aria-hidden="true"
-+      className={clsx(
-+        shades,
-+        'size-32 shrink-0 rounded-full mask-[radial-gradient(closest-side,transparent_60%,black_61%)] forced-color-adjust-none'
-+      )}
-+      style={{ background: `conic-gradient(${stops.join(', ')})` }}
-+    />
++    <div className="relative grid size-40 shrink-0 place-items-center">
++      <div
++        aria-hidden="true"
++        className={clsx(
++          shades,
++          'absolute inset-0 rounded-full mask-[radial-gradient(closest-side,transparent_72%,black_73%)] forced-color-adjust-none'
++        )}
++        style={{ background: `conic-gradient(${stops.join(', ')})` }}
++      />
++      <p className="max-w-27 text-center text-[0.625rem]/4 wrap-anywhere whitespace-pre-line text-zinc-500 tabular-nums dark:text-zinc-400">
++        {total}
++      </p>
++    </div>
 +  )
 +}
 +
@@ -996,10 +1006,10 @@ One at a time: make the break, run the named test file, quote the failure in the
 ```diff
 diff --git a/src/app/(app)/home.test.tsx b/src/app/(app)/home.test.tsx
 new file mode 100644
-index 0000000..2febff9
+index 0000000..213c107
 --- /dev/null
 +++ b/src/app/(app)/home.test.tsx
-@@ -0,0 +1,265 @@
+@@ -0,0 +1,267 @@
 +import { db } from '@/db/client'
 +import { loadMessages } from '@/i18n/messages'
 +import { addGrant, addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
@@ -1053,7 +1063,7 @@ index 0000000..2febff9
 +/** The text of a block, by its heading; undefined when the page does not have it. */
 +const block = (html: string, title: string) =>
 +  html
-+    .match(new RegExp(`<section aria-label="${title}".*?</section>`))?.[0]
++    .match(new RegExp(`<section aria-label="${title}".*?</section>`, 's'))?.[0]
 +    .split(/<[^>]*>/)
 +    .join(' ')
 +    .replace(/\s+/g, ' ')
@@ -1119,7 +1129,9 @@ index 0000000..2febff9
 +    'Account Now Last year 1000 Cash IDR 680.00 IDR 60.00 1100 Bank -IDR 10.00 IDR 0.00 Total IDR 670.00 IDR 60.00'
 +  )
 +  expect(html).toContain(`href="/books/${taxpayer}/accounts/${await accountId(taxpayer, '1000')}"`)
-+  expect(block(html, 'Expenses by account')).toContain('Expenses 75% (last year 100%) Taxes 25% (last year 0%)')
++  expect(block(html, 'Expenses by account')).toContain(
++    'IDR 40.00 Total Expenses 75% (last year 100%) Taxes 25% (last year 0%)'
++  )
 +})
 +
 +test('an empty year has figures of zero, no bar and no ring', async () => {
@@ -1426,10 +1438,10 @@ index c704958..0976d1e 100644
            </section>
          )}
 diff --git a/src/app/(app)/page.tsx b/src/app/(app)/page.tsx
-index ec99c7e..85e8641 100644
+index ec99c7e..c8eaf54 100644
 --- a/src/app/(app)/page.tsx
 +++ b/src/app/(app)/page.tsx
-@@ -1,10 +1,311 @@
+@@ -1,10 +1,312 @@
 +import { Button } from '@/components/catalyst/button'
 +import { Field, Label } from '@/components/catalyst/fieldset'
 +import { Subheading } from '@/components/catalyst/heading'
@@ -1557,14 +1569,15 @@ index ec99c7e..85e8641 100644
 +  )
 +}
 +
-+async function Expenses({ parts }: { parts: Dashboard['parts'] }) {
++async function Expenses({ ring: { parts, total }, show }: { ring: Dashboard['ring']; show: Show }) {
 +  const t = await getTranslations('home')
++  const tBooks = await getTranslations('books')
 +  const percent = new Intl.NumberFormat(await getLocale(), { style: 'percent', maximumFractionDigits: 0 })
 +  if (parts.length === 0) return <Text className="mt-4">{t('noExpenses')}</Text>
 +
 +  return (
 +    <div className="mt-4 flex flex-wrap items-center gap-6">
-+      <RingChart parts={parts.map(({ share }) => share)} />
++      <RingChart parts={parts.map(({ share }) => share)} total={`${show(total)}\n${tBooks('report.total')}`} />
 +      <ul className="min-w-0 flex-[1_1_8rem] space-y-2">
 +        {parts.map(({ name, share, before }, index) => (
 +          <li key={index} className="flex items-baseline gap-2">
@@ -1706,7 +1719,7 @@ index ec99c7e..85e8641 100644
 +                </Block>
 +                <Block title={t('expensesByAccount')}>
 +                  <Subheading>{t('expensesByAccount')}</Subheading>
-+                  <Expenses parts={dashboard.parts} />
++                  <Expenses ring={dashboard.ring} show={show} />
 +                </Block>
 +              </>
 +            )}
@@ -1821,7 +1834,7 @@ Copy the diff of this task out of the brief by a script, not by retyping, to a f
 
 - [ ] **Step 2: See everything pass**
 
-Run: `npm run lint && npm run typecheck && npm run test:e2e -- home shell sign-in`
+Run: `npm run lint && npm run typecheck && npm run test:e2e -- home.spec.ts shell.spec.ts sign-in.spec.ts`
 Expected: PASS
 
 - [ ] **Step 3: Commit**
@@ -1835,17 +1848,17 @@ git commit -m "test: the home page in a browser (#45)"
 
 One at a time: make the break, run the named test file, quote the failure in the report, undo with `git checkout -- <file>`.
 
-- In `src/app/(app)/page.tsx` put `min-w-[30rem]` on the `section` of `Block` in place of `min-w-0`: the test fails `at 375 px`.
+- In `src/app/(app)/page.tsx` put `min-w-[30rem]` on the `section` of `Block` in place of `min-w-0`, and run `npm run test:e2e -- home.spec.ts`: the test fails `at 375 px`.
 
 **The tests:**
 
 ```diff
 diff --git a/tests/e2e/home.spec.ts b/tests/e2e/home.spec.ts
 new file mode 100644
-index 0000000..6e0d28b
+index 0000000..c013f8f
 --- /dev/null
 +++ b/tests/e2e/home.spec.ts
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,92 @@
 +import { expect, test, type Page } from '@playwright/test'
 +import { createUser, setUpAndSignIn } from './helpers'
 +
@@ -1918,6 +1931,9 @@ index 0000000..6e0d28b
 +  await expect(boxes.nth(1)).toContainText(/1\.286\.000\.000,00.*1\.028\.800\.000,00 · \+25,0% lebih baik/)
 +  await expect(boxes.nth(2)).toContainText(/400\.000\.000,00.*500\.000\.000,00 · -20,0% lebih baik/)
 +  await expect(boxes.nth(3)).toContainText('886.000.000,00')
++  const ring = page.getByRole('region', { name: 'Pengeluaran per akun' })
++  await expect(ring).toContainText('400.000.000,00')
++  await expect(ring.getByRole('listitem')).toHaveText('Beban 100% (tahun lalu 100%)')
 +  for (const width of [375, 1024, 1440]) await expectToFit(page, width)
 +
 +  await page.getByLabel('Tahun').selectOption(String(thisYear - 1))
