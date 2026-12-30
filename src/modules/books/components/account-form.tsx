@@ -1,11 +1,11 @@
 'use client'
 
-import { Button } from '@/components/catalyst/button'
 import { Checkbox, CheckboxField } from '@/components/catalyst/checkbox'
 import { Field, Label } from '@/components/catalyst/fieldset'
 import { Input } from '@/components/catalyst/input'
 import { Select } from '@/components/catalyst/select'
 import { FormError } from '@/components/ui/form-error'
+import { PendingButton } from '@/components/ui/pending-button'
 import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { flowOfType, flows, types, type AccountType, type Flow } from '../standard-chart'
@@ -102,9 +102,7 @@ function AddAccountFields({ action, taxpayer, owners }: AddProps) {
         </Field>
       )}
       <FormError text={refusal} />
-      <Button type="submit" disabled={pending}>
-        {t('accounts.add')}
-      </Button>
+      <PendingButton pending={pending}>{t('accounts.add')}</PendingButton>
     </form>
   )
 }
@@ -140,9 +138,7 @@ export function ChangeAccountForm({ action, taxpayer, account }: ChangeProps) {
       <CodeAndName code={account.code} name={account.name} />
       {flow && <FlowField value={flow} onChange={setFlow} />}
       <FormError text={refusal} />
-      <Button type="submit" disabled={pending}>
-        {t('save')}
-      </Button>
+      <PendingButton pending={pending}>{t('save')}</PendingButton>
     </form>
   )
 }

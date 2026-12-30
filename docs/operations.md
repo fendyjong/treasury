@@ -203,7 +203,8 @@ for ever. Once a month the newest backup of each place is restored into a databa
 Every user sees that text when a place had no good backup for three days, or no good trial for forty. Nothing is lost yet,
 but the next fault of the server could lose what is new since the date in the text.
 
-1. `ops/compose.sh logs --since 48h backup` names the place, `home` or `cloud`, and the reason.
+1. `ops/compose.sh logs --since 48h backup` names the place, `home` or `cloud`, and the reason. A line "made, but files
+   were removed while it ran" is no fault; that backup is good.
 2. Then, by reason:
    - **The second machine does not answer:** is it on? When its address changed, change `BACKUP_HOME`, make `known_hosts`
      anew as [above](#the-second-machine), and run `ops/install.sh`.
