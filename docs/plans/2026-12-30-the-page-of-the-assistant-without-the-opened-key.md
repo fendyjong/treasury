@@ -178,7 +178,7 @@ index 81f4621..b0bc2d3 100644
 bash scripts/with-env.sh npx vitest run 'src/app/(app)/assistant' src/modules/assistant/settings
 ```
 
-The browser test's new line passes without the code too: it guards, and is not run here. Expected: 5 failed, all in `settings.test.ts`: `settingsOf` still gives `key`, `householdModels is not a function` (three tests), and the page is found by "no page and no component asks for the opened key".
+The browser test's new line passes without the code too: it guards, and is not run here. Expected: 5 failed, all in `settings.test.ts`: `settingsOf` still gives `key`, `householdModels` is not there (three tests), and the page is found by "no page and no component asks for the opened key".
 
 - [ ] **Step 3: Apply the code**
 
