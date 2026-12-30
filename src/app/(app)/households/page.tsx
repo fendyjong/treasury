@@ -17,6 +17,7 @@ export default async function HouseholdsPage() {
 
   const common = await getTranslations('common')
   const t = await getTranslations('access')
+  const people = await getTranslations('people')
   const countries = new Intl.DisplayNames(await getLocale(), { type: 'region' })
 
   return (
@@ -39,6 +40,9 @@ export default async function HouseholdsPage() {
               </li>
             ))}
           </ul>
+          <Text className="mt-2">
+            <TextLink href="/households/people">{people('title')}</TextLink>
+          </Text>
         </section>
 
         <section>

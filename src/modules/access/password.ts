@@ -5,7 +5,7 @@ import 'server-only'
 const COST = { log: 17, r: 8, p: 1 }
 
 /** One letter can be typed as other characters on another device. NFKC gives them one spelling. */
-const oneSpelling = (password: string) => password.normalize('NFKC')
+export const oneSpelling = (password: string) => password.normalize('NFKC')
 
 function derive(password: string, salt: Buffer, { log, r, p }: typeof COST) {
   const N = 2 ** log

@@ -58,6 +58,27 @@ export interface AccessGrants {
   to_user_id: string
 }
 
+export interface AccessRequestPeople {
+  answer: string | null
+  answered_at: Timestamp | null
+  request_id: string
+  user_id: string
+}
+
+export interface AccessRequests {
+  closed_at: Timestamp | null
+  created_at: Generated<Timestamp>
+  detail: Generated<Json>
+  household_id: string | null
+  id: Generated<string>
+  kind: string
+  objected_at: Timestamp | null
+  once: string | null
+  outcome: string | null
+  proposer_user_id: string | null
+  subject_user_id: string | null
+}
+
 export interface BooksAccounts {
   archived_at: Timestamp | null
   code: string
@@ -161,6 +182,7 @@ export interface Taxpayers {
 }
 
 export interface Users {
+  added_by: string | null
   created_at: Generated<Timestamp>
   display_name: string
   household_id: string
@@ -169,6 +191,7 @@ export interface Users {
   password_hash: string | null
   setup_code_expires_at: Timestamp | null
   setup_code_hash: Buffer | null
+  successor_user_id: string | null
   switched_off_at: Timestamp | null
   totp_last_step: Int8 | null
   totp_secret: Buffer | null
@@ -180,6 +203,8 @@ export interface DB {
   access_events: AccessEvents
   access_grant_actions: AccessGrantActions
   access_grants: AccessGrants
+  access_request_people: AccessRequestPeople
+  access_requests: AccessRequests
   books_accounts: BooksAccounts
   books_entries: BooksEntries
   books_entry_versions: BooksEntryVersions

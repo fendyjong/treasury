@@ -6,6 +6,7 @@ import { cookies, headers } from 'next/headers'
 import { createHash, randomBytes } from 'node:crypto'
 import { cache } from 'react'
 import 'server-only'
+import { settle } from './requests'
 import { sessionCookie, sessionCookieOptions } from './session-cookie'
 
 export type User = { id: string; username: string; displayName: string; householdId: string; locale: Locale }
@@ -42,7 +43,10 @@ export async function endSession() {
  * for one render, and an action reads it again.
  */
 export const currentUser = cache(async (): Promise<User | null> => {
+  // The cookie first: it makes the page one per request, so a build, which may have no database, stops here.
   const token = (await cookies()).get(sessionCookie)?.value
+  // Before anybody is looked up, so nobody gets a user from before a request that is due.
+  await settle()
   if (!token) return null
 
   const found = await db
