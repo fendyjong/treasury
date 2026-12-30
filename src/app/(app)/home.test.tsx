@@ -1,6 +1,6 @@
 import { db } from '@/db/client'
 import { loadMessages } from '@/i18n/messages'
-import { addGrant, addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
+import { addGrant, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { cancelEntry } from '@/modules/books/entries'
 import { openBooks } from '@/modules/books/ledger'
 import { accountId, addPrivateCash, enter, openBooksOfKeeper } from '@/modules/books/test-support'
@@ -16,6 +16,7 @@ vi.mock('next/cache', () => ({ refresh: vi.fn() }))
 vi.mock('next-intl/server', () => import('@/modules/books/test-support'))
 
 let household: string
+let elsewhere: string
 let keeper: string
 let owner: string
 let other: string
@@ -24,7 +25,7 @@ let taxpayer: string
 beforeEach(async () => {
   // Already 15 March in Jakarta, and still 14 March in UTC.
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-14T18:00:00Z') })
-  ;({ household, keeper, owner, other, taxpayer } = await openBooksOfKeeper())
+  ;({ household, elsewhere, keeper, owner, other, taxpayer } = await openBooksOfKeeper())
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -144,7 +145,7 @@ test('the own record comes first, else the first by name, and only an id that is
   expect(select(await home(), 'taxpayer')).toBeUndefined()
   const first = await addTaxpayerOf(keeper, household, 'Aneka Contoh')
   await openBooks(first, 'IDR')
-  const foreign = await addTaxpayerOf(other, household, 'Warung Wati')
+  const foreign = await addTaxpayerOf(other, elsewhere, 'Warung Wati')
   expect(optionsOf(await home(), 'taxpayer')).toEqual(['Aneka Contoh', 'Toko Contoh'])
   expect(chosen(await home(), 'taxpayer')).toBe('Aneka Contoh')
   await db.updateTable('taxpayers').set({ is_self: true }).where('id', 'in', [taxpayer, foreign]).execute()
@@ -236,6 +237,32 @@ test('a user who may open the books and see nothing in them is told so', async (
   const html = await home()
   expect(html).toContain('Nothing of these books can be shown to you here.')
   expect(blocksOf(html)).toEqual([])
+})
+
+test('each member of the household sees the figures without a private account, and the links of their role', async () => {
+  await addPrivateCash(taxpayer, keeper)
+  await move('2026-01-05', '1000', '4000', 150)
+  await move('2026-02-20', '1900', '4000', 9)
+  // The documents of a person are added by the keeper alone.
+  const changing = / Quick links Add a journal entry Add an asset $/
+  for (const [role, links] of [
+    ['reader', undefined],
+    ['manager', changing],
+    ['admin', changing],
+  ] as const) {
+    await signInAs(await addUser(household, { role }))
+    const html = await home()
+    expect(blocksOf(html)).toEqual(BLOCKS.filter((title) => links || title !== 'Quick links'))
+    // Income, result and cash are the 150 alone.
+    expect(html.match(/<dd[^>]*>IDR 150\.00</g)).toHaveLength(3)
+    expect(html).toContain('1 entry is not shown')
+    expect(html).not.toContain('IDR 9.00')
+    expect(html).not.toContain('Kas Siti')
+    if (links) expect(block(html, 'Quick links')).toMatch(links)
+  }
+  // The keeper owns the account and sees both.
+  await signInAs(keeper)
+  expect((await home()).match(/<dd[^>]*>IDR 159\.00</g)).toHaveLength(3)
 })
 
 test('each quick link needs its rights, and the first is the dark one', async () => {
