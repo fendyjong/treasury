@@ -9,6 +9,7 @@ import { useFormatter, useTranslations } from 'next-intl'
 import { useId, useRef, useState, type ChangeEvent } from 'react'
 import { fileTypes, maxFileSize } from './file-limits'
 import { FormError } from './form-error'
+import { PendingButton } from './pending-button'
 
 type Action = (previous: FileResult | null, form: FormData) => Promise<FileResult>
 
@@ -128,9 +129,9 @@ function RemoveFile({ file, remove }: { file: FileRow; remove: Action }) {
           <Button type="button" plain onClick={() => setAsking(false)}>
             {t('cancel')}
           </Button>
-          <Button type="button" color="red" disabled={pending} onClick={send}>
+          <PendingButton type="button" color="red" pending={pending} onClick={send}>
             {t('remove')}
-          </Button>
+          </PendingButton>
         </AlertActions>
       </Alert>
     </>
@@ -183,9 +184,9 @@ function AddFiles({ kind, record, upload }: { kind: string; record: string; uplo
         aria-label={t('add')}
         className="hidden"
       />
-      <Button type="button" outline disabled={sending !== undefined} onClick={() => field.current?.click()}>
+      <PendingButton type="button" outline pending={sending !== undefined} onClick={() => field.current?.click()}>
         {t('add')}
-      </Button>
+      </PendingButton>
       <p role="status" className="text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
         {sending !== undefined && t('sending', { name: sending })}
       </p>

@@ -1,10 +1,10 @@
 'use client'
 
-import { Button } from '@/components/catalyst/button'
 import type { Result } from '@/modules/access/grants'
 import { useTranslations } from 'next-intl'
 import { useActionState } from 'react'
 import { FormError } from './form-error'
+import { PendingButton } from './pending-button'
 
 type Props = {
   grantId: string
@@ -25,9 +25,9 @@ export function TakeBackButton({ grantId, action, hidden, label }: Props) {
       {Object.entries({ ...hidden, grantId }).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
-      <Button type="submit" outline disabled={pending} aria-label={label}>
+      <PendingButton outline pending={pending} aria-label={label}>
         {t('grants.takeBack')}
-      </Button>
+      </PendingButton>
       <FormError text={answer && !answer.ok ? t(answer.error) : undefined} />
     </form>
   )

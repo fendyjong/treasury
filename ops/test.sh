@@ -85,6 +85,30 @@ now_doing 'when a backup is due'
   trial_due "$tmp/missing" "$(date +%s)" || fail 'no trial is due when there was none'
 )
 
+now_doing 'what restic says when files were removed while it ran'
+(
+  . "$ops/backup/lib.sh"
+  # excused <line>...: whether a backup counts for which restic wrote these lines; prints yes or no
+  excused() {
+    printf '%s\n' "$@" >"$tmp/restic.err"
+    if only_vanished "$tmp/restic.err"; then echo yes; else echo no; fi
+  }
+  opened='error: open /data/files/invented-1: no such file or directory'
+  listed='error: incomplete metadata for /data/files/invented-2: xattr.list /data/files/invented-2: no such file or directory'
+  denied='error: open /data/files/invented-3: permission denied'
+  warning='Warning: at least one source file could not be read'
+  same "$(excused "$opened" "$warning")" yes 'a file that was gone when it was opened'
+  same "$(excused "$listed" "$warning")" yes 'a file that was gone when its attributes were read'
+  same "$(excused "$opened" "$listed" "$warning")" yes 'two files that were gone'
+  same "$(excused "$opened" "$denied" "$warning")" no 'a file that was gone beside one that may not be read'
+  same "$(excused "$denied" "$warning")" no 'a file that may not be read'
+  same "$(excused "$opened" '/work/treasury.dump does not exist, skipping' "$warning")" no 'a file that was gone beside a missing database'
+  same "$(excused 'error: open /work/treasury.dump: no such file or directory' "$warning")" no 'a database that was gone'
+  same "$(excused "$warning")" no 'the warning alone'
+  : >"$tmp/restic.err"
+  ! only_vanished "$tmp/restic.err" || fail 'a backup counts for which restic wrote nothing'
+)
+
 now_doing 'what is said when Docker cannot start something'
 (
   compose() { return 1; }
@@ -265,6 +289,37 @@ for place in home cloud; do
 done
 same "$(compose exec -T backup bash -c 'cd /data/backup-state && echo *')" \
   'cloud.ok cloud.verified home.ok home.verified installed' 'the state files'
+same "$(compose exec -T backup ls /work)" lock 'what backups leave behind'
+
+now_doing 'a backup while files are removed'
+# Stands in front of restic. It makes the backup, then says that one file could not be read, for the reason in $REASON, and
+# ends with $STATUS.
+# Not with compose, which reads no input.
+bash ops/compose.sh exec -T backup bash -c 'mkdir /tmp/stand-in && cat >/tmp/stand-in/restic && chmod +x /tmp/stand-in/restic' <<'EOT'
+#!/usr/bin/env bash
+/usr/local/bin/restic "$@" || exit
+[[ " $* " == *' backup '* ]] || exit 0
+echo "error: open /data/files/invented-1: $REASON" >&2
+echo 'Warning: at least one source file could not be read' >&2
+exit "$STATUS"
+EOT
+# backup_beside <reason> <place> [<status>]: a backup with the stand-in, which ends with 3 when no status is given
+backup_beside() {
+  bash ops/compose.sh exec -T --env "REASON=$1" --env "STATUS=${3:-3}" backup \
+    bash -c 'PATH=/tmp/stand-in:$PATH exec bash run.sh "$1"' - "$2"
+}
+last_time() { compose exec -T backup cat "/data/backup-state/$1.ok"; }
+for place in home cloud; do
+  count=$(snapshots "$place" | wc -l)
+  compose exec -T backup rm "/data/backup-state/$place.ok"
+  expect 0 'made, but files were removed while it ran' '' backup_beside 'no such file or directory' "$place"
+  same "$(snapshots "$place" | wc -l)" "$((count + 1))" "the backups at $place"
+  before=$(last_time "$place")
+  expect 1 'restic could not finish' '' backup_beside 'permission denied' "$place"
+  expect 1 'restic could not finish' '' backup_beside 'no such file or directory' "$place" 1
+  same "$(last_time "$place")" "$before" "the time of the last good backup at $place"
+done
+compose exec -T backup rm -r /tmp/stand-in
 same "$(compose exec -T backup ls /work)" lock 'what backups leave behind'
 
 now_doing 'a backup of a database that was emptied'
