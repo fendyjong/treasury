@@ -9,7 +9,7 @@
 
 **Tech Stack:** bash, restic 0.20.0, Docker Compose.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/35#issuecomment-8194925630 (version 3)
+**Spec:** https://github.com/fendyjong/treasury/issues/35#issuecomment-8194925630 (version 4, with amendment 1)
 
 ## Global Constraints
 
@@ -189,8 +189,101 @@ Expected: it ends with 0 and its last line is `test: everything works`.
 
 End every commit message with your own attribution line, if your session gives you one. `git status --porcelain` prints nothing at the end.
 
+## Sweep
+
+What review #1 found and amendment 1 of the spec takes in. Both are missing tests; the scripts are right and do not change.
+
+### Task 2: Two cases the tests let through
+
+**Files:**
+- Test: `ops/test.sh`
+
+**Interfaces:**
+- Depends: 1
+- Model: standard
+- Consumes: `only_vanished <file>` in `ops/backup/lib.sh` and the stand-in for restic in `ops/test.sh`, from Task 1.
+- Produces: nothing that another task uses.
+
+Both tests cover code that is right already, so each is seen to fail against a broken copy of the script. `ops/test.sh` tests **the commit the checkout is at**, so the broken copies are commits in a clone of their own under a temporary folder outside this repository, never on this branch. A whole run takes about 12 minutes and needs Docker: start it in the background, never two at once, and do not kill it with SIGKILL.
+
+- [ ] **Step 1: Write the two tests**
+
+In `ops/test.sh`, in the part "what restic says when files were removed while it ran", directly before the line that starts with `same "$(excused "$warning")" no`:
+
+```bash
+  same "$(excused 'error: open /work/treasury.dump: no such file or directory' "$warning")" no 'a database that was gone'
+```
+
+In the part "a backup while files are removed", the stand-in and `backup_beside` become (the comment's second sentence changes, the last line of the stand-in, and the function):
+
+```bash
+# Stands in front of restic. It makes the backup, then says that one file could not be read, for the reason in $REASON, and
+# ends with $STATUS.
+# Not with compose, which reads no input.
+bash ops/compose.sh exec -T backup bash -c 'mkdir /tmp/stand-in && cat >/tmp/stand-in/restic && chmod +x /tmp/stand-in/restic' <<'EOT'
+#!/usr/bin/env bash
+/usr/local/bin/restic "$@" || exit
+[[ " $* " == *' backup '* ]] || exit 0
+echo "error: open /data/files/invented-1: $REASON" >&2
+echo 'Warning: at least one source file could not be read' >&2
+exit "$STATUS"
+EOT
+# backup_beside <reason> <place> [<status>]: a backup with the stand-in, which ends with 3 when no status is given
+backup_beside() {
+  bash ops/compose.sh exec -T --env "REASON=$1" --env "STATUS=${3:-3}" backup \
+    bash -c 'PATH=/tmp/stand-in:$PATH exec bash run.sh "$1"' - "$2"
+}
+```
+
+and in its loop, directly after the line `expect 1 'restic could not finish' '' backup_beside 'permission denied' "$place"`:
+
+```bash
+  expect 1 'restic could not finish' '' backup_beside 'no such file or directory' "$place" 1
+```
+
+The line after it, which compares the time of the last good backup, stays last in the loop and so covers both.
+
+- [ ] **Step 2: Commit**
+
+```bash
+git add ops/test.sh
+git commit -m "test: a vanished file excuses neither another status nor another path (#35)"
+```
+
+- [ ] **Step 3: See the case of the other path fail**
+
+```bash
+broken=$(mktemp -d); echo "$broken" # a new shell needs it again
+git clone --quiet . "$broken/checkout"
+sed --in-place "s|local gone=.*|local gone='^error: .* [^ ]+: no such file or directory\$'|" "$broken/checkout/ops/backup/lib.sh"
+git -C "$broken/checkout" diff
+bash "$broken/checkout/ops/test.sh"
+```
+
+Expected: `git diff` shows the pattern without `/data/files/`; after a few seconds `test: a database that was gone: expected "no", found "yes"`.
+
+- [ ] **Step 4: See the case of the other status fail**
+
+```bash
+git -C "$broken/checkout" checkout --quiet -- ops/backup/lib.sh
+sed --in-place 's/if \[ "$code" -eq 3 \] && only_vanished/if only_vanished/' "$broken/checkout/ops/backup/run.sh"
+git -C "$broken/checkout" diff
+git -C "$broken/checkout" -c user.name=test -c user.email=test@example.com commit --quiet --all --message 'broken on purpose'
+```
+
+Then run `bash "$broken/checkout/ops/test.sh"` in the background.
+Expected: `git diff` shows `if only_vanished /work/restic.err; then`; after some minutes `backup_beside no such file or directory home 1 ended with 0; expected 1 and the text: restic could not finish`. Then `rm -rf "$broken"`.
+
+- [ ] **Step 5: Run the whole test on this branch**
+
+Run in the background: `bash ops/test.sh`
+Expected: it ends with 0 and its last line is `test: everything works`. `git status --porcelain` prints nothing.
+
+End the commit message with your own attribution line, if your session gives you one.
+
 ## Laps
 
 | Lap | Tasks | Rationale |
 |---|---|---|
 | 1 | 1 | one task: the function, the script that asks it, and the test that covers both share `ops/test.sh` |
+| 2 | 2 | the sweep: one task, one file |
