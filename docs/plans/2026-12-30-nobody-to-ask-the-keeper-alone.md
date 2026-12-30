@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js, TypeScript, Kysely, PostgreSQL, Vitest, next-intl.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/47#issuecomment-8208127908 (version 2)
+**Spec:** https://github.com/fendyjong/treasury/issues/47#issuecomment-8208127908 (version 3, with amendment 1)
 
 ## Global Constraints
 
@@ -24,6 +24,7 @@
   - en: `To somebody of your household this takes effect at once. To somebody of another household, related people have to approve it first; when there is nobody who can approve, it takes effect at once.`
   - zh: `移交给本家庭成员立即生效；移交给其他家庭的人须先经相关人员同意；若无人可同意，则立即生效。`
 - A request that is already waiting keeps the rules of #17, also when everybody asked is switched off meanwhile: `request-outcome.ts` does not change.
+- Amendment 1: `handOver` locks the keeper's own row, and reads the keeper's household only then. Under that lock the keeper must still be able (switched on, with a password), otherwise the answer is `denied`.
 - `docs/circuit/` already has its lines for this issue; nobody edits it.
 - The repository is public: invented names only.
 - Spec check: 0 mismatches the code settles, 0 decisions, at 551a2ff
@@ -171,8 +172,108 @@ git add src/modules/access/succession.ts src/modules/access/succession.test.ts m
 git commit -m "feat: with nobody to ask the keeper hands a taxpayer over alone (#47)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 ```
 
+## Sweep
+
+### Task 2: The keeper's own row is locked
+
+**Files:**
+- Modify: `src/modules/access/succession.ts`
+- Test: `src/modules/access/succession.test.ts`
+
+**Interfaces:**
+- Depends: 1
+- Model: standard
+- Consumes: `handOver` as Task 1 left it: an empty list of people to ask gives the taxpayer over at once.
+- Produces: `handOver(id, typed, own): Promise<Proposed>`, its signature unchanged.
+
+`handOver` reads the keeper's household before any lock, so the keeper's own move, committed in between, lets the books go to the old household without approval. With nobody to ask, a keeper who is switched off in that moment also still hands over. One lock on the keeper's row closes both.
+
+The libraries are installed and the database server is up (`bash scripts/db-up.sh` starts it).
+
+- [ ] **Step 1: Write the failing tests**
+
+In `src/modules/access/succession.test.ts`, put these two after the test `a new keeper who moves to another household at that moment does not get it without approval`:
+
+```ts
+test('a keeper who moves to another household at that moment needs approval for the household they left', async () => {
+  const own = await addTaxpayerOf(budi, household)
+  await db.updateTable('taxpayers').set({ is_self: true }).execute()
+  let handing
+  await db.transaction().execute(async (trx) => {
+    await trx.updateTable('users').set({ household_id: elsewhere }).where('id', '=', budi).execute()
+    await trx.updateTable('taxpayers').set({ household_id: elsewhere }).where('id', '=', own).execute()
+    handing = handOver(own, 'siti', false)
+    await connectionsWait(1)
+  })
+  expect(await handing).toEqual(waits)
+  expect(await keeperOf(own)).toBe(budi)
+})
+
+test('a keeper who is switched off at that moment hands nothing over, with nobody to ask too', async () => {
+  await db.deleteFrom('users').where('id', '=', siti).execute()
+  const shop = await addTaxpayerOf(budi, household)
+  let handing
+  await db.transaction().execute(async (trx) => {
+    await trx.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', budi).execute()
+    // Holds up a hand-over that does not look at the keeper's row.
+    await trx.selectFrom('users').select('id').where('id', '=', jauh).forUpdate().execute()
+    handing = handOver(shop, 'jauh', false).catch((error) => error)
+    await connectionsWait(1)
+  })
+  expect(await handing).toBeInstanceOf(AccessDenied)
+  expect(await keeperOf(shop)).toBe(budi)
+})
+```
+
+- [ ] **Step 2: Run them to make sure they fail**
+
+Run: `npm test -- src/modules/access/succession.test.ts`
+Expected: these two FAIL, each because the answer is `{ ok: true, done: true }`; every other test passes.
+
+- [ ] **Step 3: Write the implementation**
+
+In `handOver` of `src/modules/access/succession.ts`, replace everything from the comment `// Before the name is looked up` up to and including the line `if (!kept) throw new AccessDenied('not the keeper')` with:
+
+```ts
+    // Locked before anything is read of them: until the commit the keeper neither moves nor is switched off.
+    const keeper = await trx
+      .selectFrom('users')
+      .select(['household_id as household', isAble.as('able')])
+      .where('id', '=', from)
+      .forNoKeyUpdate()
+      .executeTakeFirst()
+    // Before the name is looked up: whoever is not the keeper learns nothing about user names.
+    const kept = await trx
+      .selectFrom('taxpayers')
+      .select('id')
+      .where('id', '=', taxpayer)
+      .where('keeper_user_id', '=', from)
+      .executeTakeFirst()
+    if (!keeper?.able || !kept) throw new AccessDenied('not the keeper, or no longer able')
+```
+
+Further down, `kept.household` becomes `keeper.household`. Nothing else in the function changes, and the order of the rest stays.
+
+- [ ] **Step 4: Run the tests to make sure they pass**
+
+Run: `npm test -- src/modules/access`
+Expected: PASS, all files.
+
+- [ ] **Step 5: Check and commit**
+
+Run: `npx prettier --check src/modules/access/succession.ts src/modules/access/succession.test.ts && npm run lint && npm run typecheck && npm test`
+Expected: all pass. Do not run `npm run check`.
+
+```bash
+git add src/modules/access/succession.ts src/modules/access/succession.test.ts
+git commit -m "fix: a keeper who moves or is switched off meanwhile hands nothing over alone (#47)"
+```
+
+End the commit message with the attribution line your session prescribes.
+
 ## Laps
 
 | Lap | Tasks | Rationale |
 |---|---|---|
 | 1 | 1 | one change with its tests and its text |
+| 2 | 2 | the sweep of review #1: both items are one lock in the same function |
