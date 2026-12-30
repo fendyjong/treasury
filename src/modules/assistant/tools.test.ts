@@ -230,6 +230,18 @@ test('ledger of a cash account shows every line, and the entry only to who may o
   expect(await call('entry', { taxpayer, entry: open })).toEqual(NOTHING)
 })
 
+test('a ledger without the right to see entries names none, even when every account may be seen', async () => {
+  await enter(taxpayer, '2026-03-01', [['1000', 100], ['4000', -100]], { description: 'Penjualan' }) // prettier-ignore
+  await give(other, ['books.account.view'])
+  await signInAs(other)
+  const account = await accountId(taxpayer, '1000')
+  const line = { number: 1, date: '2026-03-01', description: 'Penjualan', memo: null }
+  expect(await call('ledger', { taxpayer, account })).toEqual({
+    sent: { lines: [{ ...line, debit: '100.00', credit: '0.00', balance: '100.00' }], more: false, hidden: 0 },
+    read: { tool: 'ledger', input: { taxpayer, account } },
+  })
+})
+
 test('ledger of any other account leaves out the entries the user may not see, and counts them from the beginning', async () => {
   await twoEntries()
   const account = await accountId(taxpayer, '4000')
