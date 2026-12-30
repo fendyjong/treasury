@@ -49,19 +49,24 @@ function AccountForm({ title, action, username, children }: Props) {
 
   return (
     <form action={submit} aria-label={title} className="mt-4 max-w-sm space-y-6">
-      {/* For the password manager. */}
-      <input type="hidden" name="username" value={username} autoComplete="username" />
-      <Field>
-        <Label>{t('currentPassword')}</Label>
-        <Input name="currentPassword" type="password" autoComplete="current-password" required />
-      </Field>
-      <Field>
-        <Label>{t('currentCode')}</Label>
-        <Input name="currentCode" inputMode="numeric" autoComplete="one-time-code" required />
-      </Field>
-      {children}
-      <FormError text={answer?.ok === false ? why(answer.error) : undefined} />
-      <PendingButton pending={pending}>{t('save')}</PendingButton>
+      {/* A saved key must not be offered again; the status stays, so a screen reader reads its text out. */}
+      {!answer?.ok && (
+        <>
+          {/* For the password manager. */}
+          <input type="hidden" name="username" value={username} autoComplete="username" />
+          <Field>
+            <Label>{t('currentPassword')}</Label>
+            <Input name="currentPassword" type="password" autoComplete="current-password" required />
+          </Field>
+          <Field>
+            <Label>{t('currentCode')}</Label>
+            <Input name="currentCode" inputMode="numeric" autoComplete="one-time-code" required />
+          </Field>
+          {children}
+          <FormError text={answer?.ok === false ? why(answer.error) : undefined} />
+          <PendingButton pending={pending}>{t('save')}</PendingButton>
+        </>
+      )}
       <div role="status" className="empty:hidden">
         {answer?.ok && <Text>{t('saved')}</Text>}
       </div>

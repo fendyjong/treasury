@@ -2,14 +2,14 @@
 
 import { db } from '@/db/client'
 import type { Users } from '@/db/types'
-import type { Updateable } from 'kysely'
+import type { Selectable, Updateable } from 'kysely'
 import { cookies } from 'next/headers'
 import { checkSecrets, countAttempt, useCode } from './attempts'
 import { requireUser } from './check'
 import { readNewKey, readNewPassword } from './credentials'
 import { writeEvent } from './events'
 import { hashPassword } from './password'
-import { seal } from './secret-box'
+import { seal, unseal } from './secret-box'
 import { hashToken } from './session'
 import { sessionCookie } from './session-cookie'
 
@@ -18,19 +18,23 @@ export type AccountAnswer =
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? '')
 
-/** Stores what `make` gives once the present password and code are right, and signs every other device out. */
+/**
+ * Stores what `make` gives once the present password and code are right, and signs every other device out. Null from
+ * `make` refuses the new values.
+ */
 async function change(
   id: string,
   form: FormData,
   kind: 'password_changed' | 'authenticator_changed',
-  make: () => Promise<Updateable<Users>>
+  make: (user: Selectable<Users>) => Promise<Updateable<Users> | null>
 ): Promise<AccountAnswer> {
   const attempt = await countAttempt(id)
   if (!attempt) return { ok: false, error: 'locked' }
   const user = await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow()
   const step = await checkSecrets(user, field(form, 'currentPassword'), field(form, 'currentCode'))
   if (step !== null) {
-    const changes = await make()
+    const changes = await make(user)
+    if (!changes) return { ok: false, error: 'codeWrong' }
     const present = hashToken((await cookies()).get(sessionCookie)?.value ?? '')
     const done = await db.transaction().execute(async (trx) => {
       if (!(await useCode(trx, user, step, attempt.address))) return false
@@ -58,5 +62,8 @@ export async function changeAuthenticator(_: AccountAnswer, form: FormData): Pro
   const authenticator = readNewKey(form)
   if (!authenticator.ok) return authenticator
   const { key, step } = authenticator
-  return change(id, form, 'authenticator_changed', async () => ({ totp_secret: seal(key), totp_last_step: step }))
+  return change(id, form, 'authenticator_changed', async (user) =>
+    // The stored key again would shut nobody out who has seen it.
+    key.equals(unseal(user.totp_secret!)) ? null : { totp_secret: seal(key), totp_last_step: step }
+  )
 }

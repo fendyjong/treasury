@@ -211,6 +211,9 @@ test('a signed-in user changes their password and their authenticator', async ({
   // The code of the next step: that of the present one is used up.
   await send(codeAt(fromBase32(old.key)!, stepAt() + 1))
   await expect(other.getByText('Tersimpan.')).toBeVisible()
+  // The key that is stored now is not offered a second time.
+  await expect(other.locator('input[name=key]')).toHaveCount(0)
   await page.reload()
   await expect(page).toHaveURL('/account')
+  expect(await other.locator('input[name=key]').inputValue()).not.toBe(key)
 })

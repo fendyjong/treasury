@@ -100,6 +100,20 @@ test('a new authenticator is stored with the step of its code, and the password 
   expect(await events()).toEqual([['authenticator_changed', budi, budi, null]])
 })
 
+test('the key that is stored already is refused, and nothing changes', async () => {
+  expect(await toAuthenticator()).toEqual({ ok: true })
+  const other = await secondDevice()
+  const before = await row()
+  // The code of the next step: that of the present one is used up.
+  const code = codeAt(own, stepAt() + 1)
+  expect(await toAuthenticator({ currentCode: code, code })).toEqual(refused('codeWrong'))
+  expect(await row()).toEqual(before)
+  expect(await attempts()).toEqual([{ user_id: budi, address: '10.0.0.1', attempts: 1 }])
+  setCookie('session', other)
+  expect(await currentUser()).toMatchObject({ id: budi })
+  expect(await events()).toEqual([['authenticator_changed', budi, budi, null]])
+})
+
 test.each([
   ['password', toPassword],
   ['authenticator', toAuthenticator],
