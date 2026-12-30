@@ -334,6 +334,7 @@ test.each([
   ['noCredits', 'ask.noCredits'],
   ['busy', 'ask.busy'],
   ['noProvider', 'ask.noProvider'],
+  ['cannotRead', 'file.cannotRead'],
   ['failed', 'ask.failed'],
 ] as const)('the error %s of a request is %s; the calls before it are paid for', async (error, expected) => {
   script(taxpayers, { error })
