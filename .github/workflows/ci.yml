@@ -82,6 +82,7 @@ jobs:
       - name: Real-data guard
         run: node scripts/check-real-data.mjs --commits "$RANGE"
 
+  # audit and codeql also run weekly, from weekly.yml. Change them in both files.
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10

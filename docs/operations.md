@@ -192,7 +192,7 @@ A backup holds the database and the stored files. One is made for each place soo
 the server was off. Each place keeps every backup of the last 30 days, one for each of the last 12 months, and one for each year
 for ever. Once a month the newest backup of each place is restored into a database of its own and looked at.
 
-- **Make one now**, before something big such as an import: `ops/compose.sh exec backup bash run.sh home`, and the same with
+- **Make one now**, before something big: `ops/compose.sh exec backup bash run.sh home`, and the same with
   `cloud`.
 - **Try one now:** `ops/compose.sh exec backup bash verify.sh home`.
 - **List them:** `ops/compose.sh run --rm --no-deps backup bash lib.sh home snapshots`. This works on a new server too,
