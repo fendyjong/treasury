@@ -602,6 +602,7 @@ index 488b95b..e942ff0 100644
 - Create: `src/modules/assets/assets.ts`
 - Create: `src/modules/assets/test-support.ts`
 - Modify: `src/modules/books/test-support.ts`
+- Modify: `src/modules/books/ledger.ts`
 
 **Interfaces:**
 - Depends: 1
@@ -626,7 +627,11 @@ Run at the same time: `npm test -- src/modules/assets src/modules/books/entries.
 
 `git add src && git commit -m "feat: the record of an asset and its sealed history (#19)"`
 
-- [ ] **Step 4: The breaks**
+- [ ] **Step 4: Amended after the review of this task**
+
+These hold in place of the code below. `src/modules/books/ledger.ts` exports `taxpayersInReach(): Promise<string[]>`, the ids, by name, of the taxpayers that `booksToEnter` asks about; `booksToEnter` and `ownersToView` both use it, and the query stands once. `assetOf` gives an unreadable version `record: null` with a type that says so (`?? null`, not `!`). The test of two saves at once holds both up at the lock. The test of the right to change drops the assertion on what the helper returned.
+
+- [ ] **Step 5: The breaks**
 
 In `assets.ts`, one at a time, each making `assets.test.ts` fail: leave `saved_by` out of `fingerprintOf`; leave `taxpayer_id` out of `sealOf`; let `isWhole` ignore the seal; drop `next <= asset.current_version`; drop `broken` from what `saveAsset` stores; use `asset.current_version + 1` as the next version; ask `assets.asset.view` in `saveAsset`; drop `forUpdate()`; compare `year` without `day`.
 
