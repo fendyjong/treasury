@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, Postgres, Vitest, Playwright. New: `write-excel-file` 4.1.24, and for tests `read-excel-file` 9.3.33.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/8#issuecomment-8006137042 (version 10, amendment 1 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/8#issuecomment-8006137042 (version 11, amendments 1 and 2 included)
 
 ## Global Constraints
 
@@ -17,7 +17,7 @@
 - Spec mismatch: the spec says (§4) that #19's cost, amount and assessed value are brought to the form with exactly two decimals; the code has them in that form already (src/modules/books/money.ts:16 for the first two, src/modules/assets/assets.ts:77 for the third, which `parseAmount` wrote); the plan follows the code and converts nothing.
 - Spec decision: §5 gives each column a width that fits its longest cell. The lines on top of each sheet stand in the first column and are up to about 100 characters long, so read to the letter that column is as wide, and the figures of the months start beyond the edge of a phone's screen. A note of an asset may have 5000 characters, and a column of the file format is at most 255 wide. — decided: the width fits the longest cell of the table, its head included, and is at most 255 (brainstormer, from §5's own reason; amendment 1, v10)
 - Spec decision: §6 lists an archived account only when it has a tax line or movement in the year. An archived account of assets or debts without a line, which still has a balance but did not move in that year, is in the file (§4) and not on the page, so nobody can leave it out while looking at that year; only on the page of a year in which it moved. Either as written, or listed too while its balance at the end of the year is not zero. — decided: listed too while its balance at the end of the year is not zero; what counts as unassigned does not change (brainstormer, from the owner's ruling of 2026-12-30 on #8; amendment 1, v10)
-- Spec decision: §4 says that `figures` gives two things, `file` and `left`. The page (§6) also needs to know which accounts moved in the year or still have a balance, for an archived account of assets or debts without a line; neither of the two says it, and the code has no exported function that does (`movements` in src/modules/books/reports.ts is its own). Either a third thing from `figures`, or a function of its own that makes the same sums a second time. Recommended, and what the code below does: a third thing, `accounts`, for the page alone; nothing of it reaches the file. — decided: open
+- Spec decision: §4 says that `figures` gives two things, `file` and `left`. The page (§6) also needs to know which accounts moved in the year or still have a balance, for an archived account of assets or debts without a line; neither of the two says it, and the code has no exported function that does (`movements` in src/modules/books/reports.ts is its own). Either a third thing from `figures`, or a function of its own that makes the same sums a second time. Recommended, and what the code below does: a third thing, `accounts`, for the page alone; nothing of it reaches the file. — decided: the third thing, `accounts`: for each account the user may view, whether it moved in the year and whether its balance at the end of the year is not zero; nothing of it reaches the file (brainstormer, from §6 and amendment 1; amendment 2, v11)
 - The repository is public: invented examples only. No real name, figure or path of a private file in code, tests, commits or reports.
 - No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`.
 - These figures go into a tax return. The expected numbers in the tests are worked out by hand from the spec's rules, never taken from what the code returns. When a test and the code differ, work the number out again from the spec; never change the number to what came out.
@@ -1069,8 +1069,8 @@ async function leftOutOf(accounts: Counted[], sums: Map<string, Sums>, zone: str
 /**
  * The figures of a person's tax reports for a year, from the entries the signed-in user may see: `file` for the
  * spreadsheet, `left` for the accounts that do not count, which are in no figure of the file, and `accounts` for the
- * choice of the lines, with the sum of the year of each that has movement. Null for a user who may not have them, and
- * while there is nothing to make them from.
+ * page alone: each account with its line, its sum of the year or null without movement, and whether it still has a
+ * balance. Null for a user who may not have them, and while there is nothing to make them from.
  */
 export async function figures(taxpayer: string, year: string) {
   if (!(await maySeeTax(taxpayer))) return null
@@ -1148,16 +1148,13 @@ export async function figures(taxpayer: string, year: string) {
       hidden: await hiddenCount({ taxpayer, to: `${year}-12-31` }),
     },
     left: await leftOutOf(accounts, sums, books.zone),
-    accounts: accounts
-      .filter(
-        (account) => !account.archived_at || account.line !== null || movedOf(account) !== null || stands(account)
-      )
-      .map((account) => ({
-        account,
-        line: account.line,
-        isUnassigned: isUnassigned(account),
-        moved: movedOf(account),
-      })),
+    accounts: accounts.map((account) => ({
+      account,
+      line: account.line,
+      isUnassigned: isUnassigned(account),
+      moved: movedOf(account),
+      stands: stands(account),
+    })),
   }
 }
 
@@ -1312,10 +1309,16 @@ test('the months, and the income and costs of the year', async () => {
   // The archived one with movement is listed; the one without is not counted. 4100, 4200, 4300 and 5000.
   expect(byCode(seen.file.unassigned.rows)).toEqual([['4200', '70.00'], ['4300', '5.00']]) // prettier-ignore
   expect(seen.file.unassigned.count).toBe(4)
-  const shown = seen.accounts.map(({ account }) => account.code)
-  expect(shown).toContain('4300')
-  expect(shown).not.toContain('4400')
-  expect(shown).not.toContain('3000')
+  const about = (code: string) => {
+    const found = seen.accounts.find(({ account }) => account.code === code)
+    return found && [found.moved, found.stands, found.isUnassigned]
+  }
+  expect(about('4300')).toEqual(['5.00', false, true])
+  expect(about('4400')).toEqual([null, false, true])
+  expect(about('1210')).toEqual(['12.00', true, false])
+  // Withheld and paid over: it moved, and nothing is left.
+  expect(about('2100')).toEqual(['0.00', false, false])
+  expect(about('3000')).toBeUndefined()
 
   // 390 + 1000 - 150 - 360 - 40 + 500.25 + 70 - 20 + 5
   expect(assetsOf(seen)).toEqual([['cash 1000', '1395.25', '1395.25'], ['rest 1210', '12.00', '12.00']]) // prettier-ignore
@@ -2509,7 +2512,11 @@ export default async function TaxpayerTaxPage({ params, searchParams }: Props) {
   const asked = (await searchParams).year
   const isYear = typeof asked === 'string' && /^\d{4}$/.test(asked) && asked >= '1900' && asked <= current
   const year = isYear ? asked : current
-  const { file, left, accounts } = (await figures(taxpayer, year))!
+  const { file, left, accounts: all } = (await figures(taxpayer, year))!
+  // An archived one only while there is something to say about it.
+  const accounts = all.filter(
+    ({ account, line, moved, stands }) => !account.archived_at || line !== null || moved !== null || stands
+  )
   const download = await fileOf(file, { name, country, currency, zone }, year)
   const show = amountFormat(await getLocale(), currency)
   const tBooks = await getTranslations('books')
@@ -2930,7 +2937,7 @@ Run at the same time: `npm test -- "src/app/(app)"`, `npm run lint`, and, one af
 | Break | Test that must fail |
 |---|---|
 | the page without the list of `left` | `tax.test.tsx`: the accounts left out are on the page |
-| `figures.ts`: the accounts for the page without `stands` | `tax.test.tsx`: the accounts come by code |
+| the page's accounts without `stands` | `tax.test.tsx`: the accounts come by code |
 | `fileOf` does not catch | `tax.test.tsx`: when the file cannot be made |
 | `mayEdit: true` for every account | `tax.test.tsx`: a user sees and changes only what they may |
 | the year taken without the check against the current one | `tax.test.tsx`: the year of an address |
