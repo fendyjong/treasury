@@ -10,6 +10,7 @@ What a taxpayer owns: the record that describes each asset, what the journal say
 - The assessed value is an optional figure per asset and year. It is shown beside the cost and never booked. (ruled 2026-12-24, #7)
 - Every change to an asset's record is kept as a version, and each version carries a fingerprint of the one before it. Nothing is overwritten or deleted. (ruled 2026-12-24, #19)
 - The payments made for an asset are recorded, and the receipt can be kept with the payment. (ruled 2026-12-24, #19)
+- The place of an asset is shown as two numbers, with a link that opens Google Maps in the user's own browser. The server sends nothing to Google and no map is drawn inside treasury. (ruled 2026-12-30, #19)
 
 ## How it is built
 

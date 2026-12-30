@@ -1,0 +1,92 @@
+{
+  "title": "Orang dan perubahan",
+  "users": {
+    "add": "Tambah pengguna",
+    "displayName": "Nama",
+    "username": "Nama pengguna",
+    "usernameInvalid": "Nama pengguna harus 3 sampai 32 karakter: a-z, 0-9, titik, garis bawah, atau tanda hubung.",
+    "usernameTaken": "Nama pengguna sudah dipakai.",
+    "propose": "Ajukan",
+    "offOn": "Nonaktifkan atau aktifkan pengguna",
+    "off": "Nonaktifkan",
+    "on": "Aktifkan",
+    "switchedOff": "Dinonaktifkan",
+    "notFound": "Pengguna tidak ditemukan.",
+    "alreadySo": "Pengguna ini sudah dalam keadaan itu.",
+    "self": "Anda tidak dapat memilih diri sendiri.",
+    "alreadyOpen": "Permintaan yang sama masih berjalan.",
+    "kept": "Wajib pajak yang Anda kelola",
+    "access": "Akses",
+    "makeCode": "Buat kode penyiapan",
+    "codeOnce": "Kode untuk {name}: {code}. Hanya ditampilkan sekali dan berlaku 7 hari. Sampaikan langsung kepada orangnya."
+  },
+  "successor": {
+    "title": "Penerus Anda",
+    "hint": "Jika Anda dinonaktifkan, penerus Anda mengambil alih pembukuan yang Anda kelola dan rekening milik Anda.",
+    "of": "Anda adalah penerus dari",
+    "none": "Belum ditentukan",
+    "save": "Simpan",
+    "reminder": "Anda belum memiliki penerus. Tentukan sekarang."
+  },
+  "requests": {
+    "title": "Permintaan",
+    "waiting": "Menunggu jawaban Anda",
+    "aboutYou": "Tentang Anda",
+    "yours": "Permintaan Anda",
+    "none": "Tidak ada permintaan.",
+    "approve": "Setujui",
+    "refuse": "Tolak",
+    "withdraw": "Batalkan",
+    "object": "Saya keberatan",
+    "objectHint": "Keberatan Anda ditunjukkan kepada orang yang dapat menyetujui. Jika tidak ada yang menjawab, keberatan Anda menghentikan permintaan ini.",
+    "objectAlone": "Tidak ada orang lain yang dapat menyetujui. Keberatan Anda langsung menghentikan permintaan ini.",
+    "objected": "{name} keberatan.",
+    "count": "{approved} dari {needed} persetujuan",
+    "until": "Sampai {date}",
+    "unanswered": "Belum ada yang menjawab. Berlaku paling lambat pada {date}, atau lebih cepat jika ada yang menyetujui, kecuali ada yang menolak atau orangnya keberatan.",
+    "nobodyAsked": "Tidak ada orang lain yang dapat menyetujui. Berlaku pada {date}, kecuali orangnya keberatan.",
+    "closed": "Permintaan ini sudah selesai.",
+    "failed": "Terjadi kesalahan dan tidak ada yang disimpan. Coba lagi.",
+    "done": "Sudah berlaku.",
+    "sent": "Permintaan sudah dibuat. Kelanjutannya ada di halaman Permintaan.",
+    "nobody": "Belum ada orang yang dapat menyetujui ini.",
+    "notice": "{count} permintaan menunggu jawaban Anda.",
+    "offNotice": "Ada permintaan untuk menonaktifkan akun Anda."
+  },
+  "kinds": {
+    "user_add": "{proposer} ingin menambahkan {person} ({username}) ke {household}.",
+    "user_off": "{proposer} ingin menonaktifkan {person} ({username}){shown, select, yes { dari {household}} other {}}.",
+    "user_on": "{proposer} ingin mengaktifkan kembali {person} ({username}){shown, select, yes { dari {household}} other {}}.",
+    "household_join": "{proposer} ingin pindah ke {household}.",
+    "household_join_own": "Anda ingin pindah ke rumah tangga {username}.",
+    "household_delete": "{proposer} ingin menghapus {shown, select, yes {rumah tangga {household}} other {sebuah rumah tangga kosong}}.",
+    "taxpayer_hand_over": "{proposer} ingin menyerahkan pembukuan yang dikelolanya kepada {person} ({username}) di rumah tangga {shown, select, yes {{household}} other {lain}}."
+  },
+  "move": {
+    "title": "Pindah rumah tangga",
+    "start": "Mulai rumah tangga sendiri",
+    "name": "Nama rumah tangga",
+    "join": "Minta bergabung dengan rumah tangga lain",
+    "joinWho": "Nama pengguna seseorang di sana",
+    "alone": "Rumah tangga ini sudah milik Anda sendiri.",
+    "sameHousehold": "Orang ini sudah serumah tangga dengan Anda.",
+    "confirm": "Saya mengerti: catatan wajib pajak saya sendiri dan pembukuannya ikut pindah, yang lain tetap di rumah tangga lama.",
+    "confirmNeeded": "Centang kotaknya terlebih dahulu.",
+    "empty": "Rumah tangga kosong",
+    "emptyOne": "Dibuat pada {date}",
+    "delete": "Ajukan penghapusan"
+  },
+  "households": {
+    "inUse": "Masih ada sesuatu yang disimpan untuk rumah tangga ini, sehingga belum dapat dihapus."
+  },
+  "handOver": {
+    "title": "Serahkan wajib pajak",
+    "to": "Kepada (nama pengguna)",
+    "own": "Ini catatan orang itu sendiri",
+    "confirm": "Saya mengerti: setelah ini pengelola baru yang memutuskan siapa yang boleh melihat pembukuan ini, dan saya sendiri tidak lagi melihatnya. Rekening yang saya miliki tetap milik saya.",
+    "hint": "Kepada orang di rumah tangga Anda, ini langsung berlaku. Kepada orang di rumah tangga lain, orang-orang terkait harus menyetujuinya dahulu; jika tidak ada yang dapat menyetujui, ini langsung berlaku.",
+    "waits": "Permintaan ini menunggu persetujuan.",
+    "hasOwn": "Orang ini sudah memiliki catatan sendiri.",
+    "submit": "Serahkan"
+  }
+}

@@ -1,0 +1,405 @@
+import { loadMessages } from '@/i18n/messages'
+import { addGrant, addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
+import { makeAsset } from '@/modules/assets/test-support'
+import { removeAccount } from '@/modules/books/accounts'
+import { cancelEntry, saveEntry } from '@/modules/books/entries'
+import {
+  accountId,
+  addPrivateCash,
+  enter,
+  enterWith,
+  fieldsOf,
+  openBooksOfKeeper,
+  type Lines,
+} from '@/modules/books/test-support'
+import { NextIntlClientProvider } from 'next-intl'
+import { randomUUID } from 'node:crypto'
+import type { ReactNode } from 'react'
+import { prerenderToNodeStream } from 'react-dom/static'
+import { beforeEach, expect, test, vi } from 'vitest'
+import AccountPage from './[taxpayer]/accounts/[account]/page'
+import AccountsPage from './[taxpayer]/accounts/page'
+import EntryPage from './[taxpayer]/entries/[entry]/page'
+import NewEntryPage from './[taxpayer]/entries/new/page'
+import TaxpayerBooksPage from './[taxpayer]/page'
+import ReportPage from './[taxpayer]/reports/[report]/page'
+import HouseholdBooksPage from './household/page'
+import BooksPage from './page'
+
+vi.mock('next/headers', () => import('@/modules/access/test-support'))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/modules/access/test-support')),
+  notFound: () => {
+    throw new Error('not found')
+  },
+}))
+vi.mock('next/cache', () => ({ refresh: vi.fn() }))
+vi.mock('next-intl/server', () => import('@/modules/books/test-support'))
+
+const DENIED = 'You do not have access.'
+const CLOSED = 'The books are not open yet.'
+
+let household: string
+let keeper: string
+let owner: string
+let other: string
+let taxpayer: string
+
+beforeEach(async () => {
+  ;({ household, keeper, owner, other, taxpayer } = await openBooksOfKeeper())
+})
+
+/** The page as text: some of its components are async, which `renderToStaticMarkup` cannot wait for. */
+async function render(page: Promise<ReactNode>) {
+  const content = await page
+  const { prelude } = await prerenderToNodeStream(
+    <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
+      {content}
+    </NextIntlClientProvider>
+  )
+  let html = ''
+  for await (const chunk of prelude) html += chunk
+  return html.replaceAll('<!-- -->', '').replaceAll('\u00a0', ' ')
+}
+
+type Address = Record<string, string>
+const list = () => render(BooksPage())
+const books = (of = taxpayer, address: Address = {}) =>
+  render(TaxpayerBooksPage({ params: Promise.resolve({ taxpayer: of }), searchParams: Promise.resolve(address) }))
+const newEntry = (of = taxpayer) => render(NewEntryPage({ params: Promise.resolve({ taxpayer: of }) }))
+const entryPage = (entry: string, of = taxpayer) =>
+  render(EntryPage({ params: Promise.resolve({ taxpayer: of, entry }) }))
+const accounts = (of = taxpayer) => render(AccountsPage({ params: Promise.resolve({ taxpayer: of }) }))
+const account = (id: string, address: Address = {}, of = taxpayer) =>
+  render(
+    AccountPage({ params: Promise.resolve({ taxpayer: of, account: id }), searchParams: Promise.resolve(address) })
+  )
+const report = (name: string, address: Address = {}, of = taxpayer) =>
+  render(
+    ReportPage({ params: Promise.resolve({ taxpayer: of, report: name }), searchParams: Promise.resolve(address) })
+  )
+const combined = (address: Address = {}) => render(HouseholdBooksPage({ searchParams: Promise.resolve(address) }))
+
+const give = (to_user_id: string, actions: string[], record_id?: string, given_by = keeper) =>
+  addGrant(
+    { to_user_id, given_by, taxpayer_id: taxpayer, ...(record_id && { record_kind: 'books.account', record_id }) },
+    actions
+  )
+const sale = (date = '2026-03-01', amount = 5) =>
+  enter(taxpayer, date, [
+    ['1000', amount],
+    ['4000', -amount],
+  ])
+const contains = (html: string, texts: string[]) => {
+  for (const text of texts) expect(html).toContain(text)
+}
+
+test('the list has each taxpayer with household and currency, or says that there are none', async () => {
+  const closed = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  contains(await list(), [
+    `href="/books/${taxpayer}">Toko Contoh</a> · Rumah Contoh · IDR`,
+    `href="/books/${closed}">Warung Contoh</a> · Rumah Contoh · ${CLOSED}`,
+    'href="/books/household"',
+  ])
+  await signInAs(other)
+  expect(await list()).toContain('There are no books to show yet.')
+  expect(await combined()).toContain('There are no books to show yet.')
+})
+
+test('books that are not open offer the form to whoever may open them, with the currency of the country', async () => {
+  const closed = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  const html = await books(closed)
+  expect(html).toMatch(/<input[^>]* name="currency"[^>]* value="IDR"/)
+  const others = () => [
+    newEntry(closed),
+    entryPage(randomUUID(), closed),
+    accounts(closed),
+    account(randomUUID(), {}, closed),
+    report('cash-flow', {}, closed),
+  ]
+  for (const page of await Promise.all(others())) expect(page).toContain(CLOSED)
+
+  await signInAs(other)
+  for (const page of await Promise.all([books(closed), ...others()])) expect(page).toContain(DENIED)
+  await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: closed }, ['access.taxpayer.view'])
+  const seen = await books(closed)
+  expect(seen).toContain(CLOSED)
+  expect(seen).not.toContain('name="currency"')
+})
+
+test('the currency can be corrected until there is an entry', async () => {
+  expect(await books()).toContain('name="currency"')
+  await sale()
+  expect(await books()).not.toContain('name="currency"')
+})
+
+test('a taxpayer, entry, account or report the user may not see, and an id that is none, are denied', async () => {
+  const entry = await sale()
+  const cash = await accountId(taxpayer, '1000')
+  for (const id of ['x', randomUUID()])
+    for (const page of [books(id), newEntry(id), accounts(id), report('cash-flow', {}, id), entryPage(id), account(id)])
+      expect(await page).toContain(DENIED)
+  await signInAs(other)
+  const all = () => [books(), newEntry(), accounts(), entryPage(entry), account(cash), report('balance-sheet')]
+  for (const page of await Promise.all(all())) {
+    expect(page).toContain(DENIED)
+    expect(page).not.toContain('Contoh')
+  }
+  // The books alone open, and nothing in them.
+  await give(other, ['access.taxpayer.view'])
+  const [own, ...rest] = await Promise.all(all())
+  expect(own).toContain('Toko Contoh')
+  expect(own).not.toMatch(/href="\/books\//)
+  expect(own).not.toContain('No entries yet.')
+  for (const page of rest) expect(page).toContain(DENIED)
+  await expect(report('trial-balance')).rejects.toThrow('not found')
+})
+
+test('nobody signed in is sent to the sign-in page', async () => {
+  newBrowser()
+  const id = randomUUID()
+  for (const page of [
+    () => list(),
+    () => books(),
+    () => newEntry(),
+    () => entryPage(id),
+    () => accounts(),
+    () => account(id),
+    () => report('x'),
+    () => combined(),
+  ])
+    await expect(page()).rejects.toThrow('redirect to /sign-in')
+})
+
+test('the journal lists entries, marks a cancelled one, counts what is hidden and links to the pages', async () => {
+  const entry = await sale()
+  await cancelEntry(taxpayer, await sale('2026-03-02', 7), 1)
+  await addPrivateCash(taxpayer, owner)
+  await give(owner, ['books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  await enter(taxpayer, '2026-03-03', [
+    ['1900', 9],
+    ['4000', -9],
+  ])
+  await signInAs(keeper)
+
+  const html = await books()
+  contains(html, [
+    `href="/books/${taxpayer}/entries/${entry}">1</a>`,
+    'IDR 5.00',
+    '1 entry is not shown because of an account you may not see.',
+    `href="/books/${taxpayer}/entries/new"`,
+    `href="/books/${taxpayer}/accounts"`,
+    `href="/books/${taxpayer}/reports/balance-sheet"`,
+    `href="/books/${taxpayer}/reports/profit-loss"`,
+    `href="/books/${taxpayer}/reports/cash-flow"`,
+  ])
+  expect(html.match(/>Cancelled</g)).toHaveLength(1)
+  expect(html).not.toContain('IDR 9.00')
+  const narrowed = await books(taxpayer, { from: '2026-03-02', to: '2026-03-02' })
+  expect(narrowed).toContain('IDR 7.00')
+  expect(narrowed).not.toContain('IDR 5.00')
+  expect(narrowed).not.toContain('not shown')
+})
+
+test('pages of the journal keep their dates', async () => {
+  for (let one = 0; one < 51; one++) await sale()
+  const first = await books(taxpayer, { from: '2026-01-01' })
+  expect(first).toContain('href="?from=2026-01-01&amp;page=2">Next</a>')
+  expect(first).not.toContain('>Previous</a>')
+  const second = await books(taxpayer, { from: '2026-01-01', page: '2' })
+  expect(second).toContain('href="?from=2026-01-01&amp;page=1">Previous</a>')
+  expect(second).not.toContain('>Next</a>')
+})
+
+test('the form of a new entry offers the accounts to post to that are not archived', async () => {
+  await sale()
+  await removeAccount(taxpayer, await accountId(taxpayer, '4000'))
+  await addPrivateCash(taxpayer, owner)
+  const html = await newEntry()
+  expect(html).toMatch(/<input[^>]* type="date"[^>]* name="date"[^>]* value="\d{4}-\d{2}-\d{2}"/)
+  expect(html.match(/<select/g)).toHaveLength(2)
+  expect(html).toContain('>1000 Cash</option>')
+  for (const text of ['4000 Income', 'Kas Siti']) expect(html).not.toContain(text)
+})
+
+test('the page of an entry shows its versions, and the form with the current one', async () => {
+  const entry = await sale()
+  await cancelEntry(taxpayer, entry, 1)
+  const cancelled = await entryPage(entry)
+  contains(cancelled, ['Version 2, Budi Contoh', 'Version 1, Budi Contoh', 'Restore and save', '1000 Cash'])
+  expect(cancelled).not.toContain('Cancel entry')
+  expect(cancelled.indexOf('Version 2')).toBeLessThan(cancelled.indexOf('Version 1'))
+  expect(cancelled).toContain('name="version" value="2"')
+
+  const second = await entryPage(await sale('2026-03-01', 1500000))
+  contains(second, ['>Save<', 'Cancel entry', 'value="1500000.00"', 'IDR 1,500,000.00'])
+  await give(other, ['books.entry.view', 'books.account.view'])
+  await signInAs(other)
+  const seen = await entryPage(entry)
+  expect(seen).toContain('Version 1, Budi Contoh')
+  expect(seen).not.toContain('<form')
+})
+
+test('the list of accounts has a form for whoever may add one', async () => {
+  contains(await accounts(), ['>Cash</a>', 'Assets · Cash or bank', 'aria-label="Add account"'])
+  await give(other, ['books.account.view'], await accountId(taxpayer, '1100'))
+  await signInAs(other)
+  const html = await accounts()
+  expect(html).toContain('>Bank</a>')
+  expect(html).not.toContain('>Cash</a>')
+  expect(html).not.toContain('<form')
+})
+
+test('an account page has the forms its user may use, and links to entries they may open', async () => {
+  const cash = await accountId(taxpayer, '1000')
+  const entry = await sale()
+  const own = await account(cash)
+  contains(own, [`/entries/${entry}">1</a>`, 'IDR 5.00', 'aria-label="Private"', '>Remove<', 'Give access'])
+  expect(own).toContain('aria-label="1000 Cash"')
+  expect(own).not.toContain('name="flow"')
+  const income = await account(await accountId(taxpayer, '4000'))
+  expect(income).toContain('name="flow"')
+  expect(income).not.toContain('aria-label="Private"')
+
+  await give(other, ['books.account.view'], cash)
+  expect(await account(cash)).toMatch(/<button[^>]* aria-label="Take back: Wati Contoh"/)
+  await signInAs(other)
+  const seen = await account(cash)
+  expect(seen).toContain('IDR 5.00')
+  for (const text of [`/entries/${entry}`, 'aria-label="Private"', '>Remove<', 'Give access', 'name="code"'])
+    expect(seen).not.toContain(text)
+  expect(await account(await accountId(taxpayer, '4000'))).toContain(DENIED)
+  // Seeing every account on an entry is not yet seeing entries.
+  await give(other, ['books.account.view'])
+  expect(await account(cash)).not.toContain(`/entries/${entry}`)
+})
+
+test('an archived account can be used again, and the hidden count of a ledger goes back to the beginning', async () => {
+  const income = await accountId(taxpayer, '4000')
+  await addPrivateCash(taxpayer, owner)
+  await give(owner, ['books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  await enter(taxpayer, '2025-03-01', [
+    ['1900', 9],
+    ['4000', -9],
+  ])
+  await signInAs(keeper)
+  await sale()
+  const html = await account(income, { from: '2026-01-01' })
+  contains(html, ['1 entry is not shown', '>Remove<'])
+  await removeAccount(taxpayer, income)
+  const archived = await account(income)
+  contains(archived, ['>Archived<', '>Use again<'])
+  expect(archived).not.toContain('>Remove<')
+})
+
+test('somebody with one private account sees it and its ledger, and no journal and no reports', async () => {
+  const cash = await addPrivateCash(taxpayer, owner)
+  await give(owner, ['books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  await enter(taxpayer, '2026-03-01', [
+    ['1900', 9],
+    ['4000', -9],
+  ])
+  await give(other, ['books.account.view'], cash, owner)
+  await signInAs(other)
+  expect(await list()).toContain('Toko Contoh')
+  expect(await account(cash)).toContain('IDR 9.00')
+  const own = await books()
+  expect(own).toContain(`href="/books/${taxpayer}/accounts"`)
+  for (const text of ['/entries', '/reports', 'IDR 9.00']) expect(own).not.toContain(text)
+  expect(await report('balance-sheet')).toContain(DENIED)
+})
+
+test('each report shows its figures, its dates and what is hidden', async () => {
+  await sale('2025-03-01', 3)
+  await sale()
+  const dates = { from: '2026-01-01', to: '2026-12-31', asOf: '2026-12-31' }
+  const sheet = await report('balance-sheet', dates)
+  contains(sheet, ['Balance sheet: Toko Contoh', '1000 Cash', 'IDR 8.00', 'Result so far', 'name="asOf"'])
+  expect(sheet).not.toContain('name="from"')
+  const result = await report('profit-loss', dates)
+  contains(result, ['4000 Income', 'IDR 5.00', '>Result<', 'name="from"', 'value="2026-12-31"'])
+  expect(result).not.toContain('IDR 8.00')
+  contains(await report('cash-flow', dates), ['Cash at the start', 'IDR 3.00', 'Net change', 'IDR 5.00', 'IDR 8.00'])
+
+  const cash = await accountId(taxpayer, '1000')
+  await give(other, ['books.report.view'])
+  await signInAs(other)
+  await give(other, ['books.account.view'], cash)
+  contains(await report('cash-flow', dates), ['2 entries are not shown'])
+  contains(await report('profit-loss', dates), ['1 entry is not shown'])
+})
+
+test('the combined view has a column for each taxpayer and the report that was chosen', async () => {
+  await sale()
+  const html = await combined({ asOf: '2026-12-31' })
+  contains(html, ['>Toko Contoh</th>', '>Total</th>', '>Assets</td>', '>Result so far</td>', 'IDR 5.00', 'name="asOf"'])
+  const flow = await combined({ report: 'cash-flow', from: '2026-01-01', to: '2026-12-31' })
+  contains(flow, ['>Operating</td>', '>Cash at the end</td>', 'name="from"'])
+  expect(flow).toMatch(/<option value="cash-flow" selected="">/)
+  expect(await combined({ report: 'x', asOf: '2026-12-31' })).toBe(html)
+})
+
+test('what touches a private account is counted, named hidden, and linked for nobody else', async () => {
+  const cash = await accountId(taxpayer, '1000')
+  await addPrivateCash(taxpayer, owner)
+  await give(owner, [
+    'books.account.post',
+    'books.account.view',
+    'books.entry.create',
+    'books.entry.edit',
+    'books.entry.view',
+  ])
+  await signInAs(owner)
+  const transfer = await enter(taxpayer, '2026-03-01', [
+    ['1000', 7],
+    ['1900', -7],
+  ])
+  const moved = await enter(taxpayer, '2026-03-02', [
+    ['1900', 5],
+    ['4000', -5],
+  ])
+  const lines: [string, number][] = [
+    ['1000', 5],
+    ['4000', -5],
+  ]
+  await saveEntry(await fieldsOf(taxpayer, '2026-03-02', lines, { entry: moved, version: 1 }))
+  await signInAs(keeper)
+
+  expect(await combined({ asOf: '2026-12-31' })).toContain('1 entry is not shown')
+  const page = await entryPage(moved)
+  expect(page).toContain('This version touches an account you may not see.')
+  expect(page).not.toContain('Kas Siti')
+  const ledger = await account(cash)
+  contains(ledger, ['IDR 7.00', `/entries/${moved}`])
+  expect(ledger).not.toContain(`/entries/${transfer}`)
+})
+
+test('the page of an entry links the asset of a line and has the files, and tells nobody else', async () => {
+  const asset = await makeAsset(taxpayer, keeper)
+  const lines: Lines = [
+    ['1500', 5, asset],
+    ['1000', -5],
+  ]
+  const entry = await enterWith(taxpayer, '2026-03-01', lines)
+  const html = await entryPage(entry)
+  // In the current version and in the timeline.
+  expect(html.split(`href="/books/${taxpayer}/assets/${asset}">Tanah Contoh (2020)</a>`)).toHaveLength(3)
+  expect(html).toContain(`<input type="hidden" name="asset" value="${asset}"/>`)
+  expect(html).toContain('Add a photo or a file')
+
+  expect(await newEntry()).toContain('name="asset"')
+
+  // Who may only see the entry gets its files without the way to add one.
+  await give(other, ['books.entry.view', 'books.account.view'])
+  await signInAs(other)
+  expect(await entryPage(entry)).not.toContain('Add a photo or a file')
+
+  await give(other, ['books.entry.create', 'books.entry.edit', 'books.account.post'])
+  const theirs = await entryPage(entry)
+  expect(theirs).toContain('name="position"')
+  for (const sign of [asset, 'Tanah Contoh', 'name="asset"', '>Asset<']) expect(theirs).not.toContain(sign)
+  expect(await newEntry()).not.toContain('name="asset"')
+})

@@ -1,0 +1,17 @@
+{
+  "appName": "Treasury",
+  "nav": {
+    "home": "Beranda",
+    "households": "Rumah tangga",
+    "books": "Pembukuan",
+    "assets": "Aset",
+    "documents": "Dokumen",
+    "tax": "Pajak",
+    "assistant": "Asisten",
+    "open": "Buka navigasi",
+    "close": "Tutup navigasi"
+  },
+  "notAvailableYet": "Belum tersedia",
+  "language": "Bahasa",
+  "backupStale": "Pencadangan bermasalah. Cadangan baik terakhir: {date}. Beri tahu orang yang mengurus server."
+}

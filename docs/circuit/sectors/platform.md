@@ -15,11 +15,13 @@ The app's skeleton, the database's migrations, the checks and CI: what every oth
 
 ## How it is built
 
-- The parts are `access`, `books`, `import`, `files`, `assets`, `documents`, `tax` and `assistant`. A part owns `src/modules/<part>/`, its screen text files and its tables; the part is named in each migration's file name. (#3)
+- The parts are `access`, `books`, `files`, `assets`, `documents`, `tax` and `assistant`. A part owns `src/modules/<part>/`, its screen text files and its tables; the part is named in each migration's file name. (#3, #33)
 - A migration on `main` is never edited; one that arrives late keeps its name. (#3)
+- A button that waits for an answer is never `disabled`: `PendingButton` keeps the focus, ignores a second press, and passes the focus to the heading above when the answer takes it from the page. (#31)
 - A route may exist only under `src/app/direct/`. (#3)
 - No component holds a literal screen text. A kit file is edited only to take a text built into it from the screen text files. (#3)
 - A component that a second part needs moves to `src/components/ui/`; it is not copied. (#3)
-- Settings (port, password) live in one file outside every checkout, and no host port is written in the repository. (#3)
+- In development, settings (port, password) live in one file outside every checkout, and no host port is written in the repository. (#3)
 - Each check that needs a database makes one of its own and drops it, so several worktrees can run the checks at once. The development database is shared by all of them. (#3)
 - The real-data guard judges paths, not contents: that `tests/fixtures/` holds invented data only is for people and reviews. (#3)
+- The dependency audit and the code scan also run on `main` once a week, from a workflow of their own, so that GitHub switching an idle schedule off never switches CI off. (#24)

@@ -1,0 +1,17 @@
+{
+  "appName": "Treasury",
+  "nav": {
+    "home": "Home",
+    "households": "Households",
+    "books": "Books",
+    "assets": "Assets",
+    "documents": "Documents",
+    "tax": "Tax",
+    "assistant": "Assistant",
+    "open": "Open navigation",
+    "close": "Close navigation"
+  },
+  "notAvailableYet": "Not available yet",
+  "language": "Language",
+  "backupStale": "Backups are not working. Last good backup: {date}. Tell the person who runs the server."
+}

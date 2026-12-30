@@ -1,0 +1,131 @@
+import { db } from '@/db/client'
+import type { DB } from '@/db/types'
+import { can, requireUser } from '@/modules/access/check'
+import { grantsToMe } from '@/modules/access/grants'
+import type { Transaction } from 'kysely'
+import { getTranslations } from 'next-intl/server'
+import 'server-only'
+import { standardChart } from './standard-chart'
+import { settingsOf } from './today'
+import { mayEnter } from './visible'
+
+/** `error` is a key of the screen text `books`, or `denied`. */
+export type Answer = { ok: true } | { ok: false; error: string }
+
+export const refused = (error: string) => ({ ok: false as const, error })
+
+/** A taxpayer with its household and its books; null when the signed-in user may not open them. */
+export async function booksOf(taxpayer: string) {
+  if (!(await mayEnter(taxpayer))) return null
+  const { country, ...found } = await db
+    .selectFrom('taxpayers')
+    .innerJoin('households', 'households.id', 'taxpayers.household_id')
+    .leftJoin('books_ledgers', 'books_ledgers.taxpayer_id', 'taxpayers.id')
+    .innerJoin('users as keeper', 'keeper.id', 'taxpayers.keeper_user_id')
+    .select(['taxpayers.id', 'taxpayers.name', 'households.name as household', 'country'])
+    // Null while the books are not open.
+    .select(['currency', 'keeper.id as keeperId', 'keeper.display_name as keeperName'])
+    .where('taxpayers.id', '=', taxpayer)
+    .executeTakeFirstOrThrow()
+  const { zone, currency: suggestedCurrency } = settingsOf(country)
+  return { ...found, zone, suggestedCurrency }
+}
+
+/**
+ * The ids, by name, of every taxpayer the signed-in user may have a right to: of their household, kept by them, given to
+ * them, or with their account. The caller asks which right.
+ */
+export async function taxpayersInReach() {
+  const { id, householdId } = await requireUser()
+  const given = (await grantsToMe()).flatMap(({ taxpayer }) => (taxpayer ? [taxpayer.id] : []))
+  const taxpayers = await db
+    .selectFrom('taxpayers')
+    .select('id')
+    .where((where) =>
+      where.or([
+        where('household_id', '=', householdId),
+        where('keeper_user_id', '=', id),
+        where(
+          'id',
+          'in',
+          where.selectFrom('books_accounts').select('books_accounts.taxpayer_id').where('owner_user_id', '=', id)
+        ),
+        ...(given.length > 0 ? [where('id', 'in', given)] : []),
+      ])
+    )
+    .orderBy('name')
+    .orderBy('id')
+    .execute()
+  return taxpayers.map((taxpayer) => taxpayer.id)
+}
+
+/** Every taxpayer whose books the signed-in user may open. */
+export async function booksToEnter() {
+  const books = await Promise.all((await taxpayersInReach()).map(booksOf))
+  return books.filter((one) => one !== null)
+}
+
+/** Why nothing can be done with the books yet; null when they are open and the signed-in user may enter. */
+export async function closed(taxpayer: string) {
+  const books = await booksOf(taxpayer)
+  if (!books) return refused('denied')
+  return books.currency ? null : refused('notOpened')
+}
+
+/**
+ * Locks the books of a taxpayer until the transaction ends. Whoever holds the lock uses the transaction alone: the
+ * permission check has a connection of its own, and waiting for one while others wait for the lock never ends.
+ */
+export async function lockBooks(trx: Transaction<DB>, taxpayer: string) {
+  await trx.selectFrom('books_ledgers').select('id').where('taxpayer_id', '=', taxpayer).forUpdate().executeTakeFirst()
+}
+
+const hasEntry = async (on: Pick<Transaction<DB>, 'selectFrom'>, taxpayer: string) =>
+  (await on.selectFrom('books_entries').select('id').where('taxpayer_id', '=', taxpayer).executeTakeFirst()) !==
+  undefined
+
+/** Whether the signed-in user may open the books, or correct their currency while there is no entry. */
+export async function mayOpen(taxpayer: string) {
+  return (await can('books.ledger.open', { taxpayer })) && !(await hasEntry(db, taxpayer))
+}
+
+/** Opens the books with the standard chart. While there is no entry, doing it again corrects the currency. */
+export async function openBooks(taxpayer: string, typed: string): Promise<Answer> {
+  const user = await requireUser()
+  if (!(await can('books.ledger.open', { taxpayer }))) return refused('denied')
+  const books = await booksOf(taxpayer)
+  if (!books) return refused('denied')
+  const currency = typed.trim().toUpperCase()
+  if (!Intl.supportedValuesOf('currency').includes(currency)) return refused('open.currencyInvalid')
+
+  const t = await getTranslations('books.chart')
+  return db.transaction().execute(async (trx) => {
+    const opened = await trx
+      .insertInto('books_ledgers')
+      .values({ taxpayer_id: taxpayer, currency, opened_by: user.id })
+      .onConflict((conflict) => conflict.column('taxpayer_id').doNothing())
+      .returning('id')
+      .executeTakeFirst()
+    if (!opened) {
+      await lockBooks(trx, taxpayer)
+      if (await hasEntry(trx, taxpayer)) return refused('denied')
+      await trx.updateTable('books_ledgers').set({ currency }).where('taxpayer_id', '=', taxpayer).execute()
+      return { ok: true }
+    }
+    await trx
+      .insertInto('books_accounts')
+      .values(
+        standardChart.map(({ code, name, type, isCash = false, flow }) => ({
+          taxpayer_id: taxpayer,
+          code,
+          name: t(name),
+          type,
+          is_cash: isCash,
+          flow,
+          owner_user_id: isCash ? books.keeperId : null,
+        }))
+      )
+      .execute()
+    return { ok: true }
+  })
+}

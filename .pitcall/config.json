@@ -1,12 +1,13 @@
 {
   "default_branch": "main",
-  "out_lap": null,
-  "validate": null,
+  "out_lap": "bash scripts/db-up.sh",
+  "validate": "npm run check",
   "required_check": "ci",
   "branch_prefix": "feat/",
   "circuit_dir": "docs/circuit/",
   "backlog_milestone": "Backlog",
   "worktree_dir": ".worktrees/",
   "plan_dir": "docs/plans/",
-  "claim_expiry_hours": 24
+  "claim_expiry_hours": 24,
+  "migration_homes": ["db/migrations/"]
 }

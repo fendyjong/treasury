@@ -1,0 +1,52 @@
+{
+  "title": "Documents",
+  "ofHousehold": "Documents of the household",
+  "none": "No documents yet.",
+  "noRecord": "To keep your own documents here, first add yourself as a taxpayer on the household page. If somebody else already keeps your record, ask them to hand it over to you.",
+  "add": "Add a document",
+  "field": {
+    "kind": "Kind",
+    "name": "Name",
+    "number": "Number",
+    "issuedOn": "Issued on",
+    "expiresOn": "Valid until",
+    "notes": "Notes",
+    "old": "An old document, no reminder"
+  },
+  "old": "Old",
+  "runsOut": "Runs out on {date}",
+  "ranOut": "Ran out on {date}",
+  "notice": "{count, plural, one {# document is} other {# documents are}} running out or out of date.",
+  "save": "Save",
+  "remove": "Remove the document",
+  "removeSure": "This document and its files are removed. This cannot be undone.",
+  "invalid": "Not valid: {field}.",
+  "kind": {
+    "identity_card": "Identity card",
+    "birth_certificate": "Birth certificate",
+    "household_register": "Household register",
+    "passport": "Passport",
+    "driving_licence": "Driving licence",
+    "tax_card": "Tax number card",
+    "marriage_certificate": "Marriage certificate",
+    "diploma": "Diploma",
+    "insurance": "Insurance policy",
+    "residence_permit": "Residence permit",
+    "other": "Other"
+  },
+  "actions": {
+    "personal": {
+      "title": "Personal documents",
+      "view": "View documents",
+      "create": "Add documents",
+      "edit": "Change documents",
+      "delete": "Remove documents"
+    },
+    "household": {
+      "title": "Household documents",
+      "view": "View the document",
+      "edit": "Change the document",
+      "delete": "Remove the document"
+    }
+  }
+}

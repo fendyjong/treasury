@@ -1,0 +1,208 @@
+import { Notices } from '@/app/(app)/@notices/notices'
+import { db } from '@/db/client'
+import { loadMessages } from '@/i18n/messages'
+import { addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
+import { booksToEnter } from '@/modules/books/ledger'
+import type { Side } from '@/modules/documents/documents'
+import { dayFromNow, open, putDocument, twoHouseholds } from '@/modules/documents/test-support'
+import { NextIntlClientProvider } from 'next-intl'
+import { randomUUID } from 'node:crypto'
+import type { ReactNode } from 'react'
+import { prerenderToNodeStream } from 'react-dom/static'
+import { beforeEach, expect, test, vi } from 'vitest'
+import DocumentPage from './[document]/page'
+import NewDocumentPage from './new/page'
+import DocumentsPage from './page'
+
+vi.mock('next/headers', () => import('@/modules/access/test-support'))
+vi.mock('next/navigation', () => import('@/modules/access/test-support'))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next-intl/server', () => import('@/modules/books/test-support'))
+
+const DENIED = 'You do not have access.'
+const NO_RECORD = 'first add yourself as a taxpayer'
+
+let household: string
+let elsewhere: string
+let users: Record<'keeper' | 'member' | 'stranger', string>
+let taxpayer: string
+
+beforeEach(async () => {
+  ;({ household, elsewhere, users, taxpayer } = await twoHouseholds())
+  await signInAs(users.keeper)
+})
+
+/** The page as text: some of its components are async, which `renderToStaticMarkup` cannot wait for. */
+async function render(content: ReactNode) {
+  const { prelude } = await prerenderToNodeStream(
+    <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
+      {content}
+    </NextIntlClientProvider>
+  )
+  let html = ''
+  for await (const chunk of prelude) html += chunk
+  return html.replaceAll('<!-- -->', '')
+}
+const list = async () => render(await DocumentsPage())
+const page = async (document: string) => render(await DocumentPage({ params: Promise.resolve({ document }) }))
+const adding = async (address: Record<string, string>) =>
+  render(await NewDocumentPage({ searchParams: Promise.resolve(address) }))
+/** The headings, in their order. */
+const headings = (html: string) => [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map(([, text]) => text)
+const ofPerson = (): Side => ({ taxpayer })
+const ofHousehold = (): Side => ({ household })
+
+test('the list has the household first, then the taxpayers, those the user keeps before the others', async () => {
+  const theirs = await addTaxpayerOf(users.member, household, 'Ari Contoh')
+  const hidden = await addTaxpayerOf(users.member, household, 'Rahasia Contoh')
+  await putDocument({ taxpayer: hidden }, users.member, { name: 'Tersembunyi' })
+  const shown = await putDocument({ taxpayer: theirs }, users.member, { name: 'Terbuka' })
+  await putDocument({ taxpayer: theirs }, users.member, { name: 'Tertutup' })
+  await open({ taxpayer: theirs }, shown, users.member, users.keeper, ['documents.personal.view'])
+  const passport = { number: 'X 123', issued_on: '2020-01-02', expires_on: '2999-01-02' }
+  const own = await putDocument(ofPerson(), users.keeper, passport)
+
+  const html = await list()
+  expect(headings(html)).toEqual(['Documents of the household', 'Budi Contoh', 'Ari Contoh'])
+  expect(html).toContain(`href="/documents/${own}">Passport</a>`)
+  for (const text of ['X 123', '2020-01-02', '2999-01-02', 'No documents yet.']) expect(html).toContain(text)
+  expect(html).toContain(`href="/documents/${shown}">Passport · Terbuka</a>`)
+  for (const text of ['Tertutup', 'Tersembunyi', 'Rahasia', NO_RECORD]) expect(html).not.toContain(text)
+  // Only where the user may add.
+  expect(html.match(/href="\/documents\/new[^"]*"/g)).toEqual([
+    `href="/documents/new?household=${household}"`,
+    `href="/documents/new?taxpayer=${taxpayer}"`,
+  ])
+})
+
+test('what another household opened stands apart, with its name', async () => {
+  const theirs: Side = { household: elsewhere }
+  const shown = await putDocument(theirs, users.stranger, { kind: 'household_register' })
+  await putDocument(theirs, users.stranger, { name: 'Tertutup' })
+  expect(await list()).not.toContain('Given to you')
+  await open(theirs, shown, users.stranger, users.keeper, ['documents.household.view'])
+  const html = await list()
+  expect(headings(html)).toEqual(['Documents of the household', 'Budi Contoh', 'Given to you'])
+  expect(html).toMatch(/<h3[^>]*>Rumah Jauh<\/h3>/)
+  expect(html).toContain(`href="/documents/${shown}">Household register</a>`)
+  expect(html).not.toContain('Tertutup')
+  expect(html).not.toContain(`household=${elsewhere}`)
+  // The page of the books reads the same grants and leaves this one out.
+  expect((await booksToEnter()).map(({ id }) => id)).toEqual([taxpayer])
+})
+
+test('a document given to somebody who then moved into its household is listed once', async () => {
+  const id = await putDocument(ofHousehold(), users.keeper)
+  await open(ofHousehold(), id, users.keeper, users.stranger, ['documents.household.view'])
+  await db.updateTable('users').set({ household_id: household }).where('id', '=', users.stranger).execute()
+  await signInAs(users.stranger)
+  const html = await list()
+  expect(html.split(`href="/documents/${id}"`)).toHaveLength(2)
+  expect(html).not.toContain('Given to you')
+})
+
+test('a user without a record of their own reads where to add it', async () => {
+  await signInAs(users.member)
+  // One they keep for somebody else does not count.
+  await addTaxpayerOf(users.member, household, 'Ari Contoh')
+  const html = await list()
+  expect(html).toContain(NO_RECORD)
+  expect(html).toContain('href="/households"')
+})
+
+test('marks what runs out soon, what has run out and what is old', async () => {
+  const [soon, over] = [dayFromNow(60), dayFromNow(-1)]
+  const ids = [
+    await putDocument(ofPerson(), users.keeper, { expires_on: soon }),
+    await putDocument(ofPerson(), users.keeper, { expires_on: over }),
+    await putDocument(ofPerson(), users.keeper, { expires_on: over, is_old: true }),
+    await putDocument(ofPerson(), users.keeper, { expires_on: dayFromNow(61) }),
+  ]
+  const html = await list()
+  expect(html.match(/Runs out on [\d-]+/g)).toEqual([`Runs out on ${soon}`])
+  expect(html.match(/Ran out on [\d-]+/g)).toEqual([`Ran out on ${over}`])
+  expect(html.match(/>Old</g)).toHaveLength(1)
+  const marks = ['Runs out on', 'Ran out on', '>Old<']
+  const pages = await Promise.all(ids.map(page))
+  expect(pages.map((html) => marks.filter((mark) => html.includes(mark)))).toEqual([
+    ['Runs out on'],
+    ['Ran out on'],
+    ['>Old<'],
+    [],
+  ])
+})
+
+test('the page to add one is there for whoever may add, and for nobody else', async () => {
+  const html = await adding({ taxpayer })
+  expect(html).toContain('Add a document: Budi Contoh')
+  expect(html).toContain(`name="taxpayer" value="${taxpayer}"`)
+  expect(html.match(/<option/g)).toHaveLength(11)
+  expect(await adding({ household })).toContain('Add a document: Rumah Contoh')
+  const refused: Record<string, string>[] = [
+    {},
+    { taxpayer: 'x' },
+    { household: elsewhere },
+    { taxpayer: randomUUID() },
+  ]
+  for (const address of refused) expect(await adding(address)).toContain(DENIED)
+  await open(ofPerson(), null, users.keeper, users.member, ['documents.personal.create', 'documents.personal.view'])
+  await signInAs(users.member)
+  expect(await adding({ taxpayer })).toContain(DENIED)
+  expect(await list()).not.toContain('new?taxpayer=')
+})
+
+test('the page of a document shows what is known, and offers what the user may do', async () => {
+  const known = { number: 'X 123', issued_on: '2020-01-02', notes: 'Di lemari' }
+  const id = await putDocument(ofPerson(), users.keeper, known)
+  const own = await page(id)
+  for (const text of ['Passport: Budi Contoh', 'X 123', '2020-01-02', 'Di lemari', 'No files yet.', 'Give access'])
+    expect(own).toContain(text)
+  for (const control of ['type="file"', 'name="issuedOn"', 'Remove the document']) expect(own).toContain(control)
+  expect(own).toContain('<option value="siti">Siti Contoh</option>')
+  // The files are a form of their own, below the one of the document.
+  expect(own.indexOf('type="file"')).toBeGreaterThan(own.indexOf('</form>'))
+
+  await open(ofPerson(), id, users.keeper, users.stranger, ['documents.personal.view'])
+  await signInAs(users.stranger)
+  const seen = await page(id)
+  expect(seen).toContain('X 123')
+  for (const absent of ['type="file"', '<form', '<button', 'Give access']) expect(seen).not.toContain(absent)
+})
+
+test('any user of the household gives access to its document, and nobody is suggested', async () => {
+  const id = await putDocument(ofHousehold(), users.keeper)
+  await signInAs(users.member)
+  const html = await page(id)
+  expect(html).toContain('Passport: Rumah Contoh')
+  expect(html).toContain('No access given yet.')
+  expect(html).not.toContain('<option value="budi"')
+  await open(ofHousehold(), id, users.keeper, users.stranger, ['documents.household.view'])
+  expect(await page(id)).toContain('Joko Contoh')
+})
+
+test('what the user may not see, a malformed id and one that matches nothing are the same refusal', async () => {
+  const id = await putDocument(ofPerson(), users.keeper)
+  await signInAs(users.member)
+  for (const document of [id, 'x', randomUUID()]) {
+    const html = await page(document)
+    expect(html).toContain(DENIED)
+    expect(html).not.toContain('Budi')
+  }
+  newBrowser()
+  for (const open of [list, () => page(id), () => adding({ household })])
+    await expect(open()).rejects.toThrow('redirect to /sign-in')
+})
+
+test('the bar says how many run out, and stands after the others', async () => {
+  const bars = async () => render(await Notices())
+  expect(await bars()).not.toContain('/documents')
+  await putDocument(ofPerson(), users.keeper, { expires_on: dayFromNow(30) })
+  const html = await bars()
+  expect(html).toContain('1 document is running out or out of date.')
+  expect(html.match(/href="[^"]*"/g)).toEqual(['href="/households/people"', 'href="/documents"'])
+
+  // Also when there is nothing else to tell.
+  await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', users.member).execute()
+  await db.updateTable('users').set({ successor_user_id: users.member }).where('id', '=', users.keeper).execute()
+  expect((await bars()).match(/href="[^"]*"/g)).toEqual(['href="/documents"'])
+})
