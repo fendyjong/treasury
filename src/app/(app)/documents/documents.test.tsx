@@ -4,6 +4,7 @@ import { loadMessages } from '@/i18n/messages'
 import { addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
 import { append } from '@/modules/assistant/conversations'
 import type { Proposal } from '@/modules/assistant/proposals'
+import { putFileRow, setUpAssistant } from '@/modules/assistant/test-support'
 import { booksToEnter } from '@/modules/books/ledger'
 import type { Side } from '@/modules/documents/documents'
 import { dayFromNow, open, putDocument, twoHouseholds } from '@/modules/documents/test-support'
@@ -175,6 +176,14 @@ test('the page of a document shows what is known, and offers what the user may d
   const seen = await page(id)
   expect(seen).toContain('X 123')
   for (const absent of ['type="file"', '<form', '<button', 'Give access']) expect(seen).not.toContain(absent)
+})
+
+test('a file of a document links to a question about it once one can be asked', async () => {
+  const id = await putDocument(ofPerson(), users.keeper)
+  const file = await putFileRow('documents.personal', id, users.keeper)
+  expect(await page(id)).not.toContain('/assistant')
+  await setUpAssistant(household, users.keeper)
+  expect(await page(id)).toContain(`href="/assistant?file=${file}"`)
 })
 
 test('an admin sees the documents of another member, with no form', async () => {

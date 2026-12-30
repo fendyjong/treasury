@@ -4,6 +4,7 @@ import { addGrant, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/module
 import { makeAsset } from '@/modules/assets/test-support'
 import { append } from '@/modules/assistant/conversations'
 import type { Proposal } from '@/modules/assistant/proposals'
+import { putFileRow, setUpAssistant } from '@/modules/assistant/test-support'
 import { removeAccount } from '@/modules/books/accounts'
 import { cancelEntry, saveEntry } from '@/modules/books/entries'
 import { openBooks } from '@/modules/books/ledger'
@@ -519,6 +520,26 @@ test('the page of an entry links the asset of a line and has the files, and tell
   expect(theirs).toContain('name="position"')
   for (const sign of [asset, 'Tanah Contoh', 'name="asset"', '>Asset<']) expect(theirs).not.toContain(sign)
   expect(await newEntry()).not.toContain('name="asset"')
+})
+
+test('a file of an entry links to a question about it once the household of the user can ask', async () => {
+  const entry = await sale()
+  const link = `href="/assistant?file=${await putFileRow('books.entry', entry, keeper)}"`
+  expect(await entryPage(entry)).not.toContain('/assistant')
+  await setUpAssistant(household, keeper, null)
+  expect(await entryPage(entry)).not.toContain('/assistant')
+  await db.updateTable('assistant_settings').set({ model: 'contoh/jambu' }).execute()
+  expect(await entryPage(entry)).toContain(link)
+
+  // Whoever is of another household asks with the key of their own.
+  await give(other, ['books.entry.view', 'books.account.view'])
+  await signInAs(other)
+  const theirs = await entryPage(entry)
+  expect(theirs).toContain('nota.pdf')
+  expect(theirs).not.toContain('/assistant')
+  await signInAs(keeper)
+  vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
+  expect(await entryPage(entry)).not.toContain('/assistant')
 })
 
 test('each report has boxes with its key figures beside those of last year', async () => {
