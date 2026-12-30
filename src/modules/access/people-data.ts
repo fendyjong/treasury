@@ -27,10 +27,6 @@ export async function resetsToAnswer() {
   const rows = await db
     .selectFrom('access_requests')
     .innerJoin('access_request_people as mine', 'mine.request_id', 'access_requests.id')
-    // Without a user who is switched off or gone: an approval would be for nothing.
-    .innerJoin('users as subject', (join) =>
-      join.onRef('subject.id', '=', 'subject_user_id').on('subject.switched_off_at', 'is', null)
-    )
     .distinctOn('subject_user_id')
     .select(['subject_user_id', 'detail'])
     .where('kind', '=', 'sign_in_reset')

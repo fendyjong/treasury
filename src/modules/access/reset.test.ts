@@ -419,12 +419,13 @@ test('a refusal passes over one that the same person approves at that moment, an
 test.each([
   ['switched off', () => db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', budi).execute()],
   ['deleted', () => db.deleteFrom('users').where('id', '=', budi).execute()],
-])('nobody is asked to approve a user who was %s', async (_, change) => {
-  const joko = await addAbleUser(household)
+])('a reset of a user who was %s can still be refused, and the page is the only way to do it', async (_, change) => {
   await askFromNew()
-  expect(await lines(joko)).toEqual([budi])
   await change()
-  expect(await lines(joko)).toEqual([])
+  expect(await lines()).toEqual([budi])
+  expect(await refuse(siti)).toEqual(ok)
+  expect(await lines()).toEqual([])
+  expect(await outcomes()).toEqual(['refused'])
 })
 
 test('after the right code the line is gone, also for an older request; a newer one brings it back', async () => {
