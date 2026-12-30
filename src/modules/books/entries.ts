@@ -1,6 +1,7 @@
 import { db } from '@/db/client'
 import type { DB } from '@/db/types'
 import { can, filterAllowed, requireUser } from '@/modules/access/check'
+import { cleanText } from '@/modules/access/username'
 import { sql, type Transaction } from 'kysely'
 import 'server-only'
 import { closed, lockBooks, refused } from './ledger'
@@ -43,6 +44,8 @@ const mayPost = (accounts: Account[]) => filterAllowed('books.account.post', acc
 
 /** The accounts the signed-in user may put on an entry, archived ones included. */
 export const postableAccounts = async (taxpayer: string) => mayPost(await accountsOf(taxpayer))
+
+const postableIds = async (taxpayer: string) => new Set((await postableAccounts(taxpayer)).map(({ id }) => id))
 
 /** The number and the current version of an entry of this taxpayer that is visible to the signed-in user, or null. */
 async function visibleEntry(taxpayer: string, entry: string) {
@@ -94,7 +97,7 @@ export async function entryOf(taxpayer: string, id: string) {
     return { version, savedBy, at, content }
   })
 
-  const postable = new Set((await postableAccounts(taxpayer)).map((account) => account.id))
+  const postable = await postableIds(taxpayer)
   const mayPostAll = lines.get(entry.version)!.every(({ account }) => postable.has(account))
   return {
     ...entry,
@@ -108,7 +111,7 @@ export async function entryOf(taxpayer: string, id: string) {
 /** The checks that need nothing stored, in the order of their texts. */
 function readFields({ date, description: typed, lines }: EntryFields) {
   if (!isDay(date)) return refused('entry.dateInvalid')
-  const description = typed.trim()
+  const description = cleanText(typed)
   if (!description || [...description].length > 500) return refused('entry.descriptionLength')
   if (lines.length < 2 || lines.length > 100) return refused('entry.lineCount')
 
@@ -118,7 +121,7 @@ function readFields({ date, description: typed, lines }: EntryFields) {
     account_id: account,
     debit: debit.trim() ? parseAmount(debit) : '0.00',
     credit: credit.trim() ? parseAmount(credit) : '0.00',
-    memo: memo.trim() || null,
+    memo: cleanText(memo) || null,
   }))
   const amounts = read.flatMap(({ debit, credit, ...rest }) => (debit && credit ? [{ debit, credit, ...rest }] : []))
   if (amounts.length < read.length) return refused('entry.amountInvalid')
@@ -179,7 +182,7 @@ export async function saveEntry(fields: EntryFields): Promise<Saved> {
   const based = entry === undefined ? undefined : await visibleEntry(taxpayer, entry)
   if (based === null) return refused('denied')
   const replaced = based ? await accountsOn(based.id, based.version) : []
-  const postable = new Set((await postableAccounts(taxpayer)).map(({ id }) => id))
+  const postable = await postableIds(taxpayer)
   const named = fields.lines.map(({ account }) => account).filter(Boolean)
   if (![...named, ...replaced].every((id) => postable.has(id))) return refused('denied')
 
@@ -237,7 +240,7 @@ export async function cancelEntry(taxpayer: string, entry: string, opened: numbe
   if (!(await can('books.entry.delete', { taxpayer }))) return refused('denied')
   const based = await visibleEntry(taxpayer, entry)
   if (!based) return refused('denied')
-  const postable = new Set((await postableAccounts(taxpayer)).map(({ id }) => id))
+  const postable = await postableIds(taxpayer)
   if (!(await accountsOn(entry, based.version)).every((id) => postable.has(id))) return refused('denied')
 
   return db.transaction().execute(async (trx) => {

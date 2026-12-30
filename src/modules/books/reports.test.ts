@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { cancelEntry } from './entries'
 import { openBooks } from './ledger'
 import { balanceSheet, cashFlow, combined, ownZone, profitLoss, reportDates, type Section } from './reports'
-import { enter, openBooksOfKeeper } from './test-support'
+import { addPrivateCash, enter, openBooksOfKeeper } from './test-support'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
@@ -12,11 +12,12 @@ vi.mock('next-intl/server', () => import('./test-support'))
 
 let household: string
 let keeper: string
+let owner: string
 let other: string
 let taxpayer: string
 
 beforeEach(async () => {
-  ;({ household, keeper, other, taxpayer } = await openBooksOfKeeper())
+  ;({ household, keeper, owner, other, taxpayer } = await openBooksOfKeeper())
 })
 
 const year = { from: '2026-01-01', to: '2026-12-31' }
@@ -244,6 +245,27 @@ test('the combined view adds up one currency, and gives another its own table', 
   await signInAs(other)
   await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: warung }, ['books.entry.view'])
   expect(await tables('profit-loss')).toMatchObject([{ names: ['Rahasia Contoh'] }])
+})
+
+test('each column of the combined view says how many entries its report leaves out', async () => {
+  await openBooks(await addTaxpayerOf(keeper, household, 'Warung Contoh'), 'IDR')
+  await addPrivateCash(taxpayer, owner)
+  await addGrant({ to_user_id: owner, given_by: keeper, taxpayer_id: taxpayer }, [
+    'books.account.post',
+    'books.account.view',
+    'books.entry.create',
+  ])
+  await signInAs(owner)
+  await enter(taxpayer, '2026-03-01', [
+    ['1900', 5],
+    ['4000', -5],
+  ])
+  await signInAs(keeper)
+  const [{ columns }] = await combined('profit-loss', { ...year, asOf: year.to })
+  expect(columns.map(({ name, hidden }) => [name, hidden])).toEqual([
+    ['Toko Contoh', 1],
+    ['Warung Contoh', 0],
+  ])
 })
 
 test('the combined view uses the time of the household itself', async () => {

@@ -1,5 +1,6 @@
 import { db } from '@/db/client'
 import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
+import { sql } from 'kysely'
 import { refresh } from 'next/cache'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as actions from './actions'
@@ -79,7 +80,10 @@ test('a refusal comes back as an answer and shows nothing again', async () => {
   // A field that is not there is an empty one, and an empty entry is not a new one.
   expect(await actions.saveEntry(null, formOf({ taxpayer }))).toEqual({ ok: false, error: 'entry.dateInvalid' })
   expect(await save({ entry: '', version: '' })).toEqual(denied)
-  expect(await actions.openBooks(null, formOf({ taxpayer, currency: 'x' }))).toMatchObject({ ok: false })
+  expect(await actions.openBooks(null, formOf({ taxpayer, currency: 'x' }))).toEqual({
+    ok: false,
+    error: 'open.currencyInvalid',
+  })
   for (const action of Object.values(actions)) expect(await action(null, new FormData())).toEqual(denied)
   expect(refresh).not.toHaveBeenCalled()
   expect(await entries()).toEqual([])
@@ -107,6 +111,30 @@ test('the forms of an account read their fields, and removing leads to the list'
   expect(await stored()).toBeUndefined()
 })
 
+test('an account that is not cash has the group its form names, and an archived one is used again', async () => {
+  const stored = () =>
+    db
+      .selectFrom('books_accounts')
+      .select(['is_cash', 'flow', 'archived_at'])
+      .where('code', '=', '1300')
+      .executeTakeFirstOrThrow()
+  const fields = { taxpayer, code: '1300', name: 'Piutang Lain', type: 'asset', flow: 'financing' }
+  expect(await actions.addAccount(null, formOf(fields))).toEqual({ ok: true })
+  expect(await stored()).toEqual({ is_cash: false, flow: 'financing', archived_at: null })
+  const account = await accountId(taxpayer, '1300')
+  const changed = { taxpayer, account, code: '1300', name: 'Piutang Lain', flow: 'investing' }
+  expect(await actions.changeAccount(null, formOf(changed))).toEqual({ ok: true })
+  expect(await stored()).toMatchObject({ flow: 'investing' })
+
+  await expect(save({ account: [cash, account] })).rejects.toThrow('redirect to')
+  await expect(actions.removeAccount(null, formOf({ taxpayer, account }))).rejects.toThrow('redirect to')
+  expect((await stored()).archived_at).not.toBeNull()
+  vi.mocked(refresh).mockClear()
+  expect(await actions.unarchiveAccount(null, formOf({ taxpayer, account }))).toEqual({ ok: true })
+  expect((await stored()).archived_at).toBeNull()
+  expect(refresh).toHaveBeenCalledTimes(1)
+})
+
 test('the owner gives access to a private account and takes it back; the keeper cannot', async () => {
   const account = await addPrivateCash(taxpayer, owner)
   const give = (more = {}) =>
@@ -118,12 +146,13 @@ test('the owner gives access to a private account and takes it back; the keeper 
     db
       .selectFrom('access_grants')
       .select(['id', 'taxpayer_id', 'record_kind', 'record_id', 'record_label', 'given_by', 'taken_back_at'])
+      .select(sql<string>`ends_on::text`.as('ends_on'))
       .execute()
   expect(await give()).toEqual(denied)
 
   await signInAs(owner)
   expect(await give({ action: 'books.entry.view' })).toEqual(denied)
-  expect(await give()).toEqual({ ok: true })
+  expect(await give({ endsOn: '2999-12-31' })).toEqual({ ok: true })
   const [{ id, ...grant }] = await grants()
   expect(grant).toEqual({
     taxpayer_id: taxpayer,
@@ -132,6 +161,7 @@ test('the owner gives access to a private account and takes it back; the keeper 
     record_label: '1900 Kas Siti',
     given_by: owner,
     taken_back_at: null,
+    ends_on: '2999-12-31',
   })
   const back = () => actions.takeBackAccountGrant(null, formOf({ taxpayer, account, grantId: id }))
   await signInAs(keeper)

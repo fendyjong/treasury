@@ -96,9 +96,10 @@ export async function addAccount(
   fields: AccountFields & { type: string; isCash: boolean; owner: string }
 ): Promise<Answer> {
   const user = await requireUser()
-  const refusal = await closed(taxpayer)
-  if (refusal) return refusal
-  const { keeperId } = (await booksOf(taxpayer))!
+  const books = await booksOf(taxpayer)
+  if (!books) return refused('denied')
+  if (!books.currency) return refused('notOpened')
+  const { keeperId } = books
   if (!(await can('books.account.create', { taxpayer }))) return refused('denied')
 
   const type = types.find((one) => one === fields.type)
