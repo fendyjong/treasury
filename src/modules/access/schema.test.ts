@@ -40,6 +40,61 @@ test('access_approvers gives the users of the related households who can sign in
   expect(await approvers('never-set-up')).toEqual(['user-a', 'user-b', 'user-c'])
 })
 
+test('access_household_approvers gives the same people for a household, its own users included', async () => {
+  const a = await household('A')
+  const b = await household('B', a.id)
+  const c = await household('C', a.id)
+  const d = await household('D', b.id)
+  const alone = await household('Another tree')
+  const empty = await household('Empty', b.id)
+  for (const [name, { id }] of Object.entries({ a, b, c, d, other: alone })) await user(`user-${name}`, id)
+  await user('switched-off', a.id, { switched_off_at: new Date() })
+  await user('never-set-up', a.id, { password_hash: null })
+
+  const approvers = async ({ id }: { id: string }) => {
+    const { rows } = await sql<{ username: string }>`
+      select username from users where id in (select access_household_approvers(${id})) order by username`.execute(db)
+    return rows.map((row) => row.username)
+  }
+  expect(await approvers(a)).toEqual(['user-a', 'user-b', 'user-c'])
+  expect(await approvers(b)).toEqual(['user-a', 'user-b', 'user-c', 'user-d'])
+  expect(await approvers(d)).toEqual(['user-b', 'user-d'])
+  expect(await approvers(empty)).toEqual(['user-b', 'user-d'])
+  expect(await approvers(alone)).toEqual(['user-other'])
+})
+
+test('nobody succeeds themself, and a request is closed with its outcome and answered with its time', async () => {
+  const { id: household_id } = await household('A')
+  const { id: user_id } = await user('budi', household_id)
+  await expect(db.updateTable('users').set({ successor_user_id: user_id }).execute()).rejects.toThrow(
+    '"users_not_their_own_successor"'
+  )
+  const add = (more: object) =>
+    db
+      .insertInto('access_requests')
+      .values({ kind: 'test', ...more })
+      .returning('id')
+      .execute()
+  await expect(add({ outcome: 'done' })).rejects.toThrow('"access_requests_outcome_when_closed"')
+  await expect(add({ closed_at: new Date() })).rejects.toThrow('"access_requests_outcome_when_closed"')
+  await expect(add({ closed_at: new Date(), outcome: 'open' })).rejects.toThrow('"access_requests_outcome_check"')
+
+  // Once at a time, and again when the first is closed. Without `once` there is no limit.
+  await add({ once: 'x', closed_at: new Date(), outcome: 'lapsed' })
+  const [{ id: request_id }] = await add({ once: 'x' })
+  await expect(add({ once: 'x' })).rejects.toThrow('"access_requests_once"')
+  await add({})
+  await add({})
+
+  const ask = (more: object) =>
+    db
+      .insertInto('access_request_people')
+      .values({ request_id, user_id, ...more })
+      .execute()
+  await expect(ask({ answer: 'approve' })).rejects.toThrow('"access_request_people_answered"')
+  await expect(ask({ answer: 'yes', answered_at: new Date() })).rejects.toThrow('"access_request_people_answer_check"')
+})
+
 test('a user keeps one record of their own person, and a business is nobody', async () => {
   const { id: household_id } = await household('A')
   const { id: keeper_user_id } = await user('budi', household_id)

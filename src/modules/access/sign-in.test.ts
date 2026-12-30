@@ -101,6 +101,15 @@ test('a reset while the password is checked leaves no session', async () => {
   expect(await db.selectFrom('sessions').selectAll().execute()).toEqual([])
 })
 
+test('being switched off while the password is checked leaves no session', async () => {
+  vi.mocked(isPassword).mockImplementationOnce(async () => {
+    await db.updateTable('users').set({ switched_off_at: new Date() }).execute()
+    return true
+  })
+  expect(await attempt()).toEqual(answer('failed'))
+  expect(await db.selectFrom('sessions').selectAll().execute()).toEqual([])
+})
+
 test('a code works once, also when it is sent twice at the same time', async () => {
   const same = code()
   const both = await Promise.allSettled([attempt({ code: same }), attempt({ code: same })])
@@ -237,6 +246,34 @@ test('a setup code sent twice at once finishes one setup', async () => {
   expect(both.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
   expect(both.find(({ status }) => status === 'fulfilled')).toMatchObject({ value: { ok: false, error: 'invalid' } })
   expect(await events()).toEqual([['setup_done', user, null, null]])
+})
+
+test('being switched off while the password is hashed leaves no session and no password', async () => {
+  const setupCode = await giveSetupCode()
+  vi.mocked(hashPassword).mockImplementationOnce(async () => {
+    await db.updateTable('users').set({ switched_off_at: new Date() }).execute()
+    return password_hash
+  })
+  expect(await finish(setupCode)).toEqual({ ok: false, error: 'invalid' })
+  expect((await row()).password_hash).toBeNull()
+  expect(await db.selectFrom('sessions').selectAll().execute()).toEqual([])
+})
+
+test('two entries that are one password in another spelling finish the setup', async () => {
+  const setupCode = await giveSetupCode()
+  const typed = { password: 'caf\u00e9 long example', repeatPassword: 'cafe\u0301 long example' }
+  await expect(finish(setupCode, typed)).rejects.toThrow('redirect to /')
+})
+
+test('from the first setup on, nobody is named as the one who added the user', async () => {
+  const setupCode = await giveSetupCode()
+  await db
+    .updateTable('users')
+    .set({ added_by: await addUser(await addHousehold()) })
+    .where('id', '=', user)
+    .execute()
+  await expect(finish(setupCode)).rejects.toThrow('redirect to /')
+  expect((await row()).added_by).toBeNull()
 })
 
 test.each([
