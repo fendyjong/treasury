@@ -44,4 +44,4 @@ Users, sign-in, households, taxpayers, and who may do what.
 - Giving an access that the same giver already gave and that is in force in exactly that form stores nothing. (#54)
 - A request whose `admin_decides` is set is decided by an admin's answer alone, and at once when nobody is asked; the mark is set when the request is made and never changed. (#64)
 - Taking the admin role away is the request kind `role_take`. (#64)
-- Whoever added a user makes their setup code only while both are of the same household; when they leave it, the codes of those who have not set up are cleared. (#64)
+- The setup code of a new user is made by whoever added them or by any admin, of the user's household only. When somebody leaves a household or is switched off, the codes of all its users who have not set up are cleared. (#64)

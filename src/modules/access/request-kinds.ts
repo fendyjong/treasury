@@ -4,6 +4,7 @@ import { DatabaseError } from 'pg'
 import 'server-only'
 import { AccessDenied, requireUser } from './check'
 import { countries } from './countries'
+import { clearSetupCodes } from './credentials'
 import { SILENCE_TIME } from './request-outcome'
 import {
   allOrNothing,
@@ -235,13 +236,7 @@ async function leavesNoAdmin(trx: Trx, user: string, household: string) {
 async function move(trx: Trx, user: string, household: string, role: Role, actor: string | null) {
   const { id: from } = await householdOf(trx, user)
   await trx.updateTable('users').set({ household_id: household, role }).where('id', '=', user).execute()
-  // Whoever leaves may know the code of anybody there who has not set up, and could finish that setup to get back in.
-  await trx
-    .updateTable('users')
-    .set({ setup_code_hash: null, setup_code_expires_at: null })
-    .where('household_id', '=', from)
-    .where('added_by', 'is not', null)
-    .execute()
+  await clearSetupCodes(trx, from)
   await trx
     .updateTable('taxpayers')
     .set({ household_id: household })

@@ -75,3 +75,16 @@ export async function endResetsOf(trx: Trx, user: string, outcome: Outcome, acto
     )
     .execute()
 }
+
+/**
+ * Clears the setup code of every user of the household who has not set up. Whoever leaves it or is switched off may know
+ * one, and could finish that setup to get back in. The caller holds the household.
+ */
+export async function clearSetupCodes(trx: Trx, household: string) {
+  await trx
+    .updateTable('users')
+    .set({ setup_code_hash: null, setup_code_expires_at: null })
+    .where('household_id', '=', household)
+    .where('added_by', 'is not', null)
+    .execute()
+}
