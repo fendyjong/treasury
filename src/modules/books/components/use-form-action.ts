@@ -1,24 +1,13 @@
 'use client'
 
+import { useFormAction as useForm } from '@/components/ui/use-form-action'
 import { useTranslations } from 'next-intl'
-import { startTransition, useActionState, type FormEvent } from 'react'
 import type { Answer } from '../ledger'
 
 export type FormAction = (previous: Answer | null, form: FormData) => Promise<Answer>
 
-/**
- * A form's action with its refusal in words. The form is sent from `onSubmit`, because React empties a form after each
- * action it runs itself, a refused one too, and what was typed has to stay.
- */
+/** The action of a form of the books, with its refusal in the words of the books. */
 export function useFormAction(action: FormAction) {
-  const t = useTranslations()
-  const [answer, submit, pending] = useActionState(action, null)
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    startTransition(() => submit(form))
-  }
-  const refusal =
-    answer && !answer.ok ? t(answer.error === 'denied' ? 'access.denied' : `books.${answer.error}`) : undefined
-  return { form: { action: submit, onSubmit }, pending, refusal }
+  const t = useTranslations('books')
+  return useForm(action, ({ error }) => t(error))
 }
