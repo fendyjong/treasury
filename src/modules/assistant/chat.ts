@@ -14,6 +14,8 @@ const LONGEST_QUESTION = 4_000
 /** Of a conversation as it is stored, beyond which it takes no further question. */
 const LONGEST_CONVERSATION = 300_000
 const ROUNDS = 8
+/** Of tool calls in one answer: all their results go into the next request, which the household pays for. */
+const CALLS = 8
 const TIME_MS = 240_000
 const CALL_MS = 120_000
 
@@ -127,7 +129,7 @@ export async function askAssistant(
       const id = await append(conversation, content, said, earlier.length)
       return id === null ? refused('ask.changed') : { ok: true, conversation: id }
     }
-    if (round === ROUNDS) return refused('ask.tooManySteps')
+    if (round === ROUNDS || calls.length > CALLS) return refused('ask.tooManySteps')
 
     // The whole message, because some models need their own reasoning back with the results.
     messages.push({ ...message, role: 'assistant' })
