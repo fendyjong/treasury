@@ -127,13 +127,13 @@ export async function startFor(typed: NewHousehold) {
  * of the server admin's own household, themself included, nor for another server admin: the command does that.
  */
 export async function resetNow(user: string) {
-  const { id: actor, householdId } = await requireServerAdmin()
+  const { id: actor, displayName: by, householdId } = await requireServerAdmin()
   if (!isId(user)) throw new AccessDenied('no id of a user')
   const code = newSetupCode()
   await allOrNothing('resetting a sign-in', async (trx) => {
     const subject = await trx
       .selectFrom('users')
-      .select(['id', 'household_id as household'])
+      .select(['id', 'display_name as person', 'household_id as household'])
       .where('id', '=', user)
       .where('id', '<>', actor)
       .where('household_id', '<>', householdId)
@@ -142,7 +142,7 @@ export async function resetNow(user: string) {
       .forUpdate()
       .executeTakeFirst()
     if (!subject) throw new AccessDenied('no user whose sign-in a server admin resets')
-    const { id, household } = subject
+    const { id, person, household } = subject
     await trx
       .updateTable('users')
       .set({
@@ -157,7 +157,8 @@ export async function resetNow(user: string) {
     await trx.deleteFrom('sessions').where('user_id', '=', id).execute()
     await trx.deleteFrom('sign_in_attempts').where('user_id', '=', id).execute()
     await endResetsOf(trx, id, 'lapsed', actor)
-    await writePeopleEvent(trx, { kind: 'admin_reset', actor, subject: id, detail: { household } })
+    // The names too: the household is told for 30 days, also when one of the two is deleted meanwhile.
+    await writePeopleEvent(trx, { kind: 'admin_reset', actor, subject: id, detail: { household, person, by } })
   })
   return code
 }

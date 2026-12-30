@@ -105,6 +105,7 @@ async function run() {
   })
   const command = positionals.length === 1 && { init, reset, 'server-admin': serverAdmin }[positionals[0]]
   if (!command) throw new Error(USAGE)
+  if (values.off && command !== serverAdmin) throw new Error(`--off belongs to server-admin\n${USAGE}`)
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set')
 
   const client = await connect(process.env.DATABASE_URL)

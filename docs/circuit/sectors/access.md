@@ -45,4 +45,4 @@ Users, sign-in, households, taxpayers, and who may do what.
 - A request whose `admin_decides` is set is decided by an admin's answer alone, and at once when nobody is asked, as the server admin's overruling is; the mark is set when the request is made and never changed. (#64, #65)
 - The mark `users.server_admin` is asked only by `requireServerAdmin`; the permission check of `decide.ts` does not know it, so it opens no book, document or asset. (#65)
 - Taking the admin role away is the request kind `role_take`. (#64)
-- The setup code of a new user is made by whoever added them or by any admin, of the user's household only. When somebody leaves a household or is switched off, the codes of all its users who have not set up are cleared. (#64)
+- The setup code of a new user is made by whoever added them or by any admin, of the user's household only; and by a server admin on the page Server, for the first user of a household they start and, as a reset, for a user of any household but their own. When somebody leaves a household or is switched off, the codes of all its users who have not set up are cleared. (#64, #65)

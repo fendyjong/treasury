@@ -10,7 +10,15 @@ import { object } from './requests'
 import { everyone, overrule, resetNow, startFor } from './server'
 import * as actions from './server-actions'
 import { finishSetup } from './sign-in'
-import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
+import {
+  addAbleUser,
+  addHousehold,
+  addTaxpayerOf,
+  addUser,
+  connectionsWait,
+  newBrowser,
+  signInAs,
+} from './test-support'
 import { codeAt, newKey, stepAt, toBase32 } from './totp'
 
 vi.mock('next/headers', () => import('./test-support'))
@@ -65,11 +73,15 @@ const finish = (username: string, setupCode: string) => {
   return finishSetup(null, form)
 }
 
-/** A step against a user which the proposer asked for and the user stopped so many days ago. Ani is signed in after it. */
-async function objected(subject: string, what: 'off' | 'take', { proposer = joko, days = 0 } = {}) {
+/**
+ * A step against a user which the proposer asked for and the user stopped so many days ago. `gone`: the proposer was
+ * switched off in between. Ani is signed in after it.
+ */
+async function objected(subject: string, what: 'off' | 'take', { proposer = joko, days = 0, gone = false } = {}) {
   const { username } = (await user(subject))!
   await signInAs(proposer)
   await (what === 'off' ? proposeSwitch(username, 'off') : proposeRoleTake(username))
+  if (gone) await change(proposer, { switched_off_at: new Date() })
   await signInAs(subject)
   const { id } = (await requests()).find(({ closed_at }) => !closed_at)!
   await object(id)
@@ -271,15 +283,19 @@ test('a reset clears the sign-in, ends the sessions and the resets, and gives a 
   expect(await db.selectFrom('sign_in_attempts').selectAll().execute()).toEqual([])
   expect(await requests()).toMatchObject([{ id: request_id, outcome: 'lapsed' }])
   expect((await db.selectFrom('access_resets').select('ended_at').executeTakeFirstOrThrow()).ended_at).not.toBeNull()
-  expect(await events('admin_reset')).toEqual([['admin_reset', ani, budi, { household }]])
+  expect(await events('admin_reset')).toEqual([
+    ['admin_reset', ani, budi, { household, person: 'Budi Contoh', by: 'Ani Contoh' }],
+  ])
   expect(JSON.stringify(await db.selectFrom('access_events').selectAll().execute())).not.toContain(code)
   await expect(finish('budi', code)).rejects.toThrow('redirect to /')
 })
 
 test('a new code for a user who never set up is a reset like any other', async () => {
-  const baru = await addUser(household, { username: 'baru', added_by: budi })
+  const baru = await addUser(household, { username: 'baru', display_name: 'Tuti Contoh', added_by: budi })
   const code = await resetNow(baru)
-  expect(await events('admin_reset')).toEqual([['admin_reset', ani, baru, { household }]])
+  expect(await events('admin_reset')).toEqual([
+    ['admin_reset', ani, baru, { household, person: 'Tuti Contoh', by: 'Ani Contoh' }],
+  ])
   await signInAs(budi)
   expect(await byServer()).toHaveLength(1)
   await expect(finish('baru', code)).rejects.toThrow('redirect to /')
@@ -321,6 +337,30 @@ test('an overruling takes the admin role at once, by a request that is made and 
   // Once: the objection is used up, also when the role comes back.
   await change(budi, { role: 'admin' })
   await expect(overrule(budi, 'take')).rejects.toThrow(AccessDenied)
+})
+
+test('an objection counts also when its proposer was switched off before it, and the request lapsed', async () => {
+  await objected(budi, 'take', { gone: true })
+  expect(await requests()).toMatchObject([{ outcome: 'lapsed' }])
+  const users = (await everyone()).flatMap(({ users }) => users)
+  expect(users.find(({ id }) => id === budi)!.objected).toEqual(['role_take'])
+  await overrule(budi, 'take')
+  expect((await user(budi))!.role).toBe('manager')
+})
+
+test('a server admin who is switched off while an overruling waits changes nothing', async () => {
+  await objected(budi, 'take')
+  const { waiting } = await db.transaction().execute(async (trx) => {
+    await trx.selectFrom('users').select('id').where('id', '=', budi).forUpdate().execute()
+    const waiting = overrule(budi, 'take').catch((error: unknown) => error)
+    await connectionsWait(1)
+    await change(ani, { switched_off_at: new Date() })
+    return { waiting }
+  })
+  expect(await waiting).toMatchObject(key('requests.failed'))
+  expect((await user(budi))!.role).toBe('admin')
+  expect(await requests()).toHaveLength(1)
+  expect(await events('overruled')).toEqual([])
 })
 
 test('an overruling switches an admin off at once, and the heir follows the only one', async () => {
@@ -477,17 +517,19 @@ describe('what a server admin did is told', () => {
     ])
   })
 
-  test('but not the reset by the command on the server, nor one whose user is gone', async () => {
+  test.each([
+    ['person who was reset', () => joko],
+    ['server admin', () => ani],
+  ])('to the household with both names, also when the %s is deleted', async (_, gone) => {
+    await resetNow(joko)
+    await db.deleteFrom('users').where('id', '=', gone()).execute()
+    expect(await told(siti)).toEqual([
+      { kind: 'admin_reset', name: 'Joko Contoh', by: 'Ani Contoh', at: today, own: false },
+    ])
+  })
+
+  test('but not the reset by the command on the server', async () => {
     await db.insertInto('access_events').values({ kind: 'admin_reset', subject_user_id: budi }).execute()
-    const detail = JSON.stringify({ household })
-    const gone = { kind: 'admin_reset', detail }
-    await db
-      .insertInto('access_events')
-      .values([
-        { ...gone, actor_user_id: ani, subject_user_id: randomUUID() },
-        { ...gone, actor_user_id: randomUUID(), subject_user_id: siti },
-      ])
-      .execute()
     for (const id of [budi, siti]) expect(await told(id)).toEqual([])
   })
 })

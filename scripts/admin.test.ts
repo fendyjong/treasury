@@ -97,6 +97,8 @@ test.each([
   ['no command', [], 'usage:'],
   ['server-admin without a user', ['server-admin', '--off'], 'missing'],
   ['an unknown option', ['reset', '--user', 'budi'], '--user'],
+  ['--off for init', ['init', '--off'], '--off belongs to server-admin'],
+  ['--off for reset', ['reset', '--username', 'budi', '--off'], '--off belongs to server-admin'],
 ])('refuses %s', async (_, args, reason) => {
   const { status, stderr } = await admin(...args)
   expect(status).toBe(1)

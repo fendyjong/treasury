@@ -73,7 +73,7 @@ type PeopleEvent = {
   /** Null when time caused it. */
   actor: string | null
   subject?: string | null
-  /** Ids only: never a name or a code. */
+  /** Ids only, never a name or a code; `admin_reset` alone holds the two display names, for its notice. */
   detail?: JsonObject
 }
 
