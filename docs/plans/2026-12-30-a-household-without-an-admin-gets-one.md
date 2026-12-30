@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js server components, Kysely on Postgres, next-intl, Vitest, Playwright.
 
-**Spec:** issue #87, the comment that starts with `# Spec:` (version 3, with amendment 1)
+**Spec:** issue #87, the comment that starts with `# Spec:` (version 4, with amendments 1 and 2)
 
 ## Global Constraints
 
@@ -22,10 +22,10 @@
 - `role.nowAdmin` and `role.nowAdminOf` have exactly the texts of the spec's table with the last clause of amendment 1, in Indonesian, English and Chinese.
 - No migration. No new dependency. Every changed test still proves what it proved: no assertion is dropped or weakened; a test that needs steps by approval gives its household an admin who cannot sign in (role `admin`, no password, `added_by` null).
 - The repository is public: invented names only.
-- Two points wait for the owner and are each one condition of the query in `nextAdmins`, so that they are easy to turn round: an admin who never set up and has no valid code does not count (`admins.added_by is null or admins.setup_code_expires_at > now()`), and somebody whose admin role was taken away is a candidate like any other (no condition; one would be added to the `where`). Build what the spec says.
+- Two points wait for the owner and are each one condition of the query in `nextAdmins`, so that they are easy to turn round: an admin who never set up and has no valid code does not count (`admins.added_by is null or admins.setup_code_expires_at > now()`), and somebody whose admin role was taken away is a candidate like any other (no condition; one would be added to the `where`). When the owner answers that an admin who never set up counts also without a valid code, the condition `added_by is null` in `hasOtherAdmin`, which `adminAfter` asks, turns round together with the one in `nextAdmins`. Build what the spec says.
 - The tests of #65 that the spec lists (`server.test.ts`, `src/app/(app)/server/server.test.tsx`, `tests/e2e/server.spec.ts`) are not on this branch. They change when `main` with #65 is merged in, before the last full review; no task here holds them.
 - Spec decision: §1 names only the two test files for `withoutAdmin`, which is the same function twice (src/modules/access/people-pages.test.tsx:75, src/modules/access/request-kinds.test.ts:80) — decided: one `withoutAbleAdmin` in the shared `test-support.ts`, which #82 builds on (director, 2026-12-30: "in one place where you can")
-- Spec decision: the heir of an only admin who could not sign in when they were switched off — decided: the heir follows (brainstormer, from amendment 1)
+- Spec decision: the heir of an only admin who could not sign in when they were switched off — decided: the heir follows, unless another admin is there, not switched off, who has set up a sign-in before (`added_by` null) (brainstormer, from amendments 1 and 2)
 - Spec decision: what tests of a lone user or a former only admin say — decided: the admin who cannot sign in is added where amendment 1 lists it, and no assertion changes (brainstormer, from amendment 1)
 - Spec check: 0 mismatches the code settles, 3 decisions, at f896264
 
@@ -528,7 +528,22 @@ diff --git a/src/modules/access/request-kinds.test.ts b/src/modules/access/reque
 diff --git a/src/modules/access/succession.test.ts b/src/modules/access/succession.test.ts
 --- a/src/modules/access/succession.test.ts
 +++ b/src/modules/access/succession.test.ts
-@@ -197,6 +197,14 @@ describe('when the only admin of a household is switched off', () => {
+@@ -3,12 +3,13 @@ import { resetDatabase } from '@/db/test-reset'
+ import { sql } from 'kysely'
+ import { randomUUID } from 'node:crypto'
+ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+-import { AccessDenied, can } from './check'
++import { AccessDenied, can, currentUser } from './check'
+ import { proposeSwitch } from './request-kinds'
+ import { answer, settle } from './requests'
+ import { handOver, nameSuccessor } from './succession'
+ import {
+   addAbleUser,
++  addAdminWhoIsAway,
+   addGrant,
+   addHousehold,
+   addTaxpayerOf,
+@@ -197,6 +198,38 @@ describe('when the only admin of a household is switched off', () => {
      }
    )
  
@@ -540,10 +555,34 @@ diff --git a/src/modules/access/succession.test.ts b/src/modules/access/successi
 +    expect(await events('role_set')).toEqual([{ actor: null, subject: ari, detail: after() }])
 +  })
 +
++  test('nobody becomes one while another admin is there whose sign-in is being set up again too', async () => {
++    await setSuccessor(siti, ari)
++    await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
++    const away = await addAdminWhoIsAway(household)
++    await sitiIsSwitchedOff()
++    await signInAs(budi)
++    expect(await currentUser()).toMatchObject({ id: budi, role: 'manager' })
++    expect(await user(siti)).toBeUndefined()
++    expect([await role(ari), await role(away)]).toEqual(['reader', 'admin'])
++    expect(await events('role_set')).toEqual([])
++  })
++
++  test('the heir and not the one longest there becomes one when the other admin has never set up', async () => {
++    await setSuccessor(siti, ari)
++    await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
++    const code = { setup_code_hash: Buffer.from('code'), setup_code_expires_at: new Date(Date.now() + 60_000) }
++    await addUser(household, { added_by: budi, ...code })
++    await sitiIsSwitchedOff()
++    await signInAs(budi)
++    expect(await currentUser()).toMatchObject({ id: budi, role: 'manager' })
++    expect(await role(ari)).toBe('admin')
++    expect(await events('role_set')).toEqual([{ actor: null, subject: ari, detail: after() }])
++  })
++
    test('the heir is the first able user along the chain', async () => {
      const gone = await addAbleUser(elsewhere, { switched_off_at: new Date(), successor_user_id: ari })
      await setSuccessor(siti, gone)
-@@ -205,7 +213,7 @@ describe('when the only admin of a household is switched off', () => {
+@@ -205,7 +238,7 @@ describe('when the only admin of a household is switched off', () => {
    })
  
    test.each(['of another household', 'none'])(
@@ -552,7 +591,7 @@ diff --git a/src/modules/access/succession.test.ts b/src/modules/access/successi
      async (heir) => {
        const shop = await addTaxpayerOf(siti, household)
        if (heir !== 'none') await setSuccessor(siti, jauh)
-@@ -213,8 +221,13 @@ describe('when the only admin of a household is switched off', () => {
+@@ -213,8 +246,13 @@ describe('when the only admin of a household is switched off', () => {
        await sitiIsSwitchedOff()
        expect((await user(siti))!.switched_off_at).not.toBeNull()
        expect(await keeperOf(shop)).toBe(heir === 'none' ? siti : jauh)
@@ -652,15 +691,29 @@ diff --git a/src/modules/access/roles.ts b/src/modules/access/roles.ts
  
  const roles = ['admin', 'manager', 'reader'] as const
  /** What a user may do in their own household. `decide.ts` says what each may. */
-@@ -26,23 +29,70 @@ export const isOnlyAdmin = (able: AbleUsers, user: string) =>
+@@ -26,23 +29,85 @@ export const isOnlyAdmin = (able: AbleUsers, user: string) =>
    isAdmin(able, user) && able.filter(({ role }) => role === 'admin').length === 1
  
  /**
 - * Makes the heir of a user who is about to be switched off an admin, when the user is the only able one and the heir is of
 - * the same household. Without such an heir the household has no admin. The caller holds the rows of both.
-+ * Makes the heir of an admin who is about to be switched off an admin, also when that one could not sign in, unless another
-+ * is able. The heir must be of the same household. Without such an heir `fillAdmins` gives the household one. The caller holds the
-+ * rows of both.
++ * Whether another admin is there who has set up a sign-in before, able now or not. One who never has does not count: when
++ * somebody is switched off, their setup code is cleared.
++ */
++const hasOtherAdmin = async (trx: Trx, user: { id: string; household: string }) =>
++  (await trx
++    .selectFrom('users')
++    .select('id')
++    .where('household_id', '=', user.household)
++    .where('id', '<>', user.id)
++    .where('role', '=', 'admin')
++    .where('switched_off_at', 'is', null)
++    .where('added_by', 'is', null)
++    .executeTakeFirst()) !== undefined
++
++/**
++ * Makes the heir of a household's only admin, who is about to be switched off, an admin, when the heir is an able user of
++ * the same household. Without such an heir `fillAdmins` gives the household one. The caller holds the rows of both.
   */
  export async function adminAfter(
    trx: Trx,
@@ -673,8 +726,9 @@ diff --git a/src/modules/access/roles.ts b/src/modules/access/roles.ts
    await lockHousehold(trx, household)
    const able = await ableUsersOf(trx, household)
 -  if (!isOnlyAdmin(able, after) || !able.some(({ id }) => id === heir)) return
-+  if (user.role !== 'admin' || able.some(({ id, role }) => role === 'admin' && id !== after)) return
-+  if (!able.some(({ id }) => id === heir)) return
++  const canSignIn = able.some(({ id }) => id === after)
++  const isOnly = canSignIn ? isOnlyAdmin(able, after) : user.role === 'admin' && !(await hasOtherAdmin(trx, user))
++  if (!isOnly || !able.some(({ id }) => id === heir)) return
    await trx.updateTable('users').set({ role: 'admin' }).where('id', '=', heir).execute()
    await writePeopleEvent(trx, { kind: 'role_set', actor, subject: heir, detail: { household, role: 'admin', after } })
  }
