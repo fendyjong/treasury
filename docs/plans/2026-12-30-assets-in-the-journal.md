@@ -49,6 +49,7 @@
 | 3 | 4, 5 | what the journal stores, and the two forms' parts; neither uses the other |
 | 4 | 6, 7 | the figures, and the entry's screens with the files; both need Task 4, and no file is in common |
 | 5 | 8 | the pages join everything; the browser test needs all of it |
+| 6 | 9 | the sweep after review #1: one task, all its files belong together |
 
 ---
 
@@ -4438,3 +4439,125 @@ test('files: a wrong one does not stop the others, a removal asks first, and who
 })
 `````
 
+## Sweep
+
+### Task 9: What review #1 left open
+
+**Files:**
+- Modify: `src/modules/assets/amounts.ts`
+- Modify: `src/modules/assets/asset-list.ts`
+- Test: `src/modules/assets/amounts.test.ts`
+- Test: `src/modules/assets/asset-list.test.ts`
+- Test: `src/modules/books/entry-assets.test.ts`
+- Test: `src/app/(app)/assets/assets.test.tsx`
+
+**Interfaces:**
+- Depends: 4, 6, 8
+- Model: standard
+- Produces: `unnamedAt` gives nothing to a user who may not view assets; no signature changes.
+
+This task has no code to take over with the script: make the changes by hand, as they stand here. It is amendment 2 of the spec.
+
+- [ ] **Step 1: The failing test of `unnamedAt`**
+
+In `amounts.test.ts`, test `nothing leaves for a user without the rights`, add right after `await give(owner, 'books.report.view')`:
+
+```ts
+  expect(await unnamedAt(taxpayer, day)).toEqual([])
+```
+
+In `asset-list.test.ts`, add:
+
+```ts
+test('the right to reports without the one to assets shows nothing, not even what no line gave to one', async () => {
+  await enter(taxpayer, '2022-06-01', [['1600', 5], ['1000', -5]]) // prettier-ignore
+  await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, [
+    'books.report.view',
+    'books.account.view',
+  ])
+  await signInAs(other)
+  expect(await assetList(taxpayer, '2022')).toEqual({
+    amounts: { rows: [], unnamed: [], total: { cost: '0.00', amount: '0.00' }, hidden: 0 },
+    others: [],
+  })
+})
+```
+
+Run: `npm test -- src/modules/assets/amounts.test.ts src/modules/assets/asset-list.test.ts`
+Expected: both tests FAIL, with the line of account 1600 or 1500 where nothing is expected.
+
+- [ ] **Step 2: The permission**
+
+In `amounts.ts`, make this the first line of `unnamedAt`:
+
+```ts
+  if (!(await can('assets.asset.view', { taxpayer }))) return []
+```
+
+Run the command of step 1. Expected: PASS.
+
+- [ ] **Step 3: The line that changes nothing**
+
+In `asset-list.ts`, remove `Number(!record) - Number(!other) ||` from `byGroup`, and give it this comment:
+
+```ts
+/** Without a group last. The assets come by name already, and those that cannot be read, which have no group, last. */
+```
+
+Run the command of step 1. Expected: PASS, the test `rows come by group, without one later, and what cannot be read last` too.
+
+- [ ] **Step 4: The order of two lines of one entry**
+
+In `amounts.test.ts`, add:
+
+```ts
+test('two lines of one entry on one asset stand in the order of the entry', async () => {
+  const lines: Lines = [
+    ['5100', 7, asset],
+    ['5000', 3, asset],
+    ['1000', -10],
+  ]
+  await enterWith(taxpayer, '2024-01-01', lines)
+  expect((await assetLines(taxpayer))!.map(({ amount }) => amount)).toEqual(['7.00', '3.00'])
+})
+```
+
+Expected: PASS. Then break it: `.orderBy('l.position', 'desc')` in `assetLines` makes it FAIL. Undo.
+
+- [ ] **Step 5: Restoring keeps the asset**
+
+In `entry-assets.test.ts`, test `cancelling and restoring keep the asset`, add at its end:
+
+```ts
+  const fields = await fieldsWith(taxpayer, '2026-03-01', purchase(undefined), { entry, version: 2 })
+  fields.lines = fields.lines.map((line, position) => ({ ...line, position }))
+  expect(await saveEntry(fields)).toMatchObject({ ok: true })
+  expect(await kept(entry)).toEqual([asset, null])
+```
+
+Expected: PASS. Then break it: in `storeVersion` of `src/modules/books/entries.ts`, store no asset for any line, see this test FAIL on its last line, and undo; that file is not yours to change, so `git diff --stat` must not name it afterwards. When the break makes the first half of the test fail already, use one that touches only `saveEntry`: let it ignore `position` when it looks for the asset of a line.
+
+- [ ] **Step 6: The note of hidden entries without the right to reports**
+
+In `assets.test.tsx`, move `const HIDDEN = '1 entry is not shown'` out of its test, beside `NO_AMOUNTS`. In the test `with entries and without reports the payments stand there and the cost does not`, hide one entry as the test above it does, after `await paid()`:
+
+```ts
+  await addPrivateCash(taxpayer, owner)
+  await addGrant({ to_user_id: owner, given_by: keeper, taxpayer_id: taxpayer }, ['assets.asset.view', 'books.entry.create', 'books.account.post']) // prettier-ignore
+  await signInAs(owner)
+  await enterWith(taxpayer, '2024-05-01', [['1500', -100, asset], ['1900', 100]]) // prettier-ignore
+```
+
+and give `expect(count(html, NO_AMOUNTS)).toBe(1)` this form:
+
+```ts
+  expect([count(html, NO_AMOUNTS), count(html, HIDDEN)]).toEqual([1, 1])
+```
+
+Expected: PASS. Then break it: the asset page without the note under the payments makes it FAIL. Undo; the page is not yours to change.
+
+- [ ] **Step 7: Everything, then commit**
+
+Run at the same time: `npm test -- src/modules/assets src/modules/books "src/app/(app)"`, `npx next typegen && npx tsc --noEmit`, `npm run lint`. Expected: all pass, and `git status` names only the six files.
+
+`git add src && git commit -m "fix: what the first review of the assets left open (#19)"`
