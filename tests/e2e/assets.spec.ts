@@ -35,8 +35,9 @@ async function fillEntry(page: Page, books: string, date: string, description: s
   const entry = page.getByRole('form', { name: 'Jurnal baru' })
   await entry.getByLabel('Tanggal').fill(date)
   await entry.getByLabel('Keterangan').fill(description)
+  const rows = entry.getByRole('row').filter({ has: page.getByLabel('Akun') })
   for (const [index, { account, debit, credit }] of lines.entries()) {
-    const line = entry.getByRole('listitem').nth(index)
+    const line = rows.nth(index)
     await line.getByLabel('Akun').selectOption({ label: account })
     if (debit) await line.getByLabel('Debit').fill(debit)
     if (credit) await line.getByLabel('Kredit').fill(credit)
@@ -90,7 +91,11 @@ test('an asset from its purchase to its sale, with its files, a payment and an a
   const paid = payment.getByLabel('Aset', { exact: true })
   await paid.selectOption({ label: 'Tanah Contoh (2023)' })
   // An account that takes no asset clears the choice, so it does not come back with the next one.
-  const account = payment.getByRole('listitem').first().getByLabel('Akun')
+  const account = payment
+    .getByRole('row')
+    .filter({ has: page.getByLabel('Akun') })
+    .first()
+    .getByLabel('Akun')
   await account.selectOption({ label: '1000 Kas' })
   await expect(paid).toHaveCount(0)
   await account.selectOption({ label: '5100 Pajak' })
@@ -132,6 +137,32 @@ test('an asset from its purchase to its sale, with its files, a payment and an a
   await expect(row).toContainText('Dijual pada 2024')
   await expect(row).toContainText('1.500.000,00')
   await expect(row).toContainText('900.000,00')
+})
+
+test('on a phone the fields of a new asset are as wide as the screen and stay in view beside the lines', async ({
+  page,
+}) => {
+  const books = await openBooks(page, await createUser())
+  await page.setViewportSize({ width: 375, height: 800 })
+  const entry = await fillEntry(page, books, '2023-03-01', 'Beli tanah', [
+    { account: '1500 Aset tetap', debit: '5' },
+    { account: '1000 Kas', credit: '5' },
+  ])
+  await entry.getByLabel('Aset', { exact: true }).selectOption({ label: 'Aset baru' })
+  const scrolled = (left: number) =>
+    entry.getByRole('table').evaluate((table, left) => {
+      const box = table.parentElement!.parentElement!
+      box.scrollLeft = left
+      return box.scrollLeft
+    }, left)
+  const name = entry.getByLabel('Nama aset')
+  for (const left of [0, 200]) {
+    expect(await scrolled(left)).toBe(left)
+    const { x, width } = (await name.boundingBox())!
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(x + width).toBeLessThanOrEqual(375)
+    expect(width).toBeGreaterThan(280)
+  }
 })
 
 test('files: a wrong one does not stop the others, a removal asks first, and who only views gets no button', async ({
@@ -179,12 +210,49 @@ test('files: a wrong one does not stop the others, a removal asks first, and who
   await expect(dialog).toHaveCount(0)
   expect(sent).toBe(0)
 
+  const heading = files(page).getByRole('heading')
+  const add = files(page).getByRole('button', { name: 'Tambah foto atau berkas' })
+  const hold = () => {
+    let answer = () => {}
+    held = new Promise<void>((resolve) => (answer = resolve))
+    return () => answer()
+  }
+  await field.setInputFiles([sample('lima.pdf', '%PDF-1.7'), sample('enam.pdf', '%PDF-1.7')])
+  await expect(files(page).getByRole('listitem')).toHaveCount(4)
+  sent = 0
+
+  // Confirmed in the dialog, which would give the focus back to the button that had it before.
+  await add.focus()
+  await remove('lima.pdf').press('Enter')
+  const first = hold()
+  const confirmed = dialog.getByRole('button', { name: 'Hapus' })
+  await confirmed.press('Enter')
+  await expect(confirmed).toHaveAttribute('aria-disabled', 'true')
+  await confirmed.press('Enter')
+  first()
+  await expect(remove('lima.pdf')).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+  await expect(heading).toBeFocused()
+  expect(sent).toBe(1)
+
+  // A control outside the row keeps the focus.
+  const second = hold()
+  await remove('enam.pdf').click()
+  await dialog.getByRole('button', { name: 'Hapus' }).click()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await add.focus()
+  second()
+  await expect(remove('enam.pdf')).toHaveCount(0)
+  await expect(add).toBeFocused()
+  expect(sent).toBe(2)
+
+  // Closed while the answer was awaited; the second one is the last file.
   for (const [name, close] of [
     ['satu.pdf', () => dialog.getByRole('button', { name: 'Batal' }).click()],
     ['tiga.png', () => page.keyboard.press('Escape')],
   ] as const) {
-    let answer = () => {}
-    held = new Promise<void>((resolve) => (answer = resolve))
+    const answer = hold()
     await remove(name).click()
     const confirm = dialog.getByRole('button', { name: 'Hapus' })
     await confirm.click()
@@ -193,12 +261,30 @@ test('files: a wrong one does not stop the others, a removal asks first, and who
     await expect(dialog).toHaveCount(0)
     answer()
     await expect(remove(name)).toHaveCount(0)
+    await expect(heading).toBeFocused()
   }
-  expect(sent).toBe(2)
+  await expect(files(page).getByRole('listitem')).toHaveCount(0)
+  expect(sent).toBe(4)
 
   held = undefined
   await field.setInputFiles(sample('empat.pdf', '%PDF-1.7'))
   await expect(files(page).getByRole('link', { name: 'empat.pdf', exact: true })).toBeVisible()
+
+  // Somebody else removed the file while the dialog was open: the refusal takes the row away.
+  await field.setInputFiles(sample('tujuh.pdf', '%PDF-1.7'))
+  await add.focus()
+  await remove('tujuh.pdf').click()
+  const tab = await page.context().newPage()
+  await tab.goto(entry)
+  await files(tab).getByRole('button', { name: 'Hapus: tujuh.pdf' }).click()
+  await tab.getByRole('dialog').getByRole('button', { name: 'Hapus' }).click()
+  await expect(files(tab).getByRole('listitem')).toHaveCount(1)
+  await tab.close()
+  await dialog.getByRole('button', { name: 'Hapus' }).click()
+  await expect(remove('tujuh.pdf')).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+  await expect(heading).toBeFocused()
+
   await page.goto('/households')
   await page.getByRole('link', { name: 'Akses: Toko Contoh' }).click()
   const access = page.getByRole('form', { name: 'Beri akses' })
