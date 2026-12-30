@@ -179,6 +179,15 @@ test('the same access given twice is one grant, and is gone when it is taken bac
   expect(await can('test.account.view', { taxpayer, id: record.id })).toBe(false)
 })
 
+test('the same access to the whole taxpayer given twice is one grant', async () => {
+  await as('keeper')
+  const given = { toUsername: 'joko', taxpayer, actions: [VIEW] }
+  expect(await giveAccess(given)).toEqual(done)
+  expect(await giveAccess(given)).toEqual(done)
+  expect(await stored()).toHaveLength(1)
+  expect(await events()).toHaveLength(1)
+})
+
 test('the same access from a second giver is a grant of its own', async () => {
   const record = account()
   const given = { toUsername: 'joko', taxpayer, actions: ['test.account.view'] }
