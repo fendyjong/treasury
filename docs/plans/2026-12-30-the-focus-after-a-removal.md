@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, Headless UI, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/44#issuecomment-8212005939 (version 3, Amendment 1 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/44#issuecomment-8212005939 (version 4, Amendments 1 and 2 included)
 
 ## Global Constraints
 
@@ -19,7 +19,7 @@
 - No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`.
 - The heading of the files has `tabIndex={-1}`. Files under `src/components/catalyst/` are not edited.
 - After a removal, whether it succeeded or was refused because somebody else had removed the file, the focus is on that heading once the row is gone and the dialog has closed, however the dialog closed, unless the focus is then on a control outside that row, which keeps it. This holds after the last file too.
-- After a removal that is refused while the row stays, the dialog stays with its text.
+- After a removal that is refused while the row and its button stay, the dialog stays with its text. When the refusal takes the button away and leaves the row, the focus goes to the heading too (Amendment 2).
 - On a document's page the question, the refusal, Cancel and the form with its `useActionState` are one inner component of the same file. The first button takes the focus back after Cancel as before, and a press still asks the server.
 - No text is added or changed. No line is added to the circuit.
 - In `tests/e2e/assets.spec.ts` only the test that begins with `files: a wrong one` changes; #43 edits the others.
@@ -36,6 +36,7 @@
 | Lap | Tasks | Rationale |
 |---|---|---|
 | 1 | 1, 2 | disjoint files; neither depends on anything |
+| 2 | 3 | the sweep of review #1 |
 
 ### Task 1: The focus after a file was removed
 
@@ -410,4 +411,124 @@ Expected: everything passes. Step 2 was the break: the old code fails the new te
 ```bash
 git add src/modules/documents/components/remove-document-form.tsx tests/e2e/documents.spec.ts
 git commit -m "fix: a refused removal of a document is not shown again after Cancel (#44)"
+```
+
+## Sweep
+
+What review #1 found and Amendment 2 takes in.
+
+### Task 3: The focus when a refusal takes the button and leaves the file
+
+**Files:**
+- Modify: `src/components/ui/file-list.tsx`
+- Test: `tests/e2e/documents.spec.ts`
+
+**Interfaces:**
+- Depends: 1, 2
+- Model: cheapest
+- Consumes: the effect of `FileList` from Task 1 and the browser tests of documents from Task 2.
+- Produces: nothing another task uses; the props of `FileList` stay as they are.
+
+- [ ] **Step 1: Write the test**
+
+Patch `tests/e2e/documents.spec.ts`:
+
+````diff
+diff --git a/tests/e2e/documents.spec.ts b/tests/e2e/documents.spec.ts
+index ddd8dc7..08bd505 100644
+--- a/tests/e2e/documents.spec.ts
++++ b/tests/e2e/documents.spec.ts
+@@ -188,3 +188,46 @@ test('a refusal of the removal goes with Cancel and is not shown again before an
+   await expect(refusal).toBeVisible()
+   await other.close()
+ })
++
++test('a refused removal of a file that takes the button away and leaves the file puts the focus on the heading', async ({
++  page,
++  browser,
++}) => {
++  const [user, friend] = [await createUser(), await createUser()]
++  await setUpAndSignIn(page, user)
++  await addToHousehold(page, '99')
++  await addFiles(page, sample('kk.pdf'))
++  await expect(files(page).getByRole('listitem')).toHaveCount(1)
++  const form = page.getByRole('form', { name: 'Beri akses' })
++  const takeBack = page.getByRole('button', { name: `Cabut: ${friend.username}` })
++  const give = async (preset: string) => {
++    await form.getByRole('button', { name: preset }).click()
++    await form.getByLabel('Nama pengguna').fill(friend.username)
++    await form.getByRole('button', { name: 'Simpan' }).click()
++    await expect(takeBack).toBeVisible()
++  }
++  await give('Semua')
++
++  const other = await browser.newContext()
++  const theirs = await other.newPage()
++  await setUpAndSignIn(theirs, friend)
++  await theirs.goto(new URL(page.url()).pathname)
++  const file = files(theirs).getByRole('link', { name: 'kk.pdf', exact: true })
++  const remove = files(theirs).getByRole('button', { name: 'Hapus: kk.pdf' })
++  const dialog = theirs.getByRole('dialog')
++  // The dialog would give the focus back to the link.
++  await file.focus()
++  await remove.press('Enter')
++  await expect(dialog).toContainText('kk.pdf')
++
++  await takeBack.click()
++  await expect(takeBack).toHaveCount(0)
++  await give('Hanya lihat')
++
++  await dialog.getByRole('button', { name: 'Hapus' }).click()
++  await expect(remove).toHaveCount(0)
++  await expect(dialog).toHaveCount(0)
++  await expect(file).toBeVisible()
++  await expect(files(theirs).getByRole('heading')).toBeFocused()
++  await other.close()
++})
+````
+
+- [ ] **Step 2: Run it to see it fail**
+
+Run: `npm run test:e2e -- documents.spec -g "takes the button away"`
+Expected: FAIL on the last `toBeFocused()`, the heading is inactive.
+
+- [ ] **Step 3: Write the code**
+
+Patch `src/components/ui/file-list.tsx`:
+
+````diff
+diff --git a/src/components/ui/file-list.tsx b/src/components/ui/file-list.tsx
+index 902e786..5966e2c 100644
+--- a/src/components/ui/file-list.tsx
++++ b/src/components/ui/file-list.tsx
+@@ -43,15 +43,16 @@ export function FileList({ files, kind, record, timeZone, upload, remove }: Prop
+   const answered = useRef<string>(undefined)
+ 
+   // Once the row of a file is gone with the answer to its removal, the focus that was in it or in its dialog goes to the
+-  // heading. A refusal takes the row away too, when somebody else has removed the file.
++  // heading. A refusal takes the row away too, when somebody else has removed the file, or only the button and its dialog,
++  // when the user may no longer remove files.
+   useEffect(() => {
+-    if (!answered.current || files.some(({ id }) => id === answered.current)) return
++    if (!answered.current || (remove && files.some(({ id }) => id === answered.current))) return
+     answered.current = undefined
+     // A control outside the row keeps the focus.
+     if (document.activeElement !== document.body) return
+     // The dialog has just queued its own hand-back, to whatever had the focus before; this one comes after it.
+     queueMicrotask(() => document.getElementById(title)?.focus())
+-  }, [files, title])
++  }, [files, remove, title])
+ 
+   function sizeText(size: number) {
+     const kB = Math.ceil(size / 1024)
+````
+
+- [ ] **Step 4: See everything pass, and commit**
+
+Run: `npm run typecheck`, `npx eslint src tests`, `npx prettier --check src tests`, `npm test -- src/components/ui`, then `npm run test:e2e -- assets.spec documents.spec`
+Expected: everything passes. Step 2 was the break: the code without the change fails the new test.
+
+```bash
+git add src/components/ui/file-list.tsx tests/e2e/documents.spec.ts
+git commit -m "fix: a refusal that takes the remove button away puts the focus on the heading of the files (#44)"
 ```
