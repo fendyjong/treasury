@@ -14,7 +14,7 @@ beforeEach(async () => {
   folder = await mkdtemp(path.join(tmpdir(), 'treasury-migrations-'))
   address = await createDatabase('treasury_test')
   addresses.push(address)
-})
+}, 300_000)
 
 // The databases are dropped at the end: on a slow disk a drop can outlast the limit of a hook.
 afterEach(async () => {
