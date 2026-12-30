@@ -40,6 +40,7 @@ export const askErrors = [
   'ask.full',
   'ask.changed',
   'ask.unreadable',
+  'file.cannotRead',
 ] as const
 export type AskError = (typeof askErrors)[number]
 
@@ -51,6 +52,7 @@ const notAnswered = {
   noCredits: 'ask.noCredits',
   busy: 'ask.busy',
   noProvider: 'ask.noProvider',
+  cannotRead: 'file.cannotRead',
   failed: 'ask.failed',
 } as const
 

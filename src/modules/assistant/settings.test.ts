@@ -22,7 +22,14 @@ vi.mock('./models', () => ({ modelsFor: vi.fn() }))
 const KEY = 'kunci contoh milik Budi'
 const done = { ok: true }
 const denied = { ok: false, error: 'denied' }
-const jambu = { id: 'contoh/jambu', name: 'Jambu', tags: ['satu'], prompt: '0.1', completion: '0.2' }
+const jambu = {
+  id: 'contoh/jambu',
+  name: 'Jambu',
+  tags: ['satu'],
+  prompt: '0.1',
+  completion: '0.2',
+  reads: { image: true, file: false },
+}
 
 let household: string
 let elsewhere: string

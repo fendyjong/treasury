@@ -30,6 +30,7 @@ const jambu: Model = {
   tags: ['satu'],
   prompt: '0.0000015',
   completion: '0.00001',
+  reads: { image: false, file: false },
 }
 
 let household: string
