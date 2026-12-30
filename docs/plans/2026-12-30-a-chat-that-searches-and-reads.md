@@ -1365,6 +1365,7 @@ git commit -m "docs: what SECRET_KEY protects, and how a tool names its fields (
 
 **Files:**
 - Create: `src/modules/assistant/conversations.ts`
+- Modify: `src/modules/assistant/settings.ts`
 - Test: `src/modules/assistant/conversations.test.ts`
 
 **Interfaces:**
@@ -1382,9 +1383,10 @@ File `src/modules/assistant/conversations.ts`:
 ````ts
 import { db } from '@/db/client'
 import { requireUser } from '@/modules/access/check'
-import { seal, unseal } from '@/modules/access/secret-box'
+import { seal } from '@/modules/access/secret-box'
 import { isId } from '@/modules/books/visible'
 import 'server-only'
+import { opened } from './settings'
 import type { Read } from './tools'
 
 // A conversation is its user's alone. Every function here takes the signed-in user, and none takes a user from its caller.
@@ -1394,15 +1396,6 @@ export type Message = { role: 'user'; content: string } | { role: 'assistant'; c
 const TITLE_LENGTH = 60
 
 const sealText = (text: string) => seal(Buffer.from(text))
-
-/** Null when it was sealed with another SECRET_KEY. */
-function opened(sealed: Buffer) {
-  try {
-    return unseal(sealed).toString()
-  } catch {
-    return null
-  }
-}
 
 /** The signed-in user's conversations, newest first. The title is null when it cannot be opened. */
 export async function conversationsOf() {
@@ -1630,6 +1623,13 @@ test('what was sealed with another SECRET_KEY cannot be read, and can be deleted
 })
 ````
 
+In `src/modules/assistant/settings.ts` export the helper that is there, with a line of its own:
+
+```ts
+/** Null when it was sealed with another SECRET_KEY. */
+export function opened(sealed: Buffer) {
+```
+
 - [ ] **Step 2: Run the checks**
 
 ```bash
@@ -1653,7 +1653,7 @@ Make each break, run the task's test, quote the failure, and put the file back.
 - [ ] **Step 4: Commit**
 
 ```bash
-git add 'src/modules/assistant/conversations.ts' 'src/modules/assistant/conversations.test.ts'
+git add 'src/modules/assistant/settings.ts' 'src/modules/assistant/conversations.ts' 'src/modules/assistant/conversations.test.ts'
 git commit -m "feat: conversations kept sealed for their user alone (#49)"
 ```
 
