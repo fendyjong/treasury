@@ -4310,7 +4310,15 @@ test('an asset from its purchase to its sale, with its files, a payment and an a
     { account: '5100 Pajak', debit: '7000' },
     { account: '1000 Kas', credit: '7000' },
   ])
-  await payment.getByLabel('Aset', { exact: true }).selectOption({ label: 'Tanah Contoh (2023)' })
+  const paid = payment.getByLabel('Aset', { exact: true })
+  await paid.selectOption({ label: 'Tanah Contoh (2023)' })
+  // An account that takes no asset clears the choice, so it does not come back with the next one.
+  const account = payment.getByRole('listitem').first().getByLabel('Akun')
+  await account.selectOption({ label: '1000 Kas' })
+  await expect(paid).toHaveCount(0)
+  await account.selectOption({ label: '5100 Pajak' })
+  await expect(paid).toHaveValue('')
+  await paid.selectOption({ label: 'Tanah Contoh (2023)' })
   await saveEntry(page)
   await files(page).locator('input[type=file]').setInputFiles(sample('kuitansi.pdf', '%PDF-1.7'))
   await expect(files(page).getByRole('link', { name: 'kuitansi.pdf', exact: true })).toBeVisible()
