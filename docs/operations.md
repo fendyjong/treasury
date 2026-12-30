@@ -93,9 +93,9 @@ After a restore with another `SECRET_KEY` none of them can be read, only deleted
    only a real key can settle: whether an ordinary key may fetch the list, and whether the names of the providers in it
    are the ones that a question may be limited to. Until it is mended nothing is sent to any other provider.
 4. Send one photo and one PDF of no value to a model whose line in the picker says that it reads pictures and PDFs, and
-   one PDF to a model that reads none, and tell the maintainer what the page says each time. The documentation also
-   leaves open how a picture is sent, what OpenRouter answers when a model is asked to read a PDF that it cannot, and how
-   large a request may be.
+   tell the maintainer what the page says each time. The documentation also leaves open how a picture is sent and how
+   large a request may be. Then send the PDF to a model whose line says nothing of PDFs: the page has to say that the
+   model cannot read this kind of file, and nothing is sent.
 
 ## The private network
 

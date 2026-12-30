@@ -1,4 +1,4 @@
-import { signInAs } from '@/modules/access/test-support'
+import { newBrowser, signInAs } from '@/modules/access/test-support'
 import { enter, openBooksOfKeeper } from '@/modules/books/test-support'
 import { addFile, filesOf, openFile } from '@/modules/files/files'
 import { refresh } from 'next/cache'
@@ -116,6 +116,13 @@ test('a kept file that the user may not see, or that is gone, does not leave the
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   expect(await asked({ kept })).toEqual(denied)
   log.mockRestore()
+  expect(ask).not.toHaveBeenCalled()
+})
+
+test('whoever is signed out is sent to the page to sign in, with a file as without one', async () => {
+  newBrowser()
+  const each: Record<string, string | File>[] = [{}, { kept }, { file: new File(['<html>'], 'nota.pdf') }]
+  for (const fields of each) await expect(asked(fields)).rejects.toThrow('redirect to /sign-in')
   expect(ask).not.toHaveBeenCalled()
 })
 

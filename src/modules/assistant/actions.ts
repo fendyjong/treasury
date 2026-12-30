@@ -101,6 +101,8 @@ async function pickedIn(form: FormData): Promise<{ file?: PickedFile } | { error
  */
 export async function askAction(_: Asked | null, form: FormData): Promise<Asked> {
   return guarded(async () => {
+    // First of all, so that whoever is signed out is sent to the page to sign in, with a file as without one.
+    await requireUser()
     const picked = await pickedIn(form)
     if ('error' in picked) return { ok: false, error: picked.error }
     const conversation = text(form, 'conversation') || null
