@@ -1,0 +1,237 @@
+import { db } from '@/db/client'
+import { can } from '@/modules/access/check'
+import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
+import { randomUUID } from 'node:crypto'
+import { beforeEach, expect, test, vi } from 'vitest'
+import {
+  accountOf,
+  addAccount,
+  changeAccount,
+  ledgerOf,
+  removeAccount,
+  setPrivate,
+  storedAccount,
+  unarchiveAccount,
+} from './accounts'
+import { cancelEntry, saveEntry } from './entries'
+import { booksOf, openBooks } from './ledger'
+import { accountId, addPrivateCash, enter, fieldsOf, openBooksOfKeeper } from './test-support'
+import { resourceOf } from './visible'
+
+vi.mock('next/headers', () => import('@/modules/access/test-support'))
+vi.mock('next/navigation', () => import('@/modules/access/test-support'))
+vi.mock('next-intl/server', () => import('./test-support'))
+vi.mock('./ledger', async (original) => {
+  const ledger = await original<typeof import('./ledger')>()
+  return { ...ledger, booksOf: vi.fn(ledger.booksOf) }
+})
+
+const BOOKKEEPING = [
+  'books.account.create',
+  'books.account.edit',
+  'books.account.post',
+  'books.account.view',
+  'books.entry.create',
+  'books.entry.edit',
+  'books.entry.view',
+  'books.report.view',
+]
+
+let household: string
+let keeper: string
+let owner: string
+let other: string
+let taxpayer: string
+
+beforeEach(async () => {
+  ;({ household, keeper, owner, other, taxpayer } = await openBooksOfKeeper())
+})
+
+const ok = { ok: true }
+const refused = (error: string) => ({ ok: false, error })
+const give = (to_user_id: string, actions: string[], record_id?: string, given_by = keeper) =>
+  addGrant(
+    { to_user_id, given_by, taxpayer_id: taxpayer, ...(record_id && { record_kind: 'books.account', record_id }) },
+    actions
+  )
+const fresh = { code: '1300', name: 'Piutang Lain', flow: 'operating', type: 'asset', isCash: false, owner: '' }
+const add = (more: Partial<typeof fresh> = {}) => addAccount(taxpayer, { ...fresh, ...more })
+const stored = async (code: string) => storedAccount(taxpayer, await accountId(taxpayer, code))
+
+test('adds an account, trimmed', async () => {
+  expect(await add({ code: ' 1300 ', name: ' Piutang Lain ' })).toEqual(ok)
+  expect(await stored('1300')).toMatchObject({ name: 'Piutang Lain', type: 'asset', is_cash: false, flow: 'operating' })
+  expect(await add({ code: 'A.1-b', type: 'liability', isCash: true, flow: 'financing' })).toEqual(ok)
+  expect(await stored('A.1-b')).toMatchObject({ type: 'liability', is_cash: false, owner_user_id: null })
+})
+
+test('the name of an account is stored without a NUL character', async () => {
+  expect(await add({ name: '\0Piutang\0 Lain' })).toEqual(ok)
+  expect(await stored('1300')).toMatchObject({ name: 'Piutang Lain' })
+})
+
+test('access that ends while an account is added is a refusal', async () => {
+  vi.mocked(booksOf).mockResolvedValueOnce(null)
+  expect(await add()).toEqual(refused('denied'))
+})
+
+test('refuses a code or a name that breaks its rule, a code in use, and what the form does not offer', async () => {
+  for (const code of ['', '  ', '12345678901', 'a b', 'é'])
+    expect(await add({ code })).toEqual(refused('accounts.invalid'))
+  for (const name of ['', '   ', 'x'.repeat(101)]) expect(await add({ name })).toEqual(refused('accounts.invalid'))
+  expect(await add({ code: '1000' })).toEqual(refused('accounts.codeTaken'))
+  expect(await add({ type: 'cash' })).toEqual(refused('denied'))
+  expect(await add({ flow: 'other' })).toEqual(refused('denied'))
+  expect(await add({ isCash: true, owner })).toEqual(refused('denied'))
+
+  const id = await accountId(taxpayer, '1200')
+  const change = (more: object) => changeAccount(taxpayer, id, { code: '1200', name: 'A', flow: 'operating', ...more })
+  expect(await change({ code: '1000' })).toEqual(refused('accounts.codeTaken'))
+  expect(await change({ name: ' ' })).toEqual(refused('accounts.invalid'))
+  expect(await change({ flow: 'other' })).toEqual(refused('denied'))
+  expect(await stored('1200')).toMatchObject({ name: 'Receivables' })
+  expect(await db.selectFrom('books_accounts').select('id').execute()).toHaveLength(12)
+})
+
+test("a cash account is the keeper's or, from the start private, the adder's", async () => {
+  await give(other, BOOKKEEPING)
+  await signInAs(other)
+  expect(await add({ code: '1101', isCash: true })).toEqual(ok)
+  expect(await stored('1101')).toMatchObject({ is_cash: true, owner_user_id: keeper, private: false })
+  expect(await add({ code: '1102', isCash: true, owner: other })).toEqual(ok)
+  expect(await stored('1102')).toMatchObject({ owner_user_id: other, private: true })
+  expect(await add({ code: '1103', isCash: true, owner })).toEqual(refused('denied'))
+})
+
+test('changes code, name and group, and never the group of a cash account', async () => {
+  const id = await accountId(taxpayer, '1200')
+  expect(await changeAccount(taxpayer, id, { code: '1250', name: ' Tagihan ', flow: 'investing' })).toEqual(ok)
+  expect(await stored('1250')).toMatchObject({ id, name: 'Tagihan', flow: 'investing' })
+  const cash = await accountId(taxpayer, '1000')
+  expect(await changeAccount(taxpayer, cash, { code: '1000', name: 'Kas', flow: 'financing' })).toEqual(ok)
+  expect(await stored('1000')).toMatchObject({ name: 'Kas', flow: 'operating' })
+})
+
+test('without the permission, or under another taxpayer, nothing changes', async () => {
+  const id = await accountId(taxpayer, '1200')
+  const theirs = await addTaxpayerOf(other, household)
+  const all = (of: string) => [
+    changeAccount(of, id, { code: '1', name: 'A', flow: 'operating' }),
+    setPrivate(of, id, true),
+    removeAccount(of, id),
+    unarchiveAccount(of, id),
+  ]
+  await signInAs(other)
+  await openBooks(theirs, 'IDR')
+  for (const of of [taxpayer, theirs]) expect(await Promise.all(all(of))).toEqual(Array(4).fill(refused('denied')))
+  await give(other, ['books.account.view'])
+  expect(await Promise.all(all(taxpayer))).toEqual(Array(4).fill(refused('denied')))
+  expect(await add()).toEqual(refused('denied'))
+  expect(await stored('1200')).toMatchObject({ name: 'Receivables', archived_at: null })
+})
+
+test('an account without lines is deleted with the grants on it, one with a line is archived and used again', async () => {
+  const id = await accountId(taxpayer, '1200')
+  await give(other, ['books.account.view'], id)
+  expect(await removeAccount(taxpayer, id)).toEqual(ok)
+  expect(await storedAccount(taxpayer, id)).toBeNull()
+  expect(await db.selectFrom('access_grants').select('id').execute()).toEqual([])
+  expect(await db.selectFrom('access_events').select('kind').execute()).toEqual([{ kind: 'grants_removed' }])
+
+  const entry = await enter(taxpayer, '2026-03-01', [
+    ['1000', 5],
+    ['4000', -5],
+  ])
+  // A line of an older version keeps the account too.
+  const elsewhere: [string, number][] = [
+    ['1000', 5],
+    ['4100', -5],
+  ]
+  await saveEntry(await fieldsOf(taxpayer, '2026-03-01', elsewhere, { entry, version: 1 }))
+  const income = await accountId(taxpayer, '4000')
+  expect(await removeAccount(taxpayer, income)).toEqual(ok)
+  expect((await stored('4000'))!.archived_at).not.toBeNull()
+  expect(await unarchiveAccount(taxpayer, income)).toEqual(ok)
+  expect((await stored('4000'))!.archived_at).toBeNull()
+})
+
+test('only the owner of a cash account says whether it is private', async () => {
+  const bank = await accountId(taxpayer, '1100')
+  const theirs = await addPrivateCash(taxpayer, owner)
+  expect(await setPrivate(taxpayer, bank, true)).toEqual(ok)
+  expect(await stored('1100')).toMatchObject({ private: true })
+  expect(await setPrivate(taxpayer, theirs, false)).toEqual(refused('denied'))
+  expect(await setPrivate(taxpayer, await accountId(taxpayer, '1200'), true)).toEqual(refused('denied'))
+  await give(owner, [...BOOKKEEPING, 'books.account.delete'])
+  await signInAs(owner)
+  expect(await setPrivate(taxpayer, bank, false)).toEqual(refused('denied'))
+  expect(await setPrivate(taxpayer, theirs, false)).toEqual(ok)
+})
+
+test("the keeper's bookkeeping does not open another's cash account until its owner does", async () => {
+  const theirs = await addPrivateCash(taxpayer, owner)
+  await give(other, BOOKKEEPING)
+  const answers = async () => {
+    const account = (await storedAccount(taxpayer, theirs))!
+    return [(await accountOf(taxpayer, theirs)) !== null, await can('books.account.post', resourceOf(account))]
+  }
+  await signInAs(other)
+  expect(await answers()).toEqual([false, false])
+
+  const grant = await give(other, ['books.account.view', 'books.account.post'], theirs, owner)
+  expect(await answers()).toEqual([true, true])
+  await db.deleteFrom('access_grants').where('id', '=', grant).execute()
+  expect(await answers()).toEqual([false, false])
+  await signInAs(owner)
+  await setPrivate(taxpayer, theirs, false)
+  await signInAs(other)
+  expect(await answers()).toEqual([true, true])
+})
+
+test('the ledger runs its balance over everything before, on the side of the type', async () => {
+  const at = (date: string, amount: number) =>
+    enter(taxpayer, date, [
+      ['1000', amount],
+      ['4000', -amount],
+    ])
+  await at('2026-03-02', 20)
+  await at('2026-03-01', 10)
+  await at('2026-03-03', 40)
+  await at('2026-03-03', 80)
+  await cancelEntry(taxpayer, await at('2026-03-01', 99), 1)
+
+  const ledger = async (code: string, period = {}, page = 1) => {
+    const { lines, more } = await ledgerOf((await stored(code))!, period, page)
+    return { more, lines: lines.map(({ date, number, balance }) => [date, number, balance]) }
+  }
+  const all = [
+    ['2026-03-01', 2, '10.00'],
+    ['2026-03-02', 1, '30.00'],
+    ['2026-03-03', 3, '70.00'],
+    ['2026-03-03', 4, '150.00'],
+  ]
+  expect(await ledger('1000')).toEqual({ more: false, lines: all })
+  expect(await ledger('4000')).toEqual({ more: false, lines: all })
+  expect(await ledger('1000', { from: '2026-03-02', to: '2026-03-02' })).toEqual({ more: false, lines: [all[1]] })
+  expect(await ledger('1000', {}, 2)).toEqual({ more: false, lines: [] })
+  expect(await ledger('1100')).toEqual({ more: false, lines: [] })
+})
+
+test('the ledger has 100 lines to a page, and the balance goes on over the pages', async () => {
+  for (let one = 0; one < 2; one++) {
+    const lines = Array.from({ length: 51 }, (): [string, number] => ['1000', 1])
+    await enter(taxpayer, '2026-03-01', [...lines, ['4000', -51]])
+  }
+  const cash = (await stored('1000'))!
+  const first = await ledgerOf(cash, {}, 1)
+  expect([first.lines.length, first.more, first.lines[99].balance]).toEqual([100, true, '100.00'])
+  const second = await ledgerOf(cash, {}, 2)
+  expect([second.more, second.lines.map(({ balance }) => balance)]).toEqual([false, ['101.00', '102.00']])
+})
+
+test('an id that is none finds nothing', async () => {
+  for (const id of ['x', '', randomUUID()]) {
+    expect(await accountOf(taxpayer, id)).toBeNull()
+    expect(await removeAccount(taxpayer, id)).toEqual(refused('denied'))
+  }
+})

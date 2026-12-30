@@ -20,6 +20,8 @@ test.each([
   ['😀'.repeat(100), '😀'.repeat(100)],
   ['x'.repeat(101), null],
   ['   ', null],
+  ['\0 Contoh\0 Dua \0', 'Contoh Dua'],
+  ['\0', null],
 ])('the name %j becomes %j', (typed, name) => {
   expect(cleanName(typed)).toBe(name)
 })

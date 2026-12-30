@@ -55,6 +55,6 @@ Rulings that hold across every sector. One line each, ending with the issue that
 | [`platform`](sectors/platform.md) | The app's skeleton, migrations, the checks and CI |
 | [`operations`](sectors/operations.md) | Installing, the private network, updates, backups and restoring |
 | [`access`](sectors/access.md) | Users, sign-in, households, taxpayers, and who may do what |
-| [`files`](sectors/files.md) | Files attached to records: storage, viewing, and who sees them |
 | [`books`](sectors/books.md) | Accounts, entries, reports and who may post |
+| [`files`](sectors/files.md) | Files attached to records: storage, viewing, and who sees them |
 | [`documents`](sectors/documents.md) | Papers of people and households, their scans, and the warning before they run out |

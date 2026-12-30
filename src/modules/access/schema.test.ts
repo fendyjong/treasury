@@ -198,8 +198,9 @@ test('a grant that was taken back still keeps its holder, giver and taxpayer, an
 })
 
 test('the reset keeps the declared actions', async () => {
-  const actions = await db.selectFrom('access_actions').selectAll().orderBy('name').execute()
-  expect(actions).toEqual([
+  // Other parts declare their own beside these.
+  const own = db.selectFrom('access_actions').selectAll().where('name', 'like', 'access.%').orderBy('name')
+  expect(await own.execute()).toEqual([
     { name: 'access.household.view', scope: 'household' },
     { name: 'access.taxpayer.create', scope: 'household' },
     { name: 'access.taxpayer.edit', scope: 'taxpayer' },

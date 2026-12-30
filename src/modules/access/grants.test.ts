@@ -112,7 +112,9 @@ test('nobody may give access to what is no taxpayer', async () => {
 
 test('offers the taxpayer actions, and for a record those of its kind that need no new record', async () => {
   await as('member')
-  expect(await offeredActions()).toEqual([EDIT, VIEW, ...invented])
+  // Other parts declare their own beside these.
+  const offered = (await offeredActions()).filter((name) => /^(access|test)\./.test(name))
+  expect(offered).toEqual([EDIT, VIEW, ...invented])
   expect(await offeredActions(account())).toEqual(['test.account.post', 'test.account.view'])
 })
 

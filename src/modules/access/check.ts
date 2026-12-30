@@ -9,7 +9,8 @@ export { currentUser, type User }
 /**
  * What a question is about: a household as a whole, or what is kept under a taxpayer. `owner` is the user who owns the
  * record, `private` is true when they keep it private, and `id` is the record's own. The caller loads the record itself
- * and takes `owner` and `private` from the stored row, never from a form or an address.
+ * and takes all four from the stored row, never from a form or an address. Only when the taxpayer itself is the subject
+ * may the taxpayer's id come from there, because it is the thing checked.
  */
 export type Resource = { household: string } | { taxpayer: string; owner?: string; private?: boolean; id?: string }
 
