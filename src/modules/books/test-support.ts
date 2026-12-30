@@ -64,3 +64,19 @@ export async function enter(...fields: Parameters<typeof fieldsOf>) {
   if (!saved.ok) throw new Error(saved.error)
   return saved.entry
 }
+
+export type Lines = [code: string, amount: number, asset?: LineFields['asset']][]
+
+/** The fields of an entry whose lines may name an asset; a line without one says nothing about it. */
+export async function fieldsWith(taxpayer: string, date: string, lines: Lines, more: Partial<EntryFields> = {}) {
+  const amounts = lines.map(([code, amount]): [string, number] => [code, amount])
+  const fields = await fieldsOf(taxpayer, date, amounts, more)
+  return { ...fields, lines: fields.lines.map((line, index) => ({ ...line, asset: lines[index][2] })) }
+}
+
+/** Saves such an entry as the signed-in user and returns its id. */
+export async function enterWith(...fields: Parameters<typeof fieldsWith>) {
+  const saved = await saveEntry(await fieldsWith(...fields))
+  if (!saved.ok) throw new Error(saved.error)
+  return saved.entry
+}
