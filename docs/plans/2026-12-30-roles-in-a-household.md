@@ -1573,6 +1573,7 @@ git commit -m "feat: every user reads what their household holds, and the role s
 - Test: `src/modules/access/grants.test.ts`
 - Modify: `src/modules/access/grants.ts`
 - Test: `src/modules/access/households.test.tsx`
+- Modify: `src/modules/access/decide.ts`
 
 **Interfaces:**
 - Depends: 1, 2
@@ -2404,6 +2405,11 @@ index a866381..730f85f 100644
  
  test('a user of the household who may only view a taxpayer sees it without the form to rename it', async () => {
 ```
+
+Then two changes by hand, from the review of Task 2:
+
+- `docs/development.md`, in the item that starts "What a user may do in their own household goes by their role": after the sentence that ends "so a new part names its actions that way.", add: "Three things are apart: a record that is private to its owner is open to no role, a person's own documents (`documents.personal.*`) are only seen, and only by an admin, and `access.taxpayer.edit` is an admin's." Wrap the item again at 120 characters.
+- `src/modules/access/decide.ts`: the comment above `decide` that starts "The rule:" is longer than 120 characters; make it a comment of several lines (`/**`, ` * …`, ` */`) with the same words. Nothing else in that file changes.
 
 - [ ] **Step 2: Run the checks**
 
