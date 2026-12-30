@@ -4,8 +4,9 @@ import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { removeAccount } from './accounts'
-import { cancelEntry, entryOf, journalOf, saveEntry, type EntryFields } from './entries'
+import { cancelEntry, entryOf, journalOf, journalTotals, saveEntry, type EntryFields } from './entries'
 import { openBooks } from './ledger'
+import { sumOf } from './money'
 import { accountId, addPrivateCash, enter, fieldsOf, openBooksOfKeeper } from './test-support'
 import { hiddenCount } from './visible'
 
@@ -263,4 +264,32 @@ test('the journal is newest first, narrowed by dates, 50 to a page, for whoever 
   await give(other, ['books.report.view', 'books.account.view'])
   await signInAs(other)
   expect(await journal()).toEqual({ numbers: [], more: false })
+})
+
+test('the totals of the journal are those of all its pages, without what is cancelled or hidden', async () => {
+  for (let one = 0; one < 51; one++) await save()
+  await enter(taxpayer, '2025-03-01', sale(3))
+  await cancelEntry(taxpayer, await enter(taxpayer, '2026-03-02', sale(7)), 1)
+  await addPrivateCash(taxpayer, owner)
+  await give(owner, ['books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  await enter(taxpayer, '2026-03-03', [
+    ['1900', 9],
+    ['4000', -9],
+  ])
+  await signInAs(keeper)
+
+  const year = { from: '2026-01-01', to: '2026-12-31' }
+  // 51 entries of 5; the one of 7 is cancelled and the one of 9 is on somebody's private account.
+  expect(await journalTotals(taxpayer, year)).toEqual({ count: 51, total: '255.00' })
+  expect(await journalTotals(taxpayer, {})).toEqual({ count: 52, total: '258.00' })
+  expect(await journalTotals(taxpayer, { from: '2024-01-01', to: '2024-12-31' })).toEqual({ count: 0, total: '0.00' })
+
+  const pages = [await journalOf(taxpayer, year, 1), await journalOf(taxpayer, year, 2)]
+  expect(pages.map(({ more }) => more)).toEqual([true, false])
+  const counted = pages.flatMap(({ entries }) => entries).filter(({ cancelled }) => !cancelled)
+  expect([counted.length, sumOf(counted.map(({ total }) => total))]).toEqual([51, '255.00'])
+
+  await signInAs(other)
+  expect(await journalTotals(taxpayer, year)).toBeNull()
 })
