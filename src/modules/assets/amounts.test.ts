@@ -223,3 +223,13 @@ test('nothing leaves for a user without the rights', async () => {
   await give(owner, 'assets.asset.view')
   expect(await assetLines(taxpayer)).toHaveLength(1)
 })
+
+test('two lines of one entry on one asset stand in the order of the entry', async () => {
+  const lines: Lines = [
+    ['5100', 7, asset],
+    ['5000', 3, asset],
+    ['1000', -10],
+  ]
+  await enterWith(taxpayer, '2024-01-01', lines)
+  expect((await assetLines(taxpayer))!.map(({ amount }) => amount)).toEqual(['7.00', '3.00'])
+})

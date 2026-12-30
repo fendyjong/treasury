@@ -24,6 +24,7 @@ vi.mock('next-intl/server', () => import('@/i18n/test-support'))
 
 const DENIED = 'You do not have access.'
 const NO_AMOUNTS = 'You do not have access to the amounts.'
+const HIDDEN = '1 entry is not shown'
 
 let household: string
 let keeper: string
@@ -159,7 +160,6 @@ test('what a user sees goes by their rights to reports and to entries', async ()
 
   await signInAs(other)
   await give('assets.asset.view', 'books.account.view')
-  const HIDDEN = '1 entry is not shown'
   let html = await page()
   expect([count(html, NO_AMOUNTS), count(html, HIDDEN)]).toEqual([1, 0])
   expect(html).not.toContain('<form')
@@ -190,10 +190,14 @@ test('what a user sees goes by their rights to reports and to entries', async ()
 test('with entries and without reports the payments stand there and the cost does not', async () => {
   await bought()
   await paid()
+  await addPrivateCash(taxpayer, owner)
+  await addGrant({ to_user_id: owner, given_by: keeper, taxpayer_id: taxpayer }, ['assets.asset.view', 'books.entry.create', 'books.account.post']) // prettier-ignore
+  await signInAs(owner)
+  await enterWith(taxpayer, '2024-05-01', [['1500', -100, asset], ['1900', 100]]) // prettier-ignore
   await give('assets.asset.view', 'books.account.view', 'books.entry.view')
   await signInAs(other)
   const html = await page()
-  expect(count(html, NO_AMOUNTS)).toBe(1)
+  expect([count(html, NO_AMOUNTS), count(html, HIDDEN)]).toEqual([1, 1])
   expect(html).toContain('IDR 7.00')
   expect(html).not.toContain('IDR 100.00')
 })

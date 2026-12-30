@@ -130,6 +130,10 @@ test('cancelling and restoring keep the asset', async () => {
   const entry = await enterWith(taxpayer, '2026-03-01', purchase(asset))
   expect(await cancelEntry(taxpayer, entry, 1)).toMatchObject({ ok: true })
   expect(await kept(entry)).toEqual([asset, null])
+  const fields = await fieldsWith(taxpayer, '2026-03-01', purchase(undefined), { entry, version: 2 })
+  fields.lines = fields.lines.map((line, position) => ({ ...line, position }))
+  expect(await saveEntry(fields)).toMatchObject({ ok: true })
+  expect(await kept(entry)).toEqual([asset, null])
 })
 
 test('a user who may not view assets keeps those of the lines, wherever the lines go, and is told nothing', async () => {
