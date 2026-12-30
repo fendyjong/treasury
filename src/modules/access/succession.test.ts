@@ -222,22 +222,65 @@ test('to another household it waits for the approvals, and the new keeper is not
 
 test('a new keeper who moves to another household at that moment does not get it without approval', async () => {
   const shop = await addTaxpayerOf(budi, household)
+  const ani = await addAbleUser(household)
   let handing
   await db.transaction().execute(async (trx) => {
     await trx.updateTable('users').set({ household_id: elsewhere }).where('id', '=', siti).execute()
-    handing = handOver(shop, 'siti', false).catch((error) => error)
+    handing = handOver(shop, 'siti', false)
     await connectionsWait(1)
   })
-  // Nobody is related to Budi any more.
-  expect(await handing).toMatchObject(key('requests.nobody'))
+  expect(await handing).toEqual(waits)
+  expect(await db.selectFrom('access_request_people').select('user_id').execute()).toEqual([{ user_id: ani }])
   expect(await keeperOf(shop)).toBe(budi)
 })
 
-test('when only the new keeper is related, nobody can approve and nothing is stored', async () => {
+test('a keeper who moves to another household at that moment needs approval for the household they left', async () => {
+  const own = await addTaxpayerOf(budi, household)
+  await db.updateTable('taxpayers').set({ is_self: true }).execute()
+  let handing
+  await db.transaction().execute(async (trx) => {
+    await trx.updateTable('users').set({ household_id: elsewhere }).where('id', '=', budi).execute()
+    await trx.updateTable('taxpayers').set({ household_id: elsewhere }).where('id', '=', own).execute()
+    handing = handOver(own, 'siti', false)
+    await connectionsWait(1)
+  })
+  expect(await handing).toEqual(waits)
+  expect(await keeperOf(own)).toBe(budi)
+})
+
+test('a keeper who is switched off at that moment hands nothing over, with nobody to ask too', async () => {
+  await db.deleteFrom('users').where('id', '=', siti).execute()
+  const shop = await addTaxpayerOf(budi, household)
+  let handing
+  await db.transaction().execute(async (trx) => {
+    await trx.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', budi).execute()
+    // Holds up a hand-over that does not look at the keeper's row.
+    await trx.selectFrom('users').select('id').where('id', '=', jauh).forUpdate().execute()
+    handing = handOver(shop, 'jauh', false).catch((error) => error)
+    await connectionsWait(1)
+  })
+  expect(await handing).toBeInstanceOf(AccessDenied)
+  expect(await keeperOf(shop)).toBe(budi)
+})
+
+test('when only the new keeper is related, the keeper hands over alone', async () => {
   await db.deleteFrom('users').where('id', '=', siti).execute()
   await db.updateTable('households').set({ parent_id: household }).where('id', '=', elsewhere).execute()
   const shop = await addTaxpayerOf(budi, household)
-  await expect(handOver(shop, 'jauh', false)).rejects.toMatchObject(key('requests.nobody'))
+  expect(await handOver(shop, 'jauh', false)).toEqual(atOnce)
+  expect(await taxpayer(shop)).toEqual({ keeper: jauh, household, is_self: false })
+  expect(await requests()).toEqual([])
+  expect(await events('taxpayer_handed_over')).toEqual([
+    { actor: budi, subject: jauh, detail: { taxpayer: shop, from: budi } },
+  ])
+})
+
+test('related people who are switched off or never set up cannot approve, so the keeper hands over alone', async () => {
+  await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', siti).execute()
+  await addUser(household)
+  const own = await addTaxpayerOf(budi, household)
+  expect(await handOver(own, 'jauh', true)).toEqual(atOnce)
+  expect(await taxpayer(own)).toEqual({ keeper: jauh, household: elsewhere, is_self: true })
   expect(await requests()).toEqual([])
 })
 
