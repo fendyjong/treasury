@@ -127,7 +127,7 @@ test('a rise of the expenses is worse', async () => {
   await move('2025-01-10', '5000', '1000', 40)
   await move('2026-01-10', '5000', '1000', 50)
   // 10 more than 40 is a quarter.
-  expect((await home()).replace(/<[^>]*>/g, '')).toContain('IDR 50.00Last year IDR 40.00 · +25.0% worse')
+  expect((await home()).split(/<[^>]*>/).join('')).toContain('IDR 50.00Last year IDR 40.00 · +25.0% worse')
 })
 
 test('an empty year has figures of zero, no bar and no ring', async () => {
