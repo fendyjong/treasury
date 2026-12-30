@@ -53,6 +53,7 @@
 | 2 | 2 | the rule itself, with every test whose answer it changes |
 | 3 | 3, 4 | giving access and setting roles both ask the rule; disjoint files |
 | 4 | 5, 6 | adding a taxpayer needs the test file that Task 3 leaves; the people page needs `setRole`; disjoint files |
+| 5 | 7, 8 | the sweep of review #1; disjoint files |
 
 ### Task 1: The role is stored
 
@@ -3742,4 +3743,436 @@ Make each break by itself, see the named test fail, and put the code back:
 ```bash
 git add -A
 git commit -m "feat: the people page shows the roles, and an admin sets them (#63)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+```
+
+## Sweep
+
+What review #1 found and amendment 5 of the spec settles. The patches were run once together before this was written: types, lint, the tests of the files below and the browser tests of the people page.
+
+### Task 7: Only the household joined lets somebody in
+
+**Files:**
+- Modify: `docs/circuit/sectors/access.md`
+- Test: `src/modules/access/request-kinds.test.ts`
+- Modify: `src/modules/access/request-kinds.ts`
+- Modify: `src/modules/access/requests.ts`
+
+**Interfaces:**
+- Depends: 4
+- Model: standard
+- Consumes: `ableUsersOf` of `roles.ts` from Task 4.
+- Produces: nothing another task uses.
+
+Items 12 and 13 of review #1 (must-fix), as amendment 5 of the spec settles them. A request to join asked the users of related households too, and could be carried out with nobody of the household joined approving, which since the roles opens its books to the newcomer. Now only its own able users are asked, and the approval of somebody who has moved away from it since does not count. A refusal still ends the request. The two rulings of the circuit are the words of amendment 5.
+
+- [ ] **Step 1: Take the tests over and see them fail**
+
+`python3 <take.py> <brief>` in the worktree applies the patches below. Then put the files that are no tests back (`git checkout -- <file>`), run the tests of Step 2, note which fail and how, and take the patches of those files over again.
+
+Patch `docs/circuit/sectors/access.md`:
+
+```diff
+diff --git a/docs/circuit/sectors/access.md b/docs/circuit/sectors/access.md
+index efeced0..1481ed7 100644
+--- a/docs/circuit/sectors/access.md
++++ b/docs/circuit/sectors/access.md
+@@ -5,9 +5,9 @@ Users, sign-in, households, taxpayers, and who may do what.
+ ## Rulings
+ 
+ - Nobody has power over all users. Each household runs itself, and a sensitive step takes effect only when related people approve it. Nobody can lock another person out alone; when nobody else is there to approve, or nobody who was asked answers within 14 days, switching somebody off takes effect 60 days after the request unless that person objects. A keeper whom nobody at all can approve hands a taxpayer to another household alone. (ruled 2026-12-23, #1; 2026-12-24, #17; 2026-12-30, #47)
+-- Each user names a successor. When the user is switched off, the successor takes over what the user kept and owned, without further approvals; when nobody was named, it stays closed. (ruled 2026-12-24, #17)
++- Each user names a successor. When the user is switched off, the successor takes over what the user kept and owned, without further approvals; when nobody was named, their private accounts stay closed, and the household reads and manages the rest as its roles say. (ruled 2026-12-24, #17; 2026-12-30, #63)
+ - A keeper hands a taxpayer over alone within their own household; to somebody of another household it needs approvals, and when nobody at all can approve, the keeper does it alone. (ruled 2026-12-24, #17; 2026-12-30, #47)
+-- A user moves into an existing household when people related to it approve. (ruled 2026-12-24, #17)
++- A user moves into an existing household when users of that household approve. (ruled 2026-12-24, #17; 2026-12-30, #63)
+ - The people asked see the names of the household and the person in the request they have to answer, and nothing else of that household. (ruled 2026-12-24, #17)
+ - The administrator has no screen for managing users. A command on the server does two things only, both in the audit log: it creates the first household and user while the system is empty, and it resets a sign-in when no user is left who could approve that reset, or when a request for it was not approved within 14 days of being asked and the user did not stop it, and then for 30 days. (ruled 2026-12-23, #1; 2026-12-30, #15)
+ - A lost sign-in is reset by approval. With one approval the reset waits 7 days before it can be used; each approver types the code the person tells them; and the person can stop it wherever they are signed in. (ruled 2026-12-24 and 2026-12-30, #15)
+```
+
+Patch `src/modules/access/request-kinds.test.ts`:
+
+```diff
+diff --git a/src/modules/access/request-kinds.test.ts b/src/modules/access/request-kinds.test.ts
+index 6a9963a..4f177c6 100644
+--- a/src/modules/access/request-kinds.test.ts
++++ b/src/modules/access/request-kinds.test.ts
+@@ -13,7 +13,7 @@ import {
+   proposeUser,
+   startHousehold,
+ } from './request-kinds'
+-import { answer, settle, type Proposed } from './requests'
++import { answer, openRequests, settle, type Proposed } from './requests'
+ import { finishSetup } from './sign-in'
+ import { nameSuccessor } from './succession'
+ import {
+@@ -312,14 +312,14 @@ test('of two calls by one user at once, one starts a household', async () => {
+   expect(await db.selectFrom('households').selectAll().execute()).toHaveLength(2)
+ })
+ 
+-test('joining asks the people related to the other household, who then let the user move', async () => {
+-  const there = await addHousehold(await addHousehold())
++test('joining asks the users of the other household and nobody related to it, and they let the user move', async () => {
++  const parent = await addHousehold()
++  const there = await addHousehold(parent)
++  for (const related of [parent, await addHousehold(parent), await addHousehold(there)]) await addAbleUser(related)
+   const self = await addTaxpayerOf(budi, household)
+   await db.updateTable('taxpayers').set({ is_self: true }).execute()
+   const tuti = await addAbleUser(there, { username: 'tuti' })
+-  const parent = await addAbleUser(
+-    (await db.selectFrom('households').select('parent_id').where('id', '=', there).executeTakeFirstOrThrow()).parent_id!
+-  )
++  const tono = await addAbleUser(there, { role: 'reader' })
+   await addUser(there, { username: 'baru' })
+   await addUser(household, { username: 'siti' })
+ 
+@@ -328,7 +328,7 @@ test('joining asks the people related to the other household, who then let the u
+   await db.updateTable('users').set({ password_hash: 'set' }).where('username', '=', 'siti').execute()
+   await expect(proposeJoin('siti')).rejects.toMatchObject(key('move.sameHousehold'))
+   expect(await proposeJoin('Tuti')).toEqual(waits)
+-  expect(await asked()).toEqual([tuti, parent].sort())
++  expect(await asked()).toEqual([tuti, tono].sort())
+ 
+   await everybodyApproves()
+   expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
+@@ -386,6 +386,27 @@ test('an admin stays when the other one gives up the role at the moment of the m
+   expect(await user(budi)).toMatchObject({ household_id: household, role: 'admin' })
+ })
+ 
++test('whoever moved away from the household joined no longer lets somebody in', async () => {
++  const there = await addHousehold()
++  const tuti = await addAbleUser(there, { username: 'tuti' })
++  const tono = await addAbleUser(there)
++  await proposeJoin('tuti')
++  await db
++    .updateTable('users')
++    .set({ household_id: await addHousehold() })
++    .where('id', '=', tono)
++    .execute()
++  const [{ id }] = await requests()
++  await signInAs(tono)
++  await answer(id, 'approve')
++  expect((await requests())[0].outcome).toBeNull()
++
++  await signInAs(tuti)
++  expect((await openRequests())[0].approvals).toEqual({ approved: 0, needed: 1 })
++  await answer(id, 'approve')
++  expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
++})
++
+ test('joining a household that is gone lapses', async () => {
+   const there = await addHousehold()
+   const tuti = await addAbleUser(there, { username: 'tuti' })
+```
+
+Patch `src/modules/access/request-kinds.ts`:
+
+```diff
+diff --git a/src/modules/access/request-kinds.ts b/src/modules/access/request-kinds.ts
+index 7382f31..e498437 100644
+--- a/src/modules/access/request-kinds.ts
++++ b/src/modules/access/request-kinds.ts
+@@ -194,7 +194,8 @@ export async function proposeJoin(typed: string): Promise<Proposed> {
+     // Without the lock, only to refuse early: `joinHousehold` counts again under it.
+     if (await leavesNoAdmin(trx, proposer, own)) throw new Refusal('role.lastAdmin')
+     const detail = { username: there.username, household: there.household }
+-    const asked = await householdApproversOf(trx, there.household_id)
++    // Whoever joins reads the household's books, so nobody of a related household is asked.
++    const asked = (await ableUsersOf(trx, there.household_id)).map(({ id }) => id)
+     const about = { household: there.household_id, detail, once: proposer }
+     return propose({ kind: 'household_join', proposer, ...about, asked }, trx)
+   })
+```
+
+Patch `src/modules/access/requests.ts`:
+
+```diff
+diff --git a/src/modules/access/requests.ts b/src/modules/access/requests.ts
+index e64d260..2ef4f79 100644
+--- a/src/modules/access/requests.ts
++++ b/src/modules/access/requests.ts
+@@ -43,6 +43,10 @@ export const isId = (text: string) => UUID.test(text)
+ /** For a query on `users` without an alias: switched on and with a password, as `access_approvers` tells it. */
+ export const isAble = sql<boolean>`(users.switched_off_at is null and users.password_hash is not null)`
+ 
++/** For a query on `users` and `access_requests`: whether the answer counts. A join is for the household joined alone. */
++const counts = sql<boolean>`(${isAble} and (access_requests.kind <> 'household_join'
++  or users.household_id = access_requests.household_id))`
++
+ type PeopleEvent = {
+   kind:
+     | 'request_made'
+@@ -159,7 +163,8 @@ async function decide(trx: Trx, request: Request, actor: string | null): Promise
+   const people = await trx
+     .selectFrom('access_request_people')
+     .innerJoin('users', 'users.id', 'user_id')
+-    .select(['answer', isAble.as('able')])
++    .innerJoin('access_requests', 'access_requests.id', 'request_id')
++    .select(['answer', counts.as('able')])
+     .where('request_id', '=', request.id)
+     .execute()
+   const proposer =
+@@ -409,7 +414,8 @@ export async function openRequests(): Promise<OpenRequest[]> {
+   const people = await db
+     .selectFrom('access_request_people')
+     .innerJoin('users', 'users.id', 'user_id')
+-    .select(['request_id', 'answer', isAble.as('able')])
++    .innerJoin('access_requests', 'access_requests.id', 'request_id')
++    .select(['request_id', 'answer', counts.as('able')])
+     .where(
+       'request_id',
+       'in',
+```
+
+- [ ] **Step 2: Run the checks**
+
+```bash
+bash scripts/with-env.sh npx vitest run src/modules/access/request-kinds.test.ts src/modules/access/requests.test.ts src/modules/access/people-pages.test.tsx
+npm run typecheck
+npm run lint
+python3 <the circuit.py the dispatch names> check   # and: cites '#63' prints 11 lines of the circuit
+```
+
+Expected: every test passes, and the compiler and the linter print no error.
+
+- [ ] **Step 3: Prove the tests**
+
+Make each break by itself, see the named test fail, and put the code back:
+
+- `request-kinds.ts`, `proposeJoin`: ask `householdApproversOf(trx, there.household_id)` again (request-kinds, "joining asks the users of the other household and nobody related to it"); this is the check that fails today
+- `requests.ts`, `decide`: `isAble` in place of `counts` (request-kinds, "whoever moved away from the household joined"); this too
+- `requests.ts`, `openRequests`: `isAble` in place of `counts` (the same test)
+- `requests.ts`: leave out `access_requests.kind <> 'household_join' or` (other tests of request-kinds or requests, where a related household approves)
+
+`git status --short` afterwards shows only the files of this task.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add -A
+git commit -m "fix: only the users of a household let somebody join it (#63)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+```
+
+### Task 8: The texts, the choice of a role, and three tests
+
+**Files:**
+- Modify: `messages/en/people.json`
+- Modify: `messages/id/people.json`
+- Modify: `messages/zh/people.json`
+- Modify: `src/app/(app)/households/people/people-forms.tsx`
+- Test: `src/modules/access/households.test.tsx`
+- Test: `src/modules/access/people-pages.test.tsx`
+- Test: `tests/e2e/people.spec.ts`
+
+**Interfaces:**
+- Depends: 5, 6
+- Model: standard
+- Consumes: `RoleForm` and the texts of Task 6; `households.test.tsx` as Task 5 leaves it.
+- Produces: nothing another task uses.
+
+Items 6 to 11 of review #1, as amendment 5 of the spec settles them: the choice in `RoleForm` follows the stored role; `move.confirm` says who reads the books that move along; the Indonesian `handOver.confirm` names the household of the taxpayer; an admin with a record of their own still sees the choice of kind; an admin who gave up the role sees no form; and a test title is made true. `move.confirm` says "the new household" where amendment 5 says "that household", because the sentence before it ends with the old one.
+
+- [ ] **Step 1: Take the tests over and see them fail**
+
+`python3 <take.py> <brief>` in the worktree applies the patches below. Then put the files that are no tests back (`git checkout -- <file>`), run the tests of Step 2, note which fail and how, and take the patches of those files over again.
+
+Patch `messages/en/people.json`:
+
+```diff
+diff --git a/messages/en/people.json b/messages/en/people.json
+index 93d6b5e..6f53281 100644
+--- a/messages/en/people.json
++++ b/messages/en/people.json
+@@ -79,7 +79,7 @@
+     "joinWho": "User name of somebody there",
+     "alone": "You already have a household of your own.",
+     "sameHousehold": "This person is already in your household.",
+-    "confirm": "I understand: my own taxpayer record and its books move with me, everything else stays in the old household.",
++    "confirm": "I understand: my own taxpayer record and its books move with me, everything else stays in the old household. Everybody in the new household will be able to read the books that move with you.",
+     "confirmNeeded": "Tick the box first.",
+     "empty": "Empty households",
+     "emptyOne": "Started on {date}",
+```
+
+Patch `messages/id/people.json`:
+
+```diff
+diff --git a/messages/id/people.json b/messages/id/people.json
+index 649b4d4..4942882 100644
+--- a/messages/id/people.json
++++ b/messages/id/people.json
+@@ -79,7 +79,7 @@
+     "joinWho": "Nama pengguna seseorang di sana",
+     "alone": "Rumah tangga ini sudah milik Anda sendiri.",
+     "sameHousehold": "Orang ini sudah serumah tangga dengan Anda.",
+-    "confirm": "Saya mengerti: catatan wajib pajak saya sendiri dan pembukuannya ikut pindah, yang lain tetap di rumah tangga lama.",
++    "confirm": "Saya mengerti: catatan wajib pajak saya sendiri dan pembukuannya ikut pindah, yang lain tetap di rumah tangga lama. Semua orang di rumah tangga yang baru akan dapat melihat pembukuan yang ikut pindah.",
+     "confirmNeeded": "Centang kotaknya terlebih dahulu.",
+     "empty": "Rumah tangga kosong",
+     "emptyOne": "Dibuat pada {date}",
+@@ -92,7 +92,7 @@
+     "title": "Serahkan wajib pajak",
+     "to": "Kepada (nama pengguna)",
+     "own": "Ini catatan orang itu sendiri",
+-    "confirm": "Saya mengerti: setelah ini pengelola baru dan admin rumah tangganya yang memutuskan siapa yang boleh melihat pembukuan ini. Saya sendiri hanya masih melihatnya selama wajib pajak ini berada di rumah tangga saya. Rekening yang saya miliki tetap milik saya.",
++    "confirm": "Saya mengerti: setelah ini pengelola baru dan admin rumah tangga wajib pajak ini yang memutuskan siapa yang boleh melihat pembukuan ini. Saya sendiri hanya masih melihatnya selama wajib pajak ini berada di rumah tangga saya. Rekening yang saya miliki tetap milik saya.",
+     "hint": "Kepada orang di rumah tangga Anda, ini langsung berlaku. Kepada orang di rumah tangga lain, orang-orang terkait harus menyetujuinya dahulu; jika tidak ada yang dapat menyetujui, ini langsung berlaku.",
+     "waits": "Permintaan ini menunggu persetujuan.",
+     "hasOwn": "Orang ini sudah memiliki catatan sendiri.",
+```
+
+Patch `messages/zh/people.json`:
+
+```diff
+diff --git a/messages/zh/people.json b/messages/zh/people.json
+index 205a458..0b4aafe 100644
+--- a/messages/zh/people.json
++++ b/messages/zh/people.json
+@@ -79,7 +79,7 @@
+     "joinWho": "该家庭中某人的用户名",
+     "alone": "您已经拥有自己的家庭。",
+     "sameHousehold": "此人已在您的家庭中。",
+-    "confirm": "我明白：我本人的纳税人记录及其账簿随我迁移，其余保留在原家庭。",
++    "confirm": "我明白：我本人的纳税人记录及其账簿随我迁移，其余保留在原家庭。新家庭中的所有人都可以查看随我迁移的账簿。",
+     "confirmNeeded": "请先勾选。",
+     "empty": "空家庭",
+     "emptyOne": "建立于 {date}",
+```
+
+Patch `src/app/(app)/households/people/people-forms.tsx`:
+
+```diff
+diff --git a/src/app/(app)/households/people/people-forms.tsx b/src/app/(app)/households/people/people-forms.tsx
+index c721896..bf33ec4 100644
+--- a/src/app/(app)/households/people/people-forms.tsx
++++ b/src/app/(app)/households/people/people-forms.tsx
+@@ -97,7 +97,8 @@ export function RoleForm({ id, name, role }: { id: string; name: string; role: R
+     <form {...form} aria-label={label} className="space-y-2">
+       <input type="hidden" name="user" value={id} />
+       <div className="flex gap-2">
+-        <Select name="role" aria-label={label} defaultValue={role}>
++        {/* The key: a role that another admin changed is chosen here too, once the page is made again. */}
++        <Select key={role} name="role" aria-label={label} defaultValue={role}>
+           <option value="admin">{t('role.admin')}</option>
+           <option value="manager">{t('role.manager')}</option>
+           <option value="reader">{t('role.reader')}</option>
+```
+
+Patch `src/modules/access/households.test.tsx`:
+
+```diff
+diff --git a/src/modules/access/households.test.tsx b/src/modules/access/households.test.tsx
+index 49d7ab7..8e489d7 100644
+--- a/src/modules/access/households.test.tsx
++++ b/src/modules/access/households.test.tsx
+@@ -92,6 +92,9 @@ test('without a taxpayer it says so, and with a record of oneself the box is gon
+   const html = await page()
+   expect(html).not.toContain('No taxpayers yet.')
+   expect(html).not.toContain('This is me')
++  // An admin goes on adding others, of either kind.
++  const form = html.split('aria-label="Add taxpayer"')[1].split('</form>')[0]
++  expect(form).toMatch(/<select[^>]* name="kind"/)
+ })
+ 
+ test('whoever may not see the household gets the refusal and nothing else', async () => {
+@@ -109,7 +112,7 @@ test('whoever may not see the users gets no name of one', async () => {
+   expect(html).not.toContain('Siti Contoh')
+ })
+ 
+-test('whoever may not add a taxpayer is denied, and nothing is stored', async () => {
++test('whoever is no admin is denied the record of somebody else, and nothing is stored', async () => {
+   vi.mocked(decide).mockResolvedValueOnce(false)
+   expect(await add({ name: 'Contoh', kind: 'person' })).toEqual(denied)
+   expect(await taxpayers()).toEqual([])
+```
+
+Patch `src/modules/access/people-pages.test.tsx`:
+
+```diff
+diff --git a/src/modules/access/people-pages.test.tsx b/src/modules/access/people-pages.test.tsx
+index 42ff29e..5faba43 100644
+--- a/src/modules/access/people-pages.test.tsx
++++ b/src/modules/access/people-pages.test.tsx
+@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
+ import { beforeEach, expect, test, vi } from 'vitest'
+ import { proposeDeletion, proposeJoin, proposeSwitch, proposeUser, startHousehold } from './request-kinds'
+ import { answer, object } from './requests'
++import { setRole } from './roles'
+ import { handOver, nameSuccessor } from './succession'
+ import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, passDays, signInAs } from './test-support'
+ 
+@@ -109,6 +110,11 @@ test('the people page shows the role of each user, and the choices to an admin o
+   expect(forms(own)).toEqual(['Role of Budi Contoh', 'Role of Siti Contoh'])
+   expect(own.split('Role of Siti Contoh').at(-1)).toMatch(/<option value="reader" selected="">/)
+ 
++  await setRole(budi, 'reader')
++  const given = await roles()
++  expect(given).toContain('Budi Contoh</strong> · Member, reads only')
++  expect(given).not.toContain('<form')
++
+   await signInAs(siti)
+   const theirs = await roles()
+   expect(theirs).toContain('Rini Contoh</strong> · Admin')
+@@ -283,6 +289,9 @@ test('the page to start or join a household offers the countries by name', async
+   const page = await html(NewHouseholdPage())
+   expect(page).toContain('<option value="AU">Australia</option>')
+   expect(page.match(/my own taxpayer record and its books move with me/g)).toHaveLength(2)
++  expect(
++    page.match(/Everybody in the new household will be able to read the books that move with you\./g)
++  ).toHaveLength(2)
+ })
+ 
+ test('the hand-over page is for the keeper, and says so while a request is open', async () => {
+```
+
+Patch `tests/e2e/people.spec.ts`:
+
+```diff
+diff --git a/tests/e2e/people.spec.ts b/tests/e2e/people.spec.ts
+index f3d9e51..54a0336 100644
+--- a/tests/e2e/people.spec.ts
++++ b/tests/e2e/people.spec.ts
+@@ -251,6 +251,13 @@ test('an admin makes a member one who manages, who enters a journal entry, and o
+   await expect(theirs.getByText('Penjualan pertama').first()).toBeVisible()
+   await expect(theirs.getByRole('form', { name: 'Jurnal' })).toHaveCount(0)
+   await others.close()
++
++  // What another admin chose meanwhile shows in the choice too, once saving another role has made the page again.
++  await query("update users set role = 'manager' where username = $1", [member.username])
++  const own = page.getByRole('region', { name: 'Peran' }).getByRole('listitem').filter({ hasText: admin.username })
++  await own.getByRole('button', { name: 'Simpan peran' }).click()
++  await expect(row).toContainText('· Anggota, mengelola')
++  await expect(role.locator('option:checked')).toHaveText('Anggota, mengelola')
+ })
+ 
+ test('whoever is due to be switched off opens the sign-in page, with nothing of the app before it', async ({
+```
+
+- [ ] **Step 2: Run the checks**
+
+```bash
+bash scripts/with-env.sh npx vitest run src/modules/access/households.test.tsx src/modules/access/people-pages.test.tsx src/i18n
+npm run typecheck
+npm run lint
+npm run test:e2e -- tests/e2e/people.spec.ts
+```
+
+Expected: every test passes, and the compiler and the linter print no error.
+
+- [ ] **Step 3: Prove the tests**
+
+Make each break by itself, see the named test fail, and put the code back:
+
+- `people-forms.tsx`: leave out `key={role}` (the browser test "an admin makes a member one who manages"); this is the check that fails today
+- `households/page.tsx`: show the form of an admin only while they have no record of their own, or with `onlySelf={household.hasSelf}` (households, "without a taxpayer it says so"); each by itself
+- `people-data.ts`: `maySetRole: true` (people-pages, "the people page shows the role")
+- `messages/en/people.json`: leave out the new sentence (people-pages, "the page to start or join a household")
+
+`git status --short` afterwards shows only the files of this task.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add -A
+git commit -m "fix: the choice of a role follows the stored one, and the texts say who reads the books (#63)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 ```
