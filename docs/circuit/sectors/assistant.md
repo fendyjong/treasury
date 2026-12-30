@@ -1,6 +1,6 @@
 # Assistant
 
-The AI agent: a household's own key for an outside AI service, the model, what was spent, and later the chat.
+The AI agent: a household's own key for an outside AI service, the model, what was spent, and the chat.
 
 ## Rulings
 
@@ -9,6 +9,9 @@ The AI agent: a household's own key for an outside AI service, the model, what w
 - The model and the provider do not keep the data and do not train on it. (ruled 2026-12-23, #9)
 - The model is picked from OpenRouter's own current list of models that have a provider that keeps nothing. (ruled 2026-12-30, #9)
 - Treasury shows what each user spent, to every user of the household. It sets no monthly limit. (ruled 2026-12-24 and 2026-12-30, #9, #48)
+- Without a confirmation the assistant only searches and reads. (ruled 2026-12-30, #9, #49)
+- A conversation with the assistant is kept sealed, for its user alone: no role and no grant opens it to anybody else, and it stays when access to what it speaks of is taken back. (ruled 2026-12-30, #9, #49)
+- A document's number and notes are never sent to the model. (ruled 2026-12-30, #49)
 
 ## How it is built
 
@@ -16,3 +19,5 @@ The AI agent: a household's own key for an outside AI service, the model, what w
 - OpenRouter takes a provider's name for all of its variants and regions. An endpoint whose name also covers one that may keep prompts is therefore left out, like that one. (#48)
 - A household's key is sealed with `SECRET_KEY` and never shown again; only its last four characters are. (#48)
 - No test calls OpenRouter: a stand-in plays it, and CI needs no key. (#48)
+- The assistant reads through the functions the pages use, as the signed-in user, and sends on only what the page would show. What a tool read is not kept and never sent a second time. (#49)
+- A new tool of the assistant names, field by field, what it sends. (#49)

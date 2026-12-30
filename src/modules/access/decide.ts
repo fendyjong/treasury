@@ -21,6 +21,7 @@ const IN_OWN_HOUSEHOLD = new Map<string, readonly Role[]>([
   ['documents.household.delete', managing],
   ['assistant.settings.view', everybody],
   ['assistant.settings.edit', everybody],
+  ['assistant.chat.use', everybody],
 ])
 
 /** Whether the role alone gives the action, asked about a household or one of its records, in the user's own household. */
