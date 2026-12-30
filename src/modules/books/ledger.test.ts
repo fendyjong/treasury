@@ -138,3 +138,17 @@ test('lists the taxpayers whose books the user may open, wherever they are', asy
   await signInAs(stranger)
   expect(await names()).toEqual(['Bengkel Contoh', 'Rahasia Contoh'])
 })
+
+test('lists the taxpayers the user keeps in another household, with books open or not', async () => {
+  const names = async () => (await booksToEnter()).map(({ name }) => name)
+  const closed = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  await addTaxpayerOf(keeper, household, 'Rahasia Contoh')
+  await openBooks(taxpayer, 'IDR')
+  const away = await addUser(await addHousehold())
+  await signInAs(away)
+  expect(await names()).toEqual([])
+
+  // The cash accounts stay with the keeper before.
+  await db.updateTable('taxpayers').set({ keeper_user_id: away }).where('id', 'in', [taxpayer, closed]).execute()
+  expect(await names()).toEqual(['Toko Contoh', 'Warung Contoh'])
+})

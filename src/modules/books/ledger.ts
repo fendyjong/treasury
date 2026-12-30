@@ -31,7 +31,10 @@ export async function booksOf(taxpayer: string) {
   return { ...found, zone, suggestedCurrency }
 }
 
-/** Every taxpayer whose books the signed-in user may open: of their household, given to them, or with their account. */
+/**
+ * Every taxpayer whose books the signed-in user may open: of their household, kept by them, given to them, or with their
+ * account.
+ */
 export async function booksToEnter() {
   const { id, householdId } = await requireUser()
   const given = (await grantsToMe()).map(({ taxpayer }) => taxpayer.id)
@@ -41,6 +44,7 @@ export async function booksToEnter() {
     .where((where) =>
       where.or([
         where('household_id', '=', householdId),
+        where('keeper_user_id', '=', id),
         where(
           'id',
           'in',

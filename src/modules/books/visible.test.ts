@@ -1,9 +1,12 @@
 import { db } from '@/db/client'
-import { addGrant, signInAs } from '@/modules/access/test-support'
+import { proposeSwitch } from '@/modules/access/request-kinds'
+import { settle } from '@/modules/access/requests'
+import { addAbleUser, addGrant, addHousehold, passDays, signInAs } from '@/modules/access/test-support'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { ledgerOf, storedAccount } from './accounts'
 import { entryOf, journalOf, saveEntry } from './entries'
+import { booksToEnter } from './ledger'
 import { balanceSheet, cashFlow, hiddenFrom, profitLoss } from './reports'
 import { accountId, addPrivateCash, enter, fieldsOf, openBooksOfKeeper } from './test-support'
 import { hiddenCount, mayEnter, viewableAccounts } from './visible'
@@ -230,4 +233,36 @@ test('who may enter: any action on the books, or one account to see', async () =
   expect(await stands(['books.account.post'], bank)).toBe(false)
 
   for (const id of ['', 'x', randomUUID()]) expect(await mayEnter(id)).toBe(false)
+})
+
+test('a private account passes to the successor of its owner, who finds the books', async () => {
+  const account = await accountId(taxpayer, '1900')
+  await enter(taxpayer, '2026-03-01', [
+    ['1900', 7],
+    ['4000', -7],
+  ])
+  const record = { record_kind: 'books.account', record_id: account }
+  await addGrant({ to_user_id: other, given_by: owner, taxpayer_id: taxpayer, ...record }, ['books.account.view'])
+  const viewable = async () => (await viewableAccounts(taxpayer)).map(({ id }) => id)
+  await signInAs(other)
+  expect(await viewable()).toContain(account)
+
+  const heir = await addAbleUser(await addHousehold())
+  await db.updateTable('users').set({ password_hash: 'set' }).where('id', 'in', [keeper, owner]).execute()
+  await db.updateTable('users').set({ successor_user_id: heir }).where('id', '=', owner).execute()
+  await signInAs(heir)
+  expect(await booksToEnter()).toEqual([])
+  await signInAs(keeper)
+  expect(await proposeSwitch('siti', 'off')).toEqual({ ok: true, done: false })
+  await passDays(60)
+  await settle()
+
+  expect(await storedAccount(taxpayer, account)).toMatchObject({ owner_user_id: heir, private: true })
+  await signInAs(heir)
+  expect(await viewable()).toEqual([account])
+  expect(await ledger('1900')).toEqual([[1, '7.00', false]])
+  expect((await booksToEnter()).map(({ id }) => id)).toEqual([taxpayer])
+  // What the owner before gave no longer opens it.
+  await signInAs(other)
+  expect(await viewable()).not.toContain(account)
 })
