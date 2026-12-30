@@ -41,7 +41,7 @@ How to run treasury for real is in [operations.md](operations.md).
 | `npm run db:migrate` | Applies the migrations the development database does not have |
 | `npm run db:types` | Writes `src/db/types.ts` from this checkout's migrations |
 | `npm run db:reset` | Empties the development database and migrates it again |
-| `npm run admin -- reset --username <name>` | A new setup code for a user, when no user is left who could approve the reset, or when a request for it was not approved within 14 days of being asked and the user did not stop it, and then for 30 days |
+| `npm run admin -- reset --username <name>` | A new setup code for a user, at once, whoever could approve a reset; it ends their sessions and every reset that waits |
 
 - The tests and the checks make databases of their own and drop them, so several worktrees can run them at once. A run
   that is killed leaves its database behind; `bash scripts/with-env.sh docker compose down -v` removes the server's
