@@ -1,6 +1,6 @@
 {
   "title": "Assistant",
-  "privacy": "Only providers that keep nothing and train on nothing are used. What you ask, and the records the assistant reads to answer it, leave the home server; the numbers and notes of documents are never sent. Everything else stays here.",
+  "privacy": "Only providers that keep nothing and train on nothing are used. What you ask, and the records the assistant reads to answer it, leave the home server; the numbers and notes of documents are never sent, unless they stand in a file you pick. A file you pick for a question leaves with that question. Everything else stays here.",
   "noKey": "This household has no assistant yet. Enter an OpenRouter key to switch it on.",
   "key": {
     "label": "OpenRouter key",
@@ -21,6 +21,8 @@
     "loading": "Loading the list of models…",
     "pick": "Pick a model to use the assistant.",
     "price": "${prompt} in · ${completion} out, per million tokens",
+    "readsImage": "reads pictures",
+    "readsFile": "reads PDFs",
     "gone": "The model {model} is no longer offered by a provider that keeps nothing. Pick another.",
     "listFailed": "The list of models could not be fetched from OpenRouter. Try again later."
   },
@@ -43,6 +45,14 @@
     "full": "This conversation has become too long. Start a new one.",
     "changed": "This conversation changed in another window. Reload the page and ask again.",
     "unreadable": "This conversation can no longer be opened because the server's key changed. You can delete it."
+  },
+  "file": {
+    "label": "File (optional)",
+    "notice": "The file you pick is sent to the model for this one question only. The assistant does not keep it.",
+    "kept": "File: {name}",
+    "other": "Without this file",
+    "sent": "With the file: {name}",
+    "cannotRead": "The chosen model cannot read this kind of file, or what it reads is not known right now. Pick another model on the assistant's page, or try again later."
   },
   "chat": {
     "you": "You"
@@ -76,6 +86,8 @@
     "document": "Document: {name}",
     "incomplete": "Some fields were left empty.",
     "open": "Check and save",
-    "notice": "Filled in by the assistant. Check every field before you save. Opening the link again fills the same form again."
+    "notice": "Filled in by the assistant. Check every field before you save. Opening the link again fills the same form again.",
+    "noticeFile": "The assistant did not keep the file. After saving, add it on the page that opens.",
+    "booked": "Looks booked already: entry {number}"
   }
 }
