@@ -75,13 +75,15 @@ const events = async () =>
       .orderBy('id')
       .execute()
   ).map(({ kind, actor, subject, detail }) => [kind, actor, subject, detail])
-/** Every person asked approves the only open request. */
+/** Every person asked approves the only open request, and its 14 days pass. */
 async function everybodyApproves() {
   const [{ id }] = (await requests()).filter(({ closed_at }) => !closed_at)
   for (const person of await asked()) {
     await signInAs(person)
     await answer(id, 'approve')
   }
+  await passDays(14)
+  await settle()
 }
 const finish = (username: string, setupCode: string) => {
   const own = newKey()
@@ -210,7 +212,7 @@ test('switching on again asks as adding does', async () => {
   expect(await asked()).toEqual([joko])
   await everybodyApproves()
   expect((await user(siti))!.switched_off_at).toBeNull()
-  expect(await events()).toEqual([['user_switched_on', joko, siti, { household }]])
+  expect(await events()).toEqual([['user_switched_on', null, siti, { household }]])
 })
 
 test('a user who never set up and has a record goes off, on again, and gets the code of the new proposer', async () => {
@@ -366,6 +368,8 @@ test('the only admin moves away only when nobody who can sign in is left behind'
   expect(await proposeJoin('tuti')).toEqual(waits)
   await signInAs(tuti)
   await answer((await requests())[1].id, 'approve')
+  await passDays(14)
+  await settle()
   expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
 })
 
@@ -412,6 +416,8 @@ test('whoever moved away from the household joined no longer lets somebody in', 
   await proposeJoin('tuti')
   await signInAs(tuti)
   await answer((await requests())[1].id, 'approve')
+  await passDays(14)
+  await settle()
   expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
 })
 

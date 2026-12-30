@@ -16,7 +16,8 @@ import {
   switchUser,
   withdrawRequest,
 } from './people-actions'
-import { addAbleUser, addHousehold, addTaxpayerOf, newBrowser, signInAs } from './test-support'
+import { settle } from './requests'
+import { addAbleUser, addHousehold, addTaxpayerOf, newBrowser, passDays, signInAs } from './test-support'
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
@@ -66,6 +67,8 @@ test('each action does its step and makes the pages and the bars anew', async ()
   expect(await addUser(null, formOf({ displayName: 'Ari Contoh', username: 'ari' }))).toEqual({ ok: true, done: false })
   await signInAs(siti)
   expect(await answerRequest(null, formOf({ request: await newest(), answer: 'approve' }))).toEqual({ ok: true })
+  await passDays(14)
+  await settle()
   expect(await switchUser(null, formOf({ username: 'budi', to: 'off' }))).toEqual({ ok: true, done: false })
   await signInAs(budi)
   expect(await objectToRequest(null, formOf({ request: await newest() }))).toEqual({ ok: true })

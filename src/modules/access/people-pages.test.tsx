@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { proposeDeletion, proposeJoin, proposeSwitch, proposeUser, startHousehold } from './request-kinds'
-import { answer, object } from './requests'
+import { answer, object, settle } from './requests'
 import { setRole } from './roles'
 import { handOver, nameSuccessor } from './succession'
 import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, passDays, signInAs } from './test-support'
@@ -163,21 +163,19 @@ test('switching somebody off, as the proposer, the person and the people asked r
 
   const theirs = await requestsAs(siti)
   expect(listed(theirs, 'About you')).toContain('Budi Contoh wants to switch off Siti Contoh (siti) of Rumah Contoh.')
-  expect(theirs).toContain('Your objection is shown to the people who can approve.')
+  expect(theirs).toContain('Your objection stops this request at once.')
+  expect(theirs).not.toContain('There is nobody else')
   expect(theirs).toContain('I object')
 
   const asked = listed(await requestsAs(joko), 'Waiting for your answer')
   expect(asked).toContain('Budi Contoh wants to switch off Siti Contoh (siti) of Rumah Contoh.')
   expect(asked).toContain(`0 of 1 approvals · Until ${dayIn(14)}`)
   expect(asked).toContain('Approve')
-  expect(asked).not.toContain('objects')
 
   const { id } = await db.selectFrom('access_requests').select('id').executeTakeFirstOrThrow()
   await signInAs(siti)
   await object(id)
-  expect(await html(RequestsPage())).not.toContain('I object<')
-  expect(await requestsAs(joko)).toContain('Siti Contoh objects.')
-  expect(await requestsAs(budi)).not.toContain('objects')
+  for (const user of [siti, joko, budi]) expect(await requestsAs(user)).not.toContain('wants to switch off')
 })
 
 test('the requests page has an empty place for a refusal above its lists and outside every form', async () => {
@@ -258,6 +256,8 @@ test('an answered request leaves the list and the count, and a new user gets a b
   expect(listed(await html(RequestsPage()), 'Waiting for your answer')).toContain('No requests.')
   expect(await html(Notices())).not.toContain('for your answer')
 
+  await passDays(14)
+  await settle()
   const own = await requestsAs(budi)
   expect(own).toContain('Ari Contoh</strong> (ari)')
   expect(own).toContain('Make a setup code')

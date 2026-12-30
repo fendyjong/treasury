@@ -13,6 +13,10 @@ export const lockHousehold = (trx: Trx, household: string) =>
 export const ableUsersOf = (trx: Trx, household: string) =>
   trx.selectFrom('users').select(['id', 'role']).where('household_id', '=', household).where(isAble).execute()
 
+/** The admins of a household who can act. The caller holds `lockHousehold`. */
+export const ableAdmins = async (trx: Trx, household: string) =>
+  (await ableUsersOf(trx, household)).filter(({ role }) => role === 'admin').map(({ id }) => id)
+
 type AbleUsers = Awaited<ReturnType<typeof ableUsersOf>>
 
 const isAdmin = (able: AbleUsers, user: string) => able.some(({ id, role }) => id === user && role === 'admin')
