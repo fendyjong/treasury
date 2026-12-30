@@ -10,13 +10,13 @@ import { labelOf } from '@/modules/documents/kinds'
 import { getTranslations } from 'next-intl/server'
 
 /** The documents of one taxpayer or one household. */
-async function Documents({ title, part }: { title: string; part: Part }) {
+async function Documents({ title, part, level }: { title: string; part: Part; level?: 3 }) {
   const t = await getTranslations('documents')
   const { documents, mayAdd, side } = part
 
   return (
     <section aria-label={title} className="space-y-4">
-      <Subheading>{title}</Subheading>
+      <Subheading level={level}>{title}</Subheading>
       {documents.length === 0 ? (
         <Text>{t('none')}</Text>
       ) : (
@@ -79,7 +79,7 @@ export default async function DocumentsPage() {
           <section aria-label={access('grants.givenToYou')} className="space-y-6">
             <Subheading>{access('grants.givenToYou')}</Subheading>
             {ofOthers.map((part) => (
-              <Documents key={new URLSearchParams(part.side).toString()} title={part.name} part={part} />
+              <Documents key={new URLSearchParams(part.side).toString()} title={part.name} part={part} level={3} />
             ))}
           </section>
         )}

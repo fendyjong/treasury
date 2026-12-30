@@ -98,7 +98,17 @@ test('a document of the household is opened by another of its users, and leaves 
   await expect(remove).toBeFocused()
   await remove.press('Enter')
   await expect(cancel).toBeFocused()
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await theirs.route('**/documents/*', async (route) => {
+    if (route.request().method() === 'POST') await held
+    await route.continue()
+  })
   await remove.press('Enter')
+  await expect(remove).toHaveAttribute('aria-disabled', 'true')
+  await expect(cancel).toHaveCount(0)
+  await expect(remove).toBeFocused()
+  answer()
   await expect(theirs).toHaveURL('/documents')
   await expect(theirs.getByRole('heading', { level: 1 })).toHaveText('Dokumen')
   await expect(theirs.getByRole('heading', { level: 1 })).toBeFocused()

@@ -82,12 +82,23 @@ test('what another household opened stands apart, with its name', async () => {
   expect(await list()).not.toContain('Given to you')
   await open(theirs, shown, users.stranger, users.keeper, ['documents.household.view'])
   const html = await list()
-  expect(headings(html)).toEqual(['Documents of the household', 'Budi Contoh', 'Given to you', 'Rumah Jauh'])
+  expect(headings(html)).toEqual(['Documents of the household', 'Budi Contoh', 'Given to you'])
+  expect(html).toMatch(/<h3[^>]*>Rumah Jauh<\/h3>/)
   expect(html).toContain(`href="/documents/${shown}">Household register</a>`)
   expect(html).not.toContain('Tertutup')
   expect(html).not.toContain(`household=${elsewhere}`)
   // The page of the books reads the same grants and leaves this one out.
   expect((await booksToEnter()).map(({ id }) => id)).toEqual([taxpayer])
+})
+
+test('a document given to somebody who then moved into its household is listed once', async () => {
+  const id = await putDocument(ofHousehold(), users.keeper)
+  await open(ofHousehold(), id, users.keeper, users.stranger, ['documents.household.view'])
+  await db.updateTable('users').set({ household_id: household }).where('id', '=', users.stranger).execute()
+  await signInAs(users.stranger)
+  const html = await list()
+  expect(html.split(`href="/documents/${id}"`)).toHaveLength(2)
+  expect(html).not.toContain('Given to you')
 })
 
 test('a user without a record of their own reads where to add it', async () => {
@@ -188,7 +199,7 @@ test('the bar says how many run out, and stands after the others', async () => {
   await putDocument(ofPerson(), users.keeper, { expires_on: dayFromNow(30) })
   const html = await bars()
   expect(html).toContain('1 document is running out or out of date.')
-  expect(html.indexOf('href="/documents"')).toBeGreaterThan(html.indexOf('href="/households/people"'))
+  expect(html.match(/href="[^"]*"/g)).toEqual(['href="/households/people"', 'href="/documents"'])
 
   // Also when there is nothing else to tell.
   await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', users.member).execute()
