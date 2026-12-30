@@ -1,0 +1,92 @@
+{
+  "title": "People and changes",
+  "users": {
+    "add": "Add a user",
+    "displayName": "Name",
+    "username": "User name",
+    "usernameInvalid": "The user name needs 3 to 32 characters: a-z, 0-9, dot, underscore or hyphen.",
+    "usernameTaken": "This user name is taken.",
+    "propose": "Propose",
+    "offOn": "Switch a user off or on",
+    "off": "Switch off",
+    "on": "Switch on",
+    "switchedOff": "Switched off",
+    "notFound": "No such user.",
+    "alreadySo": "This user is already switched that way.",
+    "self": "You cannot choose yourself.",
+    "alreadyOpen": "The same request is still open.",
+    "kept": "Taxpayers you keep",
+    "access": "Access",
+    "makeCode": "Make a setup code",
+    "codeOnce": "Code for {name}: {code}. It is shown once and lasts 7 days. Tell it to the person yourself."
+  },
+  "successor": {
+    "title": "Your successor",
+    "hint": "When you are switched off, your successor takes over the books you keep and the accounts you own.",
+    "of": "You are the successor of",
+    "none": "None named",
+    "save": "Save",
+    "reminder": "You have no successor. Name one now."
+  },
+  "requests": {
+    "title": "Requests",
+    "waiting": "Waiting for your answer",
+    "aboutYou": "About you",
+    "yours": "Your requests",
+    "none": "No requests.",
+    "approve": "Approve",
+    "refuse": "Refuse",
+    "withdraw": "Withdraw",
+    "object": "I object",
+    "objectHint": "Your objection is shown to the people who can approve. When none of them answers, it stops this request.",
+    "objectAlone": "There is nobody else who can approve. Your objection stops this request at once.",
+    "objected": "{name} objects.",
+    "count": "{approved} of {needed} approvals",
+    "until": "Until {date}",
+    "unanswered": "Nobody has answered. It takes effect on {date} at the latest, sooner if somebody approves, unless somebody refuses or the person objects.",
+    "nobodyAsked": "There is nobody else who can approve. It takes effect on {date} unless the person objects.",
+    "closed": "This request is already closed.",
+    "failed": "Something went wrong and nothing was saved. Try again.",
+    "done": "It has taken effect.",
+    "sent": "The request is made. You can follow it on the page Requests.",
+    "nobody": "There is nobody yet who can approve this.",
+    "notice": "{count, plural, one {# request waits} other {# requests wait}} for your answer.",
+    "offNotice": "Somebody has asked to switch your account off."
+  },
+  "kinds": {
+    "user_add": "{proposer} wants to add {person} ({username}) to {household}.",
+    "user_off": "{proposer} wants to switch off {person} ({username}){shown, select, yes { of {household}} other {}}.",
+    "user_on": "{proposer} wants to switch {person} ({username}){shown, select, yes { of {household}} other {}} on again.",
+    "household_join": "{proposer} wants to move into {household}.",
+    "household_join_own": "You want to move into the household of {username}.",
+    "household_delete": "{proposer} wants to delete {shown, select, yes {the household {household}} other {an empty household}}.",
+    "taxpayer_hand_over": "{proposer} wants to hand books they keep over to {person} ({username}) in {shown, select, yes {the household {household}} other {another household}}."
+  },
+  "move": {
+    "title": "Change household",
+    "start": "Start a household of your own",
+    "name": "Household name",
+    "join": "Ask to join another household",
+    "joinWho": "User name of somebody there",
+    "alone": "You already have a household of your own.",
+    "sameHousehold": "This person is already in your household.",
+    "confirm": "I understand: my own taxpayer record and its books move with me, everything else stays in the old household.",
+    "confirmNeeded": "Tick the box first.",
+    "empty": "Empty households",
+    "emptyOne": "Started on {date}",
+    "delete": "Propose to delete"
+  },
+  "households": {
+    "inUse": "Something is still kept for this household, so it cannot be deleted yet."
+  },
+  "handOver": {
+    "title": "Hand the taxpayer over",
+    "to": "To (user name)",
+    "own": "This is that person's own record",
+    "confirm": "I understand: from then on the new keeper decides who may see these books, and I no longer see them myself. Accounts that I own stay mine.",
+    "hint": "To somebody of your household this takes effect at once. To somebody of another household, related people have to approve it first.",
+    "waits": "This request waits for approval.",
+    "hasOwn": "This person already has a record of their own.",
+    "submit": "Hand over"
+  }
+}

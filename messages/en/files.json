@@ -1,0 +1,15 @@
+{
+  "title": "Files",
+  "none": "No files yet.",
+  "add": "Add a photo or a file",
+  "sending": "Sending {name}…",
+  "download": "Download",
+  "remove": "Remove",
+  "removeSure": "Remove {name}? This cannot be undone.",
+  "cancel": "Cancel",
+  "addedBy": "{name}, {date}",
+  "tooBig": "The file is larger than 20 MB.",
+  "wrongType": "Only PDF, JPEG, PNG and WebP.",
+  "removeFailed": "The file was not removed. Try again.",
+  "failed": "The file was not sent. Try again."
+}
