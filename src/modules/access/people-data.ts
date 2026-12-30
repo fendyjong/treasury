@@ -1,7 +1,8 @@
 import { db } from '@/db/client'
 import { sql } from 'kysely'
 import 'server-only'
-import { requireUser } from './check'
+import { can, requireUser } from './check'
+import { ownHouseholdUsers } from './households'
 import { dayOf, isAble, isId, waitingFor, type RequestDetail } from './requests'
 
 /** The successor the user named, able to take over now or not. */
@@ -72,6 +73,7 @@ export async function keptTaxpayer(id: string) {
 /** What `/households/people` shows the signed-in user. */
 export async function peoplePage() {
   const { id: user, householdId } = await requireUser()
+  const maySetRoles = await can('access.user.role', { household: householdId })
 
   const others = await db
     .selectFrom('users')
@@ -119,6 +121,13 @@ export async function peoplePage() {
     .execute()
 
   return {
+    users: (await ownHouseholdUsers()).map(({ id, name, role }) => ({
+      id,
+      name,
+      role,
+      // Nobody sets the role of another admin.
+      maySetRole: maySetRoles && (role !== 'admin' || id === user),
+    })),
     others: others.map(({ username, name }) => ({ username, name })),
     switchedOff: others.filter((other) => other.switched_off_at),
     kept,

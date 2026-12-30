@@ -90,6 +90,31 @@ test('the people page shows the household, what the user keeps anywhere, and bot
   expect(await html(PeoplePage())).not.toContain('None named')
 })
 
+test('the people page shows the role of each user, and the choices to an admin only', async () => {
+  await db.updateTable('users').set({ role: 'reader' }).where('id', '=', siti).execute()
+  await addAbleUser(household, { display_name: 'Rini Contoh' })
+  await addUser(household, { display_name: 'Tidak Aktif', switched_off_at: new Date() })
+  const roles = async () => listed(await html(PeoplePage()), 'Roles')
+  const forms = (part: string) => [...part.matchAll(/<select[^>]* aria-label="([^"]*)"/g)].map(([, name]) => name)
+
+  const own = await roles()
+  for (const text of [
+    'Budi Contoh</strong> · Admin',
+    'Rini Contoh</strong> · Admin',
+    'Siti Contoh</strong> · Member, reads only',
+  ])
+    expect(own).toContain(text)
+  for (const text of ['Tidak Aktif', 'Orang Jauh']) expect(own).not.toContain(text)
+  // Nobody sets the role of another admin.
+  expect(forms(own)).toEqual(['Role of Budi Contoh', 'Role of Siti Contoh'])
+  expect(own.split('Role of Siti Contoh').at(-1)).toMatch(/<option value="reader" selected="">/)
+
+  await signInAs(siti)
+  const theirs = await roles()
+  expect(theirs).toContain('Rini Contoh</strong> · Admin')
+  expect(theirs).not.toContain('<form')
+})
+
 test('after a move, the own record and the one left behind are both listed with their households', async () => {
   const self = await addTaxpayerOf(budi, household, 'Budi Contoh')
   await db.updateTable('taxpayers').set({ is_self: true }).where('id', '=', self).execute()

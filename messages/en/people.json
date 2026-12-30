@@ -1,5 +1,14 @@
 {
   "title": "People and changes",
+  "role": {
+    "title": "Roles",
+    "admin": "Admin",
+    "manager": "Member, manages",
+    "reader": "Member, reads only",
+    "save": "Save the role",
+    "of": "Role of {name}",
+    "lastAdmin": "A household needs at least one admin. Make somebody else an admin first."
+  },
   "users": {
     "add": "Add a user",
     "displayName": "Name",
@@ -83,7 +92,7 @@
     "title": "Hand the taxpayer over",
     "to": "To (user name)",
     "own": "This is that person's own record",
-    "confirm": "I understand: from then on the new keeper decides who may see these books, and I no longer see them myself. Accounts that I own stay mine.",
+    "confirm": "I understand: from then on the new keeper and the admins of the taxpayer's household decide who may see these books. I still see them myself only while the taxpayer is in my household. Accounts that I own stay mine.",
     "hint": "To somebody of your household this takes effect at once. To somebody of another household, related people have to approve it first; when there is nobody who can approve, it takes effect at once.",
     "waits": "This request waits for approval.",
     "hasOwn": "This person already has a record of their own.",

@@ -190,6 +190,69 @@ test('a keeper hands a taxpayer over, renames another, and starts a household of
   await expect(page.getByText('Negara: Australia')).toBeVisible()
 })
 
+test('an admin makes a member one who manages, who enters a journal entry, and one who only reads again', async ({
+  page,
+  browser,
+}) => {
+  const admin = await createUser()
+  const member = await createUser({ household: admin.household, role: 'reader' })
+  const others = await browser.newContext()
+  const theirs = await others.newPage()
+  await setUpAndSignIn(page, admin)
+  await setUpAndSignIn(theirs, member)
+  await page.goto('/households')
+  const add = page.getByRole('form', { name: 'Tambah wajib pajak' })
+  await add.getByLabel('Nama').fill('Toko Contoh')
+  await add.getByRole('button').click()
+  await expect(page.getByRole('form', { name: 'Toko Contoh' })).toBeVisible()
+  await page.goto('/books')
+  await page.getByRole('link', { name: 'Toko Contoh' }).click()
+  await page.getByRole('button', { name: 'Buka', exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Jurnal baru' })).toBeVisible()
+
+  await theirs.goto('/households/people')
+  const seen = theirs.getByRole('region', { name: 'Peran' })
+  await expect(seen.getByRole('listitem').filter({ hasText: member.username })).toContainText('Anggota, hanya melihat')
+  await expect(seen.getByRole('combobox')).toHaveCount(0)
+
+  await page.goto('/households/people')
+  const row = page.getByRole('region', { name: 'Peran' }).getByRole('listitem').filter({ hasText: member.username })
+  const role = row.getByRole('combobox', { name: `Peran ${member.username}` })
+  const setRole = async (label: string) => {
+    await role.selectOption({ label })
+    await row.getByRole('button', { name: 'Simpan peran' }).click()
+    await expect(row.locator('strong').locator('..')).toContainText(label)
+    await expect(role.locator('option:checked')).toHaveText(label)
+  }
+  await setRole('Anggota, mengelola')
+
+  await theirs.goto('/books')
+  await theirs.getByRole('link', { name: 'Toko Contoh' }).click()
+  await theirs.getByRole('link', { name: 'Jurnal baru' }).click()
+  const entry = theirs.getByRole('form', { name: 'Jurnal baru' })
+  const line = (index: number) =>
+    entry
+      .getByRole('row')
+      .filter({ has: theirs.getByLabel('Akun') })
+      .nth(index)
+  await entry.getByLabel('Tanggal').fill('2026-03-01')
+  await entry.getByLabel('Keterangan').fill('Penjualan pertama')
+  await line(0).getByLabel('Akun').selectOption({ label: '1000 Kas' })
+  await line(0).getByLabel('Debit').fill('5')
+  await line(1).getByLabel('Akun').selectOption({ label: '4000 Pendapatan' })
+  await line(1).getByLabel('Kredit').fill('5')
+  await entry.getByRole('button', { name: 'Simpan' }).click()
+  await expect(theirs).toHaveURL(/\/entries\/[0-9a-f-]{36}$/)
+  await expect(theirs.getByRole('form', { name: 'Jurnal' })).toBeVisible()
+
+  await setRole('Anggota, hanya melihat')
+  await theirs.reload()
+  await expect(theirs.getByText(/^Versi 1, /)).toBeVisible()
+  await expect(theirs.getByText('Penjualan pertama').first()).toBeVisible()
+  await expect(theirs.getByRole('form', { name: 'Jurnal' })).toHaveCount(0)
+  await others.close()
+})
+
 test('whoever is due to be switched off opens the sign-in page, with nothing of the app before it', async ({
   page,
   browser,
