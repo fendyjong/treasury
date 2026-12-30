@@ -6,9 +6,8 @@ import { refresh } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { askAssistant, type AskError } from './chat'
 import { remove } from './conversations'
-import { modelsFor } from './models'
 import { checkKey } from './openrouter'
-import { dropKey, settingsOf, storeKey, storeModel } from './settings'
+import { dropKey, householdModels, settingsOf, storeKey, storeModel } from './settings'
 
 /** `error` is `denied`, or a key of the screen text `assistant`; `model` is the id that `model.gone` speaks of. */
 export type Answer =
@@ -57,9 +56,8 @@ export async function removeKey(): Promise<Answer> {
 export async function saveModel(_: Answer | null, form: FormData): Promise<Answer> {
   return guarded(async () => {
     const user = await editor()
-    const settings = await settingsOf(user.householdId)
-    if (settings.state !== 'set') return { ok: false, error: 'denied' }
-    const models = await modelsFor(settings.key)
+    if ((await settingsOf(user.householdId)).state !== 'set') return { ok: false, error: 'denied' }
+    const models = await householdModels(user.householdId)
     if (!models) return { ok: false, error: 'model.listFailed' }
     const model = text(form, 'model')
     if (!models.some(({ id }) => id === model)) return { ok: false, error: 'model.gone', model }

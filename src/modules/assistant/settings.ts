@@ -5,12 +5,10 @@ import { seal, unseal } from '@/modules/access/secret-box'
 import { today } from '@/modules/books/today'
 import { sql } from 'kysely'
 import 'server-only'
+import { modelsFor } from './models'
 
 type KeySet = { end: string; by: string; at: Date }
-/** `key` is the opened key: it never goes into a component, a log, an error or an event. */
-type Settings = { model: string | null } & (
-  { state: 'noKey' } | ({ state: 'unreadable' } & KeySet) | ({ state: 'set'; key: string } & KeySet)
-)
+type Settings = { model: string | null } & ({ state: 'noKey' } | ({ state: 'unreadable' | 'set' } & KeySet))
 
 /** Null when it was sealed with another SECRET_KEY. */
 export function opened(sealed: Buffer) {
@@ -34,16 +32,36 @@ export async function settingsOf(household: string): Promise<Settings> {
 
   // The table keeps the four columns of the key together.
   const about = { model: row.model, end: row.key_end!, by: row.display_name!, at: row.key_set_at! }
-  const key = opened(row.key_sealed)
-  return key === null ? { state: 'unreadable', ...about } : { state: 'set', key, ...about }
+  return { state: opened(row.key_sealed) === null ? 'unreadable' : 'set', ...about }
 }
 
-/** Whether a question can be asked: the key and the model, or what is missing. */
+/** The key as it is stored, sealed, and the model. Throws `AccessDenied` as `settingsOf` does. */
+async function storedOf(household: string) {
+  await authorize('assistant.settings.view', { household })
+  return db
+    .selectFrom('assistant_settings')
+    .select(['key_sealed', 'model'])
+    .where('household_id', '=', household)
+    .executeTakeFirst()
+}
+
+/**
+ * Whether a question can be asked: the key and the model, or what is missing. `key` is the opened key: it never goes into
+ * a component, a log, an error or an event. Only an action may wait for this, never a page or a component.
+ */
 export async function ready(household: string) {
-  const settings = await settingsOf(household)
-  if (settings.state !== 'set') return settings.state
-  const { key, model } = settings
-  return model === null ? 'noModel' : { key, model }
+  const row = await storedOf(household)
+  if (!row?.key_sealed) return 'noKey'
+  const key = opened(row.key_sealed)
+  if (key === null) return 'unreadable'
+  return row.model === null ? 'noModel' : { key, model: row.model }
+}
+
+/** The models to pick from; null without a key that can be opened, or when the list cannot be fetched. */
+export async function householdModels(household: string) {
+  const row = await storedOf(household)
+  const key = row?.key_sealed ? opened(row.key_sealed) : null
+  return key === null ? null : modelsFor(key)
 }
 
 /**
@@ -51,12 +69,7 @@ export async function ready(household: string) {
  * in development React sends the browser what a server component waited for.
  */
 export async function lacking(household: string) {
-  await authorize('assistant.settings.view', { household })
-  const row = await db
-    .selectFrom('assistant_settings')
-    .select(['key_sealed', 'model'])
-    .where('household_id', '=', household)
-    .executeTakeFirst()
+  const row = await storedOf(household)
   if (!row?.key_sealed) return 'noKey'
   if (opened(row.key_sealed) === null) return 'key.unreadable'
   return row.model === null ? 'model.pick' : null
