@@ -39,7 +39,14 @@ export function RemoveDocumentForm({ action, document }: Props) {
       <Text role="alert">{t('removeSure')}</Text>
       <FormError text={answer && !answer.ok ? access('denied') : undefined} />
       <div className="flex gap-2">
-        <Button type="button" outline autoFocus onClick={() => setAsking(false)}>
+        {/* Hidden while the answer is awaited, and not taken away: it would take the focus when it comes back. */}
+        <Button
+          type="button"
+          outline
+          autoFocus
+          className={pending ? 'invisible' : undefined}
+          onClick={() => setAsking(false)}
+        >
           {files('cancel')}
         </Button>
         {/* Without the other button: when that one takes this form away, the focus must not go to the heading. */}
