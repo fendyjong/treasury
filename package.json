@@ -1,0 +1,50 @@
+{
+  "name": "treasury",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "bash scripts/with-env.sh next dev",
+    "build": "bash scripts/with-env.sh next build",
+    "start": "bash scripts/with-env.sh next start",
+    "lint": "eslint . && prettier --check .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "bash scripts/with-env.sh vitest run",
+    "test:e2e": "bash scripts/with-env.sh node scripts/e2e.mjs",
+    "db:migrate": "bash scripts/with-env.sh node scripts/migrate.mjs",
+    "db:types": "bash scripts/with-env.sh node scripts/db-types.mjs",
+    "db:reset": "bash scripts/with-env.sh node scripts/db-admin.mjs reset",
+    "admin": "bash scripts/with-env.sh node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts",
+    "check": "bash scripts/with-env.sh bash scripts/check.sh"
+  },
+  "dependencies": {
+    "@headlessui/react": "2.2.10",
+    "clsx": "2.1.1",
+    "kysely": "0.29.10",
+    "motion": "15.0.3",
+    "next": "16.5.3",
+    "next-intl": "4.17.5",
+    "pg": "8.23.1",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "kysely-codegen": "0.20.0",
+    "prettier": "3.10.3",
+    "prettier-plugin-organize-imports": "4.3.0",
+    "prettier-plugin-tailwindcss": "0.8.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

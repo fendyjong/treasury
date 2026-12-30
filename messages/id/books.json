@@ -1,0 +1,138 @@
+{
+  "title": "Pembukuan",
+  "notOpened": "Pembukuan belum dibuka.",
+  "open": {
+    "title": "Buka pembukuan",
+    "currency": "Mata uang",
+    "currencyInvalid": "Mata uang tidak dikenal.",
+    "submit": "Buka"
+  },
+  "hidden": "{count} jurnal tidak ditampilkan karena menyangkut akun yang tidak boleh Anda lihat.",
+  "journal": {
+    "title": "Jurnal",
+    "new": "Jurnal baru",
+    "empty": "Belum ada jurnal.",
+    "from": "Dari",
+    "to": "Sampai"
+  },
+  "list": {
+    "empty": "Belum ada pembukuan yang dapat ditampilkan.",
+    "previous": "Sebelumnya",
+    "next": "Berikutnya",
+    "show": "Tampilkan"
+  },
+  "entry": {
+    "number": "No.",
+    "date": "Tanggal",
+    "description": "Keterangan",
+    "account": "Akun",
+    "debit": "Debit",
+    "credit": "Kredit",
+    "memo": "Catatan",
+    "addLine": "Tambah baris",
+    "removeLine": "Hapus baris",
+    "total": "Jumlah",
+    "difference": "Selisih",
+    "cancel": "Batalkan jurnal",
+    "cancelled": "Dibatalkan",
+    "restore": "Pulihkan dan simpan",
+    "versionHidden": "Versi ini menyangkut akun yang tidak boleh Anda lihat.",
+    "memoLength": "Catatan paling banyak 200 karakter.",
+    "timeline": "Riwayat",
+    "version": "Versi {version}, {name}, {when}",
+    "dateInvalid": "Tanggal tidak sah.",
+    "descriptionLength": "Keterangan harus 1 sampai 500 karakter.",
+    "lineCount": "Jurnal memerlukan 2 sampai 100 baris.",
+    "lineInvalid": "Setiap baris memerlukan akun dan satu jumlah, debit atau kredit.",
+    "amountInvalid": "Jumlah tidak sah. Ketik tanpa pemisah ribuan dan paling banyak dua desimal, misalnya 1500000 atau 1500000,50.",
+    "unbalanced": "Debit dan kredit tidak sama.",
+    "stale": "Jurnal ini sudah diubah orang lain. Muat ulang halaman."
+  },
+  "save": "Simpan",
+  "accounts": {
+    "title": "Daftar akun",
+    "add": "Tambah akun",
+    "code": "Kode",
+    "name": "Nama",
+    "type": "Jenis",
+    "isCash": "Kas atau bank",
+    "flow": "Kelompok arus kas",
+    "private": "Pribadi",
+    "privateHint": "Jika tidak pribadi, semua orang yang memiliki akses ke pembukuan ini dapat melihatnya.",
+    "owner": "Pemilik",
+    "remove": "Hapus",
+    "unarchive": "Pakai lagi",
+    "archived": "Diarsipkan",
+    "balance": "Saldo",
+    "codeTaken": "Kode sudah dipakai.",
+    "invalid": "Kode atau nama tidak sah."
+  },
+  "account": {
+    "archived": "Akun yang diarsipkan tidak dapat dipakai."
+  },
+  "type": {
+    "asset": "Aset",
+    "liability": "Kewajiban",
+    "equity": "Modal",
+    "income": "Pendapatan",
+    "expense": "Beban"
+  },
+  "flow": {
+    "operating": "Operasi",
+    "investing": "Investasi",
+    "financing": "Pendanaan"
+  },
+  "report": {
+    "balanceSheet": "Neraca",
+    "profitLoss": "Laba rugi",
+    "cashFlow": "Arus kas",
+    "household": "Gabungan rumah tangga",
+    "choose": "Laporan",
+    "asOf": "Per tanggal",
+    "result": "Hasil",
+    "resultSoFar": "Hasil berjalan",
+    "cashStart": "Kas awal",
+    "cashEnd": "Kas akhir",
+    "netChange": "Perubahan bersih",
+    "total": "Jumlah"
+  },
+  "chart": {
+    "cash": "Kas",
+    "bank": "Bank",
+    "receivables": "Piutang",
+    "fixedAssets": "Aset tetap",
+    "investments": "Investasi",
+    "payables": "Utang",
+    "loans": "Pinjaman",
+    "equity": "Modal",
+    "income": "Pendapatan",
+    "otherIncome": "Pendapatan lain",
+    "expenses": "Beban",
+    "taxes": "Pajak"
+  },
+  "actions": {
+    "ledger": {
+      "title": "Pembukuan",
+      "open": "Membuka pembukuan"
+    },
+    "entry": {
+      "title": "Jurnal",
+      "view": "Lihat jurnal",
+      "create": "Tambah jurnal",
+      "edit": "Ubah jurnal",
+      "delete": "Batalkan jurnal"
+    },
+    "report": {
+      "title": "Laporan",
+      "view": "Lihat laporan"
+    },
+    "account": {
+      "title": "Akun",
+      "view": "Lihat akun",
+      "post": "Menjurnal ke akun",
+      "edit": "Ubah akun",
+      "create": "Tambah akun",
+      "delete": "Hapus akun"
+    }
+  }
+}
