@@ -397,6 +397,26 @@ test('the bar about a new admin: for them and for their household, for 30 days a
   for (const user of [budi, siti]) expect(await barsOf(user)).not.toContain('now an admin')
 })
 
+test('the bar about a new admin goes when they are switched off or move away', async () => {
+  const OF = 'Budi Contoh is now an admin'
+  const barsOf = async (user: string) => {
+    await signInAs(user)
+    return html(Notices())
+  }
+  const budiIs = (set: { switched_off_at?: Date | null; household_id?: string }) =>
+    db.updateTable('users').set(set).where('id', '=', budi).execute()
+  await db.updateTable('users').set({ role: 'manager' }).where('household_id', '=', household).execute()
+  await barsOf(budi)
+  expect(await barsOf(siti)).toContain(OF)
+
+  await budiIs({ switched_off_at: new Date() })
+  expect(await barsOf(siti)).not.toContain(OF)
+
+  // Moved with the role, so only where they are now and where it happened keep the bar away.
+  await budiIs({ switched_off_at: null, household_id: elsewhere })
+  for (const user of [siti, jauh]) expect(await barsOf(user)).not.toContain(OF)
+})
+
 test('the page to start or join a household offers the countries by name', async () => {
   const page = await html(NewHouseholdPage())
   expect(page).toContain('<option value="AU">Australia</option>')
