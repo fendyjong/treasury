@@ -13,5 +13,6 @@ The AI agent: a household's own key for an outside AI service, the model, what w
 ## How it is built
 
 - Every request to OpenRouter goes through `src/modules/assistant/openrouter.ts`, which limits it to endpoints that keep nothing and fails when there is none; it is never sent elsewhere. (#48)
+- OpenRouter takes a provider's name for all of its variants and regions. An endpoint whose name also covers one that may keep prompts is therefore left out, like that one. (#48)
 - A household's key is sealed with `SECRET_KEY` and never shown again; only its last four characters are. (#48)
 - No test calls OpenRouter: a stand-in plays it, and CI needs no key. (#48)
