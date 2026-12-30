@@ -14,7 +14,7 @@ Users, sign-in, households, taxpayers, and who may do what.
 - A user who is signed in nowhere during those 7 days does not see the request, loses the old sign-in when the reset is used, and gets back in by a reset of their own. The owner accepted this. (ruled 2026-12-30, #15)
 - Related people are the users of the same household, of the household it comes from, and of the households that come from either one. (ruled 2026-12-23, #11)
 - Every user belongs to exactly one household. Households form a tree that records which one comes from which, and each belongs to one country. (ruled 2026-12-23, #1, #11)
-- A user sees only what is their own unless access is given, inside a household too. One exception: a household's own documents are seen by every user of that household. (ruled 2026-12-23, #1; 2026-12-24, #20)
+- A user sees only what is their own unless access is given, inside a household too. Two exceptions: a household's own documents, and what each of its users spent on the assistant, are seen by every user of that household. (ruled 2026-12-23, #1; 2026-12-24, #20; 2026-12-30, #48)
 - Sign-in is a password plus a six-digit code from an authenticator app. A device used at least once in 30 days stays signed in; signing out ends it at once. (ruled 2026-12-23, #11)
 - A user or a household with no records can be deleted; any other is only switched off. (ruled 2026-12-23, #11)
 - Access is given by policies, down to the single action on the single kind of record, and also to a user of another household. A grant covers one taxpayer or one single record, lists its exact actions, and lasts until it is taken back or until its end date. (ruled 2026-12-23, #1, #12)
