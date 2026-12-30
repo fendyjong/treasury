@@ -13,11 +13,11 @@ const addresses: string[] = []
 beforeEach(async () => {
   folder = await mkdtemp(path.join(tmpdir(), 'treasury-migrations-'))
   address = await createDatabase('treasury_test')
+  addresses.push(address)
 })
 
 // The databases are dropped at the end: on a slow disk a drop can outlast the limit of a hook.
 afterEach(async () => {
-  addresses.push(address)
   await rm(folder, { recursive: true })
 })
 
