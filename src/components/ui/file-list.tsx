@@ -43,15 +43,16 @@ export function FileList({ files, kind, record, timeZone, upload, remove }: Prop
   const answered = useRef<string>(undefined)
 
   // Once the row of a file is gone with the answer to its removal, the focus that was in it or in its dialog goes to the
-  // heading. A refusal takes the row away too, when somebody else has removed the file.
+  // heading. A refusal takes the row away too, when somebody else has removed the file, or only the button and its dialog,
+  // when the user may no longer remove files.
   useEffect(() => {
-    if (!answered.current || files.some(({ id }) => id === answered.current)) return
+    if (!answered.current || (remove && files.some(({ id }) => id === answered.current))) return
     answered.current = undefined
     // A control outside the row keeps the focus.
     if (document.activeElement !== document.body) return
     // The dialog has just queued its own hand-back, to whatever had the focus before; this one comes after it.
     queueMicrotask(() => document.getElementById(title)?.focus())
-  }, [files, title])
+  }, [files, remove, title])
 
   function sizeText(size: number) {
     const kB = Math.ceil(size / 1024)

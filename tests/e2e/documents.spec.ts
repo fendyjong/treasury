@@ -188,3 +188,46 @@ test('a refusal of the removal goes with Cancel and is not shown again before an
   await expect(refusal).toBeVisible()
   await other.close()
 })
+
+test('a refused removal of a file that takes the button away and leaves the file puts the focus on the heading', async ({
+  page,
+  browser,
+}) => {
+  const [user, friend] = [await createUser(), await createUser()]
+  await setUpAndSignIn(page, user)
+  await addToHousehold(page, '99')
+  await addFiles(page, sample('kk.pdf'))
+  await expect(files(page).getByRole('listitem')).toHaveCount(1)
+  const form = page.getByRole('form', { name: 'Beri akses' })
+  const takeBack = page.getByRole('button', { name: `Cabut: ${friend.username}` })
+  const give = async (preset: string) => {
+    await form.getByRole('button', { name: preset }).click()
+    await form.getByLabel('Nama pengguna').fill(friend.username)
+    await form.getByRole('button', { name: 'Simpan' }).click()
+    await expect(takeBack).toBeVisible()
+  }
+  await give('Semua')
+
+  const other = await browser.newContext()
+  const theirs = await other.newPage()
+  await setUpAndSignIn(theirs, friend)
+  await theirs.goto(new URL(page.url()).pathname)
+  const file = files(theirs).getByRole('link', { name: 'kk.pdf', exact: true })
+  const remove = files(theirs).getByRole('button', { name: 'Hapus: kk.pdf' })
+  const dialog = theirs.getByRole('dialog')
+  // The dialog would give the focus back to the link.
+  await file.focus()
+  await remove.press('Enter')
+  await expect(dialog).toContainText('kk.pdf')
+
+  await takeBack.click()
+  await expect(takeBack).toHaveCount(0)
+  await give('Hanya lihat')
+
+  await dialog.getByRole('button', { name: 'Hapus' }).click()
+  await expect(remove).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+  await expect(file).toBeVisible()
+  await expect(files(theirs).getByRole('heading')).toBeFocused()
+  await other.close()
+})
