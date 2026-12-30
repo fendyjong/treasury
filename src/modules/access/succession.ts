@@ -1,6 +1,7 @@
 import { sql } from 'kysely'
 import 'server-only'
 import { AccessDenied, requireUser } from './check'
+import { endResetsOf } from './credentials'
 import { approversOf, householdOf, otherUser } from './request-kinds'
 import {
   allOrNothing,
@@ -44,6 +45,8 @@ export async function switchOff({ subject_user_id }: Request, trx: Trx, actor: s
   const { id: subject, household } = user
   const heir = await heirOf(trx, subject, user.successor_user_id)
   await adminAfter(trx, user, heir, actor)
+  // Or switching off and on again would keep the user from stopping one that waits.
+  await endResetsOf(trx, subject, 'lapsed', actor)
   if (await tryDelete(trx, 'users', subject)) {
     await writePeopleEvent(trx, { kind: 'user_deleted', actor, subject, detail: { household } })
     return

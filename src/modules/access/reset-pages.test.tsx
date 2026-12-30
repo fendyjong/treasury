@@ -86,7 +86,7 @@ test('with a request, and for a name nobody has, it shows the code and the butto
   for (const name of ['budi', 'nobody']) {
     const token = await askFromNew(name)
     const page = await pageOn(token)
-    expect(page).toContain(`tell them this code: ${codeOf(token)}. When they have approved`)
+    expect(page).toContain(`tell them this code: ${codeOf(token)}. When it is approved`)
     expect(page).toContain('Start again')
     expect(page).not.toContain('name="username"')
   }
@@ -122,12 +122,11 @@ test('once it can be used it shows the form with a key of its own', async () => 
   expect(keyOf(await pageOn(token))).not.toBe(keyOf(page))
 })
 
-test('a refused one tells the day of the last resort, then that it is there, and at last that it ended', async () => {
+test('a refused one sends to who runs the server, then says it was not approved, and at last that it ended', async () => {
   const token = await askFromNew()
   await as(siti, () => refuse(budi))
-  vi.stubEnv('TZ', 'UTC')
-  expect(await pageOn(token)).toMatch(
-    /Somebody refused this request\. From \w+ \d+, \d{4} at .* \(UTC\) the person who/
+  expect(await pageOn(token)).toContain(
+    'Somebody refused this request. The person who runs the server can help you back in.'
   )
   await ageResets(14)
   expect(await pageOn(token)).toContain('This request was not approved within 14 days.')

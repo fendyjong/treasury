@@ -33,8 +33,8 @@ async function ask(page: Page, username: string) {
   return told.match(CODE)![0]
 }
 
-test('a user gets back in with the approval of another one, after the days of waiting', async ({ page, browser }) => {
-  const budi = await createUser()
+test('a member gets back in with the approval of an admin, after the days of waiting', async ({ page, browser }) => {
+  const budi = await createUser({ role: 'reader' })
   const old = { ...budi, ...(await setUpAndSignIn(page, budi)) }
   const siti = await createUser({ household: budi.household })
   const theirs = await (await browser.newContext()).newPage()
@@ -59,7 +59,7 @@ test('a user gets back in with the approval of another one, after the days of wa
 
   await locked.reload()
   const zone = process.env.TZ || 'UTC'
-  await expect(locked.getByText('Disetujui oleh satu orang.')).toContainText(`(${zone})`)
+  await expect(locked.getByText('Sudah disetujui.')).toContainText(`(${zone})`)
   await page.goto('/')
   await expect(notice(page)).toBeVisible()
   // Until the new one is set the old sign-in works.
