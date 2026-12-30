@@ -105,6 +105,7 @@ export async function workbook(file: Figures['file'], { name, country, currency,
   const assetRow = (row: AssetRow) => {
     const record = row.of === 'asset' ? row.record : null
     const assessed = record?.assessed[year]
+    const notes = text(record?.notes)
     return [
       text(nameOf(row)),
       text(record?.group),
@@ -118,7 +119,7 @@ export async function workbook(file: Figures['file'], { name, country, currency,
       text(record?.quantity && inLocale(record.quantity)),
       text(record?.unit),
       text(record?.country && countries.of(record.country)),
-      text(record?.notes),
+      notes && { ...notes, wrap: true },
     ]
   }
   const assets = [

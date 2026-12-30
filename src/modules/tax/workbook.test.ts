@@ -139,6 +139,23 @@ test('a year with nothing in it has four sheets with their tops, heads and zeros
   expect(given(0).data[7]!.some((cell) => cell?.fontWeight)).toBe(false)
 })
 
+test('each figure of a month stands under its own head', async () => {
+  const march: Month = {
+    month: 3,
+    turnover: '1.00',
+    turnoverSoFar: '2.00',
+    wages: '3.00',
+    withheld: '4.00',
+    paidOver: '5.00',
+    income: '6.00',
+    expenses: '7.00',
+    result: '8.00',
+  }
+  const sheets = await sheetsOf({ months: months.map((row) => (row.month === 3 ? march : row)) })
+  // In the order of the heads: turnover, since January, wages, withheld, paid over, income, expenses, difference.
+  expect(sheets.Months[10]).toEqual(['March', 1, 2, 3, 4, 5, 6, 7, 8])
+})
+
 test('what is hidden and what has no line yet is said on every sheet', async () => {
   const sheets = await sheetsOf({ hidden: 1, unassigned: { count: 2, rows: [] } })
   for (const rows of Object.values(sheets))
@@ -204,6 +221,8 @@ test('assets of each kind, and debts', async () => {
     ['Not given to an asset: 1200 Piutang', null, null, 4, null, 4],
     ['Total', null, null, null, null, 14],
   ])
+  // Each line of a note stands on a line of its own.
+  expect(given(2).data[8][12]).toEqual({ value: 'satu\ndua', type: String, wrap: true })
   expect(sheets.Debts.slice(7)).toEqual([
     ['2000', 'Utang', 6],
     [null, 'Total', 6],
