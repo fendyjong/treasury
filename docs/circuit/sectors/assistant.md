@@ -1,0 +1,18 @@
+# Assistant
+
+The AI agent: a household's own key for an outside AI service, the model, what was spent, and later the chat.
+
+## Rulings
+
+- Each household has an OpenRouter account of its own: it enters its own key and pays its own bill. A household without a key has no assistant. (ruled 2026-12-24, #9)
+- Any user of the household may enter or replace the key. Nobody can read it back, and the change is in the audit log. (ruled 2026-12-30, #9)
+- The model and the provider do not keep the data and do not train on it. (ruled 2026-12-23, #9)
+- The model is picked from OpenRouter's own current list of models that have a provider that keeps nothing. (ruled 2026-12-30, #9)
+- Treasury shows what each user spent, to every user of the household. It sets no monthly limit. (ruled 2026-12-24 and 2026-12-30, #9, #48)
+
+## How it is built
+
+- Every request to OpenRouter goes through `src/modules/assistant/openrouter.ts`, which limits it to endpoints that keep nothing and fails when there is none; it is never sent elsewhere. (#48)
+- OpenRouter takes a provider's name for all of its variants and regions. An endpoint whose name also covers one that may keep prompts is therefore left out, like that one. (#48)
+- A household's key is sealed with `SECRET_KEY` and never shown again; only its last four characters are. (#48)
+- No test calls OpenRouter: a stand-in plays it, and CI needs no key. (#48)

@@ -25,6 +25,9 @@ type Event = {
     | 'document_added'
     | 'document_changed'
     | 'document_removed'
+    | 'assistant_key_set'
+    | 'assistant_key_removed'
+    | 'assistant_model_set'
   actor?: string
   subject?: string
   detail?: JsonObject

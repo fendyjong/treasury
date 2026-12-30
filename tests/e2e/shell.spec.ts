@@ -33,13 +33,6 @@ test('starts in Indonesian and follows the language a member picks', async ({ pa
   await expect(page.getByRole('combobox', { name: 'Language' })).toHaveValue('en')
 })
 
-test('a placeholder page says it is not available yet and marks its entry', async ({ page }) => {
-  await page.goto('/assistant')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Asisten')
-  await expect(page.getByText('Belum tersedia')).toBeVisible()
-  await expect(page.locator('nav [aria-current=page]')).toHaveText('Asisten')
-})
-
 test('on a phone the menu button opens the navigation', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/')
