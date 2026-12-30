@@ -18,6 +18,7 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - An entry can be changed or cancelled at any time, and every earlier version is kept and shown. Months are not closed. (ruled 2026-12-24, #5)
 - The cash-flow report is made the direct way: movements on cash accounts, grouped by the other side of the entry. (ruled 2026-12-24, #5)
 - The lines of the journal form are a table with a header row and a row of totals, with its fields in the cells; no other form takes that look. (ruled 2026-12-30, #43)
+- The home page is a dashboard of one taxpayer's books at a time, picked at the top, with only what the signed-in user may see: cash and bank, income, expenses and result; income and expenses by month; the cash and bank balances; expenses by account; quick links; the latest entries. Every figure stands beside last year's. (ruled 2026-12-30, #45)
 
 ## How it is built
 
@@ -30,3 +31,4 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - The permission check uses its own connection, so it is asked before a lock is taken, never while one is held. (#5)
 - A journal line on an asset or expense account may name an asset of the same taxpayer. The part `assets` reads its figures from these lines. (#19)
 - An account may have a tax line, which the part `tax` chooses and `accounts.ts` stores. (#8)
+- A chart is drawn by the page itself, without a chart library, and its figures are also on the page as text. (#45)
