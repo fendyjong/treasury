@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto'
 import 'server-only'
 
 const ALGORITHM = 'aes-256-gcm'
@@ -10,6 +10,9 @@ function secretKey() {
   if (!/^[0-9a-f]{64}$/i.test(hex)) throw new Error('SECRET_KEY is not set')
   return Buffer.from(hex, 'hex')
 }
+
+/** A key of 32 bytes for one purpose, made from SECRET_KEY. The same purpose always gives the same key. */
+export const keyFor = (purpose: string) => Buffer.from(hkdfSync('sha256', secretKey(), '', purpose, 32))
 
 /** Encrypts with SECRET_KEY: the nonce, the tag and the ciphertext, in that order. */
 export function seal(plain: Buffer) {

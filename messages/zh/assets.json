@@ -1,0 +1,56 @@
+{
+  "title": "资产",
+  "none": "尚无资产。",
+  "year": "年末",
+  "field": {
+    "name": "资产名称",
+    "year": "取得年份",
+    "group": "类别",
+    "status": "状态",
+    "documentType": "文件类型",
+    "documentNumber": "文件编号",
+    "documentPlace": "原件存放处",
+    "quantity": "数量",
+    "unit": "单位",
+    "country": "国家",
+    "place": "地图位置（纬度，经度）",
+    "checkedOn": "上次检查",
+    "checkedBy": "检查人",
+    "taxNumber": "税务标的编号",
+    "taxName": "税单上的姓名",
+    "taxAddress": "税单上的地址",
+    "notes": "备注"
+  },
+  "openMap": "在 Google 地图中打开",
+  "cost": "取得成本",
+  "amount": "年末金额",
+  "assessed": "税务评估价值",
+  "assessedYear": "年份",
+  "paid": "金额",
+  "addYear": "添加年份",
+  "sold": "于 {year} 年售出",
+  "payments": "付款记录",
+  "noPayments": "尚无付款记录。",
+  "history": "变更历史",
+  "chainGood": "该历史记录完整。",
+  "chainBroken": "该历史记录自第 {version} 版起在应用之外被改动。",
+  "unnamed": "未关联资产：{account}",
+  "asToday": "各项资产的说明以当前记录为准。",
+  "others": "其他资产",
+  "more": "更多信息",
+  "unreadable": "无法读取该资产的记录：{id}",
+  "amountsHidden": "您无权查看金额。",
+  "save": "保存",
+  "asset": {
+    "invalid": "字段无效：{field}。",
+    "stale": "该资产已被他人修改，请刷新页面。"
+  },
+  "actions": {
+    "asset": {
+      "title": "资产",
+      "view": "查看资产",
+      "create": "添加资产",
+      "edit": "修改资产"
+    }
+  }
+}

@@ -1,3 +1,5 @@
+import { assetFiles } from '@/modules/assets/files-owner'
+import { entryFiles } from '@/modules/books/files-owner'
 import { householdDocuments, personalDocuments } from '@/modules/documents/files-owner'
 
 export type FileOwner = {
@@ -13,6 +15,8 @@ export type FileOwner = {
  * loads the record itself and asks the permission check.
  */
 export const owners: Record<string, FileOwner> = {
+  'assets.asset': assetFiles,
+  'books.entry': entryFiles,
   'documents.personal': personalDocuments,
   'documents.household': householdDocuments,
 }

@@ -36,7 +36,7 @@ Rulings that hold across every sector. One line each, ending with the issue that
 - Treasury has a cash-flow report: "for cash flow add it in." (ruled 2026-12-23, #1)
 - The books kept in the old accounting program are not imported: each taxpayer's accounts and one opening entry are typed in the screens of the books. (ruled 2026-12-30, #33)
 - The repository is public. No real figure, person's name, account number, scan or backup from the household's books goes into the repository, issues, specs, pull requests, test data or CI logs. Examples are invented. Real data lives only in the running system, in its encrypted backups, and in local files outside the checkout. (ruled 2026-12-23, #1; 2026-12-24, #13)
-- Everything is stored in the homelab. Data leaves it in two ways only: an encrypted backup kept with a cloud company, which cannot read it, and what a user's request to the AI agent needs, which is sent to an outside AI service. (ruled 2026-12-24, #1, #13)
+- Everything is stored in the homelab. Data leaves it in three ways only: an encrypted backup kept with a cloud company, which cannot read it; what a user's request to the AI agent needs, which is sent to an outside AI service; and the place of one asset, which the user's browser shows to Google Maps when the user opens the link on that asset's page. (ruled 2026-12-24, #1, #13; 2026-12-30, #19)
 - Treasury is reached on a private network only, never from the internet. (ruled 2026-12-23, #1)
 - Screens are in Indonesian, English and Simplified Chinese; Indonesian until a user picks. (ruled 2026-12-23, #1)
 - A simple design, and reusable components wherever possible. (ruled 2026-12-23, #1)
@@ -57,4 +57,5 @@ Rulings that hold across every sector. One line each, ending with the issue that
 | [`access`](sectors/access.md) | Users, sign-in, households, taxpayers, and who may do what |
 | [`books`](sectors/books.md) | Accounts, entries, reports and who may post |
 | [`files`](sectors/files.md) | Files attached to records: storage, viewing, and who sees them |
+| [`assets`](sectors/assets.md) | Asset records and their history, what the journal says about them, and the yearly list |
 | [`documents`](sectors/documents.md) | Papers of people and households, their scans, and the warning before they run out |

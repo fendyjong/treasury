@@ -32,10 +32,10 @@ export async function booksOf(taxpayer: string) {
 }
 
 /**
- * Every taxpayer whose books the signed-in user may open: of their household, kept by them, given to them, or with their
- * account.
+ * The ids, by name, of every taxpayer the signed-in user may have a right to: of their household, kept by them, given to
+ * them, or with their account. The caller asks which right.
  */
-export async function booksToEnter() {
+export async function taxpayersInReach() {
   const { id, householdId } = await requireUser()
   const given = (await grantsToMe()).flatMap(({ taxpayer }) => (taxpayer ? [taxpayer.id] : []))
   const taxpayers = await db
@@ -56,7 +56,12 @@ export async function booksToEnter() {
     .orderBy('name')
     .orderBy('id')
     .execute()
-  const books = await Promise.all(taxpayers.map((taxpayer) => booksOf(taxpayer.id)))
+  return taxpayers.map((taxpayer) => taxpayer.id)
+}
+
+/** Every taxpayer whose books the signed-in user may open. */
+export async function booksToEnter() {
+  const books = await Promise.all((await taxpayersInReach()).map(booksOf))
   return books.filter((one) => one !== null)
 }
 

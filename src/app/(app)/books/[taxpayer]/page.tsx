@@ -26,6 +26,7 @@ export default async function TaxpayerBooksPage({ params, searchParams }: Props)
   if (!books) return <Denied />
 
   const t = await getTranslations('books')
+  const tAssets = await getTranslations('assets')
   const { name, currency, suggestedCurrency } = books
   const form = (await mayOpen(taxpayer)) && (
     <section className="space-y-4">
@@ -56,6 +57,7 @@ export default async function TaxpayerBooksPage({ params, searchParams }: Props)
     ...((await can('books.report.view', { taxpayer }))
       ? reports.map((report) => ({ to: `reports/${report}`, text: t(`report.${reportTitle[report]}`) }))
       : []),
+    (await can('assets.asset.view', { taxpayer })) && { to: 'assets', text: tAssets('title') },
   ].filter((link) => link !== false)
 
   return (

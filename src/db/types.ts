@@ -80,6 +80,24 @@ export interface AccessRequests {
   subject_user_id: string | null
 }
 
+export interface Assets {
+  created_at: Generated<Timestamp>
+  current_version: number
+  id: Generated<string>
+  seal: Buffer
+  taxpayer_id: string
+}
+
+export interface AssetVersions {
+  asset_id: string
+  data: string
+  fingerprint: Buffer
+  previous: Buffer | null
+  saved_at: Timestamp
+  saved_by: string
+  version: number
+}
+
 export interface BooksAccounts {
   archived_at: Timestamp | null
   code: string
@@ -124,6 +142,7 @@ export interface BooksLedgers {
 
 export interface BooksLines {
   account_id: string
+  asset_id: string | null
   credit: Generated<Numeric>
   debit: Generated<Numeric>
   id: Generated<string>
@@ -221,6 +240,8 @@ export interface DB {
   access_grants: AccessGrants
   access_request_people: AccessRequestPeople
   access_requests: AccessRequests
+  asset_versions: AssetVersions
+  assets: Assets
   books_accounts: BooksAccounts
   books_entries: BooksEntries
   books_entry_versions: BooksEntryVersions

@@ -15,9 +15,9 @@ nothing and say nothing.
    ```
 
    Fill in `DB_PORT`, a free port on your machine, `POSTGRES_PASSWORD`, letters and digits only
-   (`openssl rand -hex 16`), `SECRET_KEY`, which encrypts the authenticator keys (`openssl rand -hex 32`), and
-   `FILES_DIR`, the folder for the files users add, an absolute path outside every checkout. With `XDG_CONFIG_HOME` set,
-   the file is `$XDG_CONFIG_HOME/treasury/dev.env`.
+   (`openssl rand -hex 16`), `SECRET_KEY`, which encrypts the authenticator keys and seals the histories of assets
+   (`openssl rand -hex 32`), and `FILES_DIR`, the folder for the files users add, an absolute path outside every
+   checkout. With `XDG_CONFIG_HOME` set, the file is `$XDG_CONFIG_HOME/treasury/dev.env`.
 2. `bash scripts/db-up.sh` starts the development database.
 3. `npm run check` installs the libraries and runs every check.
 4. `npm run db:migrate` brings the development database up to date.
