@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, pg, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/20#issuecomment-8006335812 (version 7, Amendments 1 and 2 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/20#issuecomment-8006335812 (version 9, Amendments 1 to 4 included)
 
 ## Global Constraints
 
@@ -49,6 +49,7 @@
 | 3 | 4 | the part itself joins the three |
 | 4 | 5 | the pages show what the part gives |
 | 5 | 6 | the browser tests need the pages |
+| 6 | 7, 8 | the sweep: disjoint files, neither needs the other |
 
 ### Task 1: The table, its actions and their texts
 
@@ -3857,3 +3858,421 @@ Make each break by itself, see the named test fail, and put the code back:
 git add -A
 git commit -m "test: the documents and the list of files in a browser (#20)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 ```
+
+## Sweep
+
+What review #1 found, as amendment 4 of the spec (version 9) decides it. Each task shows its tests failing first, then brings the code. `take.py <brief> tests` takes over the patches of the test files only, `take.py <brief> code` the others.
+
+### Task 7: Line breaks in the notes, and the tests and words that were missing
+
+**Files:**
+- Test: `src/modules/documents/documents.test.ts`
+- Test: `src/modules/files/files.test.ts`
+- Modify: `src/modules/documents/documents.ts`
+- Modify: `src/modules/access/check.ts`
+- Modify: `docs/development.md`
+
+**Interfaces:**
+- Depends: 3, 4
+- Model: cheapest
+- Consumes: nothing another task made in this sweep.
+- Produces: nothing another task uses.
+
+- [ ] **Step 1: The tests, seen failing**
+
+`python3 <take.py> <brief> tests` in the worktree applies these patches:
+
+Patch `src/modules/documents/documents.test.ts`:
+
+```diff
+diff --git a/src/modules/documents/documents.test.ts b/src/modules/documents/documents.test.ts
+index e9dd7ab..c81576b 100644
+--- a/src/modules/documents/documents.test.ts
++++ b/src/modules/documents/documents.test.ts
+@@ -1,11 +1,10 @@
+ import { db } from '@/db/client'
+ import { can } from '@/modules/access/check'
+ import { writeEvent } from '@/modules/access/events'
+-import { signInAs } from '@/modules/access/test-support'
++import { connectionsWait, signInAs } from '@/modules/access/test-support'
+ import { addFile } from '@/modules/files/files'
+ import { owners } from '@/modules/files/owners'
+ import { remove } from '@/modules/files/store'
+-import { sql } from 'kysely'
+ import { randomUUID } from 'node:crypto'
+ import { mkdtemp, readdir, rm } from 'node:fs/promises'
+ import { tmpdir } from 'node:os'
+@@ -295,6 +294,13 @@ describe('saving', () => {
+     expect(await rows()).toMatchObject([longest])
+   })
+ 
++  test('counts a line break in the notes as one character, though a browser sends it as two', async () => {
++    await as('keeper')
++    const rest = 'x'.repeat(998)
++    expect(await addDocument(ofPerson(), fieldsOf({ notes: `a\r\n${rest}` }))).toMatchObject(done)
++    expect(await rows()).toMatchObject([{ notes: `a\n${rest}` }])
++  })
++
+   test('the table refuses what the rules forbid', async () => {
+     const put = (more: object, side = ofPerson()) => putDocument(side, users.keeper, more)
+     await expect(put({ kind: 'other' })).rejects.toThrow('"documents_other_named"')
+@@ -454,19 +460,13 @@ describe('removing', () => {
+     })
+     await locked.promise
+     const first = one()
+-    await waiting(1)
++    await connectionsWait(1)
+     const second = two()
+-    await waiting(2)
++    await connectionsWait(2)
+     release.resolve()
+     await holding
+     return Promise.all([first, second])
+   }
+-  const waiting = (count: number) =>
+-    vi.waitFor(async () => {
+-      const { rows } = await sql`select from pg_stat_activity
+-        where datname = current_database() and wait_event_type = 'Lock'`.execute(db)
+-      expect(rows).toHaveLength(count)
+-    })
+ 
+   test('of two who remove it at once one is refused, and there is one event', async () => {
+     const id = await whole()
+```
+
+Patch `src/modules/files/files.test.ts`:
+
+```diff
+diff --git a/src/modules/files/files.test.ts b/src/modules/files/files.test.ts
+index 6721858..5ae112e 100644
+--- a/src/modules/files/files.test.ts
++++ b/src/modules/files/files.test.ts
+@@ -18,7 +18,7 @@ vi.mock('next/navigation', () => import('@/modules/access/test-support'))
+ vi.mock('@/modules/access/events', { spy: true })
+ vi.mock('./store', { spy: true })
+ const answers = vi.hoisted(() => ({ mayView: vi.fn(), mayChange: vi.fn() }))
+-vi.mock('./owners', () => ({ owners: { 'test.record': answers } }))
++vi.mock('./owners', () => ({ owners: { 'test.record': answers, 'test.another': answers } }))
+ 
+ const KIND = 'test.record'
+ const record = randomUUID()
+@@ -257,6 +257,8 @@ test('forgets every file of a record in the transaction it is given, and clears
+   const mine = [await added('satu.pdf'), await added('dua.pdf')]
+   const other = randomUUID()
+   await addFile(KIND, other, pdf('lain.pdf'))
++  // Another part's record may have the same id.
++  await addFile('test.another', record, pdf('asing.pdf'))
+   const signedIn = await requireUser()
+   const before = (await events()).length
+ 
+@@ -265,8 +267,8 @@ test('forgets every file of a record in the transaction it is given, and clears
+     throw new Error('undone')
+   })
+   await expect(undone).rejects.toThrow('undone')
+-  expect(await rows()).toHaveLength(3)
+-  expect(await onDisk()).toHaveLength(3)
++  expect(await rows()).toHaveLength(4)
++  expect(await onDisk()).toHaveLength(4)
+   expect(await events()).toHaveLength(before)
+ 
+   const clearDisk = await db.transaction().execute(async (trx) => {
+@@ -280,8 +282,8 @@ test('forgets every file of a record in the transaction it is given, and clears
+     }
+     return clearDisk
+   })
+-  expect((await rows()).map(({ record_id }) => record_id)).toEqual([other])
+-  expect(await onDisk()).toHaveLength(3)
++  expect((await rows()).map(({ name }) => name).sort()).toEqual(['asing.pdf', 'lain.pdf'])
++  expect(await onDisk()).toHaveLength(4)
+   const removed = (await events()).slice(before)
+   expect(removed).toHaveLength(2)
+   for (const file of mine)
+@@ -294,7 +296,7 @@ test('forgets every file of a record in the transaction it is given, and clears
+   // A disk that refuses one file is only logged, and the others still go.
+   vi.mocked(remove).mockRejectedValueOnce(new Error('the disk refuses'))
+   await clearDisk()
+-  expect(await onDisk()).toHaveLength(2)
++  expect(await onDisk()).toHaveLength(3)
+   expect(console.error).toHaveBeenCalledTimes(1)
+ })
+ 
+```
+
+```bash
+bash scripts/with-env.sh npx vitest run src/modules/documents src/modules/files src/modules/access/check.test.ts
+```
+
+Expected: `counts a line break in the notes as one character, though a browser sends it as two` fails with `{ ok: false, error: 'invalid', field: 'notes' }`; every other test passes. The test of `removeFilesOf` passes already, because the condition it holds is there: Step 4 shows that it can fail.
+
+- [ ] **Step 2: The code**
+
+`python3 <take.py> <brief> code` applies these patches:
+
+Patch `src/modules/documents/documents.ts`:
+
+```diff
+diff --git a/src/modules/documents/documents.ts b/src/modules/documents/documents.ts
+index cfaa3a5..fe20006 100644
+--- a/src/modules/documents/documents.ts
++++ b/src/modules/documents/documents.ts
+@@ -180,9 +180,9 @@ export async function runningOut() {
+ 
+ /** The values to store, or the name of the first field that breaks its rule. */
+ function checked(fields: Fields) {
+-  const [name, number, issued_on, expires_on, notes] = (
+-    ['name', 'number', 'issuedOn', 'expiresOn', 'notes'] as const
+-  ).map((field) => cleanText(fields[field]) || null)
++  const [name, number, issued_on, expires_on, notes] = (['name', 'number', 'issuedOn', 'expiresOn', 'notes'] as const)
++    // A browser sends a line break as two characters.
++    .map((field) => cleanText(fields[field]).replaceAll('\r\n', '\n') || null)
+   const tooLong = (text: string | null, most: number) => text !== null && [...text].length > most
+ 
+   if (place(fields.kind) < 0) return 'kind'
+```
+
+Patch `src/modules/access/check.ts`:
+
+```diff
+diff --git a/src/modules/access/check.ts b/src/modules/access/check.ts
+index 6fe4086..f081183 100644
+--- a/src/modules/access/check.ts
++++ b/src/modules/access/check.ts
+@@ -8,9 +8,9 @@ export { currentUser, type User }
+ 
+ /**
+  * What a question is about: a household as a whole or one record of it, or what is kept under a taxpayer. `owner` is the
+- * user who owns the record, `private` is true when they keep it private, and `id` is the record's own. The caller loads the record itself
+- * and takes them all from the stored row, never from a form or an address. Only when the taxpayer or the household itself is
+- * the subject may its id come from there, because it is the thing checked.
++ * user who owns the record, `private` is true when they keep it private, and `id` is the record's own. The caller loads
++ * the record itself and takes them all from the stored row, never from a form or an address. Only when the taxpayer or
++ * the household itself is the subject may its id come from there, because it is the thing checked.
+  */
+ export type Resource =
+   { household: string; id?: string } | { taxpayer: string; owner?: string; private?: boolean; id?: string }
+```
+
+Patch `docs/development.md`:
+
+```diff
+diff --git a/docs/development.md b/docs/development.md
+index 42267d4..1b6642b 100644
+--- a/docs/development.md
++++ b/docs/development.md
+@@ -59,8 +59,8 @@ How to run treasury for real is in [operations.md](operations.md).
+ - Every page under `src/app/(app)/` calls `requireUser` first; a layout protects nothing. Every server action and every
+   function that reads data asks `can`, `authorize` or `requireUser` of `src/modules/access/check.ts` itself. An action
+   wraps its body in `guarded`, and a page returns `<Denied />` when `can` is false. A caller loads the record itself and
+-  takes `taxpayer`, `owner`, `private` and `id` from the stored row, never from a form or an address. A part declares its
+-  actions in `access_actions`, by its own migration.
++  takes `taxpayer` or `household`, `owner`, `private` and `id` from the stored row, never from a form or an address. A
++  part declares its actions in `access_actions`, by its own migration.
+ - An action with the scope `taxpayer` can be given to another user, and so can one with the scope `household` that is about
+   one record of a household. Each needs its texts in the part's screen text: `actions.<word>.title`, the heading of its
+   kind, and `actions.<word>.<verb>`, where `<word>` is the action's second word: `account` for `books.account.post`. A
+```
+
+- [ ] **Step 3: Run the checks and commit**
+
+```bash
+bash scripts/with-env.sh npx vitest run src/modules/documents src/modules/files src/modules/access/check.test.ts
+npm run typecheck
+npm run lint
+```
+
+Expected: every test passes, the compiler and the linter print no error.
+
+```bash
+git add -A
+git commit -m "fix: a line break in the notes counts once, and tests for what none held (#20)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+```
+
+- [ ] **Step 4: Prove the tests that passed at once**
+
+Make each break by itself, see the named test fail, and put the file back with `git checkout --`. The files broken here are not in the list above: they are changed for the break only.
+
+- `src/modules/files/files.ts`: drop the condition on `record_kind` in `removeFilesOf` ("forgets every file of a record…" fails)
+- `src/modules/documents/documents.ts`: in `changeDocument` drop the line that locks and answers `denied` ("whoever saves it after it was removed…" fails, now that the test waits with `connectionsWait`)
+
+### Task 8: The question before a removal, the headings, and the tests of the pages
+
+**Files:**
+- Test: `src/app/(app)/documents/documents.test.tsx`
+- Test: `tests/e2e/documents.spec.ts`
+- Modify: `src/app/(app)/documents/page.tsx`
+- Modify: `src/modules/documents/components/remove-document-form.tsx`
+
+**Interfaces:**
+- Depends: 5, 6
+- Model: standard
+- Consumes: nothing another task made in this sweep.
+- Produces: nothing another task uses.
+
+- [ ] **Step 1: The tests, seen failing**
+
+`python3 <take.py> <brief> tests` in the worktree applies these patches:
+
+Patch `src/app/(app)/documents/documents.test.tsx`:
+
+```diff
+diff --git a/src/app/(app)/documents/documents.test.tsx b/src/app/(app)/documents/documents.test.tsx
+index 9455293..7199930 100644
+--- a/src/app/(app)/documents/documents.test.tsx
++++ b/src/app/(app)/documents/documents.test.tsx
+@@ -82,7 +82,8 @@ test('what another household opened stands apart, with its name', async () => {
+   expect(await list()).not.toContain('Given to you')
+   await open(theirs, shown, users.stranger, users.keeper, ['documents.household.view'])
+   const html = await list()
+-  expect(headings(html)).toEqual(['Documents of the household', 'Budi Contoh', 'Given to you', 'Rumah Jauh'])
++  expect(headings(html)).toEqual(['Documents of the household', 'Budi Contoh', 'Given to you'])
++  expect(html).toMatch(/<h3[^>]*>Rumah Jauh<\/h3>/)
+   expect(html).toContain(`href="/documents/${shown}">Household register</a>`)
+   expect(html).not.toContain('Tertutup')
+   expect(html).not.toContain(`household=${elsewhere}`)
+@@ -90,6 +91,16 @@ test('what another household opened stands apart, with its name', async () => {
+   expect((await booksToEnter()).map(({ id }) => id)).toEqual([taxpayer])
+ })
+ 
++test('a document given to somebody who then moved into its household is listed once', async () => {
++  const id = await putDocument(ofHousehold(), users.keeper)
++  await open(ofHousehold(), id, users.keeper, users.stranger, ['documents.household.view'])
++  await db.updateTable('users').set({ household_id: household }).where('id', '=', users.stranger).execute()
++  await signInAs(users.stranger)
++  const html = await list()
++  expect(html.split(`href="/documents/${id}"`)).toHaveLength(2)
++  expect(html).not.toContain('Given to you')
++})
++
+ test('a user without a record of their own reads where to add it', async () => {
+   await signInAs(users.member)
+   // One they keep for somebody else does not count.
+@@ -188,7 +199,7 @@ test('the bar says how many run out, and stands after the others', async () => {
+   await putDocument(ofPerson(), users.keeper, { expires_on: dayFromNow(30) })
+   const html = await bars()
+   expect(html).toContain('1 document is running out or out of date.')
+-  expect(html.indexOf('href="/documents"')).toBeGreaterThan(html.indexOf('href="/households/people"'))
++  expect(html.match(/href="[^"]*"/g)).toEqual(['href="/households/people"', 'href="/documents"'])
+ 
+   // Also when there is nothing else to tell.
+   await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', users.member).execute()
+```
+
+Patch `tests/e2e/documents.spec.ts`:
+
+```diff
+diff --git a/tests/e2e/documents.spec.ts b/tests/e2e/documents.spec.ts
+index 1bb5386..8d6b365 100644
+--- a/tests/e2e/documents.spec.ts
++++ b/tests/e2e/documents.spec.ts
+@@ -98,7 +98,17 @@ test('a document of the household is opened by another of its users, and leaves
+   await expect(remove).toBeFocused()
+   await remove.press('Enter')
+   await expect(cancel).toBeFocused()
++  let answer = () => {}
++  const held = new Promise<void>((resolve) => (answer = resolve))
++  await theirs.route('**/documents/*', async (route) => {
++    if (route.request().method() === 'POST') await held
++    await route.continue()
++  })
+   await remove.press('Enter')
++  await expect(remove).toHaveAttribute('aria-disabled', 'true')
++  await expect(cancel).toHaveCount(0)
++  await expect(remove).toBeFocused()
++  answer()
+   await expect(theirs).toHaveURL('/documents')
+   await expect(theirs.getByRole('heading', { level: 1 })).toHaveText('Dokumen')
+   await expect(theirs.getByRole('heading', { level: 1 })).toBeFocused()
+```
+
+```bash
+bash scripts/with-env.sh npx vitest run "src/app/(app)/documents"
+npm run test:e2e -- documents.spec.ts -g "another of its users"
+```
+
+Expected: the unit test `what another household opened stands apart, with its name` fails on the list of headings, and the browser test fails on `expect(cancel).toHaveCount(0)` with 1 received. The two other changed unit tests pass already, because the code they hold is there: Step 4 shows that they can fail.
+
+- [ ] **Step 2: The code**
+
+`python3 <take.py> <brief> code` applies these patches:
+
+Patch `src/app/(app)/documents/page.tsx`:
+
+```diff
+diff --git a/src/app/(app)/documents/page.tsx b/src/app/(app)/documents/page.tsx
+index a3d8cd4..539472f 100644
+--- a/src/app/(app)/documents/page.tsx
++++ b/src/app/(app)/documents/page.tsx
+@@ -10,13 +10,13 @@ import { labelOf } from '@/modules/documents/kinds'
+ import { getTranslations } from 'next-intl/server'
+ 
+ /** The documents of one taxpayer or one household. */
+-async function Documents({ title, part }: { title: string; part: Part }) {
++async function Documents({ title, part, level }: { title: string; part: Part; level?: 3 }) {
+   const t = await getTranslations('documents')
+   const { documents, mayAdd, side } = part
+ 
+   return (
+     <section aria-label={title} className="space-y-4">
+-      <Subheading>{title}</Subheading>
++      <Subheading level={level}>{title}</Subheading>
+       {documents.length === 0 ? (
+         <Text>{t('none')}</Text>
+       ) : (
+@@ -79,7 +79,7 @@ export default async function DocumentsPage() {
+           <section aria-label={access('grants.givenToYou')} className="space-y-6">
+             <Subheading>{access('grants.givenToYou')}</Subheading>
+             {ofOthers.map((part) => (
+-              <Documents key={new URLSearchParams(part.side).toString()} title={part.name} part={part} />
++              <Documents key={new URLSearchParams(part.side).toString()} title={part.name} part={part} level={3} />
+             ))}
+           </section>
+         )}
+```
+
+Patch `src/modules/documents/components/remove-document-form.tsx`:
+
+```diff
+diff --git a/src/modules/documents/components/remove-document-form.tsx b/src/modules/documents/components/remove-document-form.tsx
+index 3bc8b37..3ed5427 100644
+--- a/src/modules/documents/components/remove-document-form.tsx
++++ b/src/modules/documents/components/remove-document-form.tsx
+@@ -39,7 +39,14 @@ export function RemoveDocumentForm({ action, document }: Props) {
+       <Text role="alert">{t('removeSure')}</Text>
+       <FormError text={answer && !answer.ok ? access('denied') : undefined} />
+       <div className="flex gap-2">
+-        <Button type="button" outline autoFocus onClick={() => setAsking(false)}>
++        {/* Hidden while the answer is awaited, and not taken away: it would take the focus when it comes back. */}
++        <Button
++          type="button"
++          outline
++          autoFocus
++          className={pending ? 'invisible' : undefined}
++          onClick={() => setAsking(false)}
++        >
+           {files('cancel')}
+         </Button>
+         {/* Without the other button: when that one takes this form away, the focus must not go to the heading. */}
+```
+
+- [ ] **Step 3: Run the checks and commit**
+
+```bash
+bash scripts/with-env.sh npx vitest run "src/app/(app)/documents"
+npm run test:e2e -- documents.spec.ts
+npm run typecheck
+npm run lint
+```
+
+Expected: every test passes, the compiler and the linter print no error.
+
+```bash
+git add -A
+git commit -m "fix: no Cancel while a document is removed, and headings in their order (#20)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+```
+
+- [ ] **Step 4: Prove the tests that passed at once**
+
+Make each break by itself, see the named test fail, and put the file back with `git checkout --`. The files broken here are not in the list above: they are changed for the break only.
+
+- `src/modules/documents/documents.ts`: drop `others.delete(...)` in `documentParts` ("a document given to somebody who then moved into its household is listed once" fails)
+- `src/app/(app)/@notices/notices.tsx`: take out the bar that leads to `/households/people` ("the bar says how many run out, and stands after the others" fails)
