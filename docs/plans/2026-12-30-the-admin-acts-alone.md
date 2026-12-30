@@ -9,30 +9,32 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, pg, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/64#issuecomment-8218715844 (version 7, Amendments 1 to 3 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/64#issuecomment-8218715844 (version 9, Amendments 1 to 5 included)
 
 ## Global Constraints
 
-- Spec check: 4 mismatches the code settles, 8 decisions, at 4f6ff01
+- Spec check: 6 mismatches the code settles, 8 decisions, at 0e0d19c
 - Spec mismatch: the spec's "Tests" does not name every test that today's approvals run through; the code has four more: src/modules/access/people-actions.test.ts:66 (an admin adds a user, now at once), src/modules/access/reset-pages.test.tsx:153 (the same), src/modules/access/succession.test.ts:181 (an approval that switches off, now on day 14), and tests/e2e/people.spec.ts:81 (its users are admins, and it needs requests that wait; line 130 of it proposes a second time right after an objection, now refused for 60 days); the plan follows the code and changes these too.
-- Spec mismatch: amendment 1 names tests/e2e/people.spec.ts:256 among the tests that change; the code has both users there as admins (tests/e2e/helpers.ts:12), so the step is one against an admin and still waits; the plan follows the code and leaves that test as it is.
+- Spec mismatch: amendment 1 names tests/e2e/people.spec.ts:256 (line 263 now) among the tests that change; the code has both users there as admins (tests/e2e/helpers.ts:12), so the step is one against an admin and still waits; the plan follows the code and leaves that test as it is.
 - Spec mismatch: §3 lets `outcome` give `done` for a request with `adminDecides` when nobody was asked; the code has a test that a request without a proposer never takes effect without an approval (src/modules/access/request-outcome.test.ts:90), and a `sign_in_reset` has none; the plan follows the code: nobody asked is `done` only with a proposer, else `lapsed`. No request the app makes comes to this.
 - Spec mismatch: §3 writes the end of every reset into `switchOff`; the code has the same two statements in src/modules/access/credentials.ts:61, a file §1 does not name; the plan follows the code: they become one function there, `endResetsOf`, and both use it.
+- Spec mismatch: §3 refuses a new proposal when a request "was closed as `objected`" in the last 60 days; the code closes a request whose proposer is no longer able as `lapsed` before it looks at an objection (src/modules/access/request-outcome.ts:35), so whoever proposes and is then switched off would take the 60 days from the person who objected, and an admin can switch a member off alone; the plan follows the code's own mark: a closed request with `objected_at` that did not end as `done` holds for 60 days. This also covers a request that was objected to under the old rules and is still open.
+- Spec mismatch: amendment 5 no longer counts somebody who moved away for `user_on`, and has `user_add` ask the household's own users; it does not say whether they still count for `user_add` after a move. The code counts them for a join only while they are of the household (`counts`, src/modules/access/requests.ts:47); the plan follows the code for `user_on` and `user_add` alike.
 - Spec decision: an admin's step alone meets a request by approval of the same kind that is still open about the same person or user name, made while no admin could act or while that person was an admin. The code allows one open request of a kind for one person (`access_requests_once`), so the admin is told `users.alreadyOpen` and cannot switch that member off, or add that user, until the older request ends, up to 60 days. Proposed: the admin's step closes the older one as `lapsed`, as `makeWay` does for a hand-over, and takes effect. The other way: it is refused as the code has it. — decided: the admin's step closes the older one as `lapsed`, also when it is the admin's own, and takes effect (brainstormer, from the owner's ruling 1 on #64)
 - Spec decision: §3 refuses `proposeSwitch` to `off` with `users.objectedLately` for 60 days after an objection, without saying whether that binds an admin's step alone. It comes up when the person objected while they were an admin, or while no admin could act, and is a plain member of a household with an admin now: ruling 1 says at once, ruling 12 says not for 60 days. Proposed: refused, as §3 is written, because the other way loosens a protection. The other way: an admin's step alone is not held up. — decided: refused, as §3 is written; the 60 days bind an admin's step alone too, and only the server admin overrules, with #65 (brainstormer, from the owner's ruling 12 on #64)
 - Spec decision: "Rollout" says that open requests "end by the old rules", and "Brainstormer's choices" that they get "the new waits and the new objection". The two exclude each other for a request that is open when this lands. Proposed: the new rules for all of them, which are the stricter ones and need no date in the code. — decided: the new rules for all of them (brainstormer, from "Brainstormer's choices" of the spec)
 - Spec decision: the mark `admin_decides` never changes, so a reset asked while the person was a member, who becomes an admin before it is answered, is approved by one admin alone and not by related people. The 7 days and the person's right to stop it hold. Proposed: as the spec has it. The other way: the reset lapses when the person is an admin by the time it is decided, and has to be asked again. — decided: as the spec has it, the mark never changes (brainstormer, from §3 of the spec)
 - Spec decision: asking for a reset now locks the person's row and then the household's, so the database can end it when it meets an admin's step at once whose heir is that person. `ask` has no answer for that: the error goes through as any other, the app's general error page shows, nothing is stored and the person asks again. Proposed: leave it so, as it takes two steps in the same moment. The other way: a text of its own, or a second try by itself. — decided: left so, the general error page (brainstormer, a technical point)
-- Spec decision: amendment 4 has `user_on` by approval ask only the able users of the person's household, and says that with nobody to ask it cannot be proposed (`denied`); §3 says that the proposer alone, with nobody to ask, is done at once. They meet when the proposer is that household's only able user, for example the one admin left who wants a former admin back: read by its words, amendment 4 then keeps that person switched off for good, because no request can be made by anybody (src/modules/access/request-kinds.test.ts:149 and :194 at 4f6ff01 have the case). Proposed: a proposer who is an able user of the household themselves, with nobody else there to ask, does it at once, as §3 has it, because the household's own users then have all agreed; for a proposer of another household, or the named successor, nobody to ask is `denied`. The other way: `denied` for everybody. — decided: open
-- Spec decision: amendment 4 does not say whether somebody asked about a `user_on` still counts after they moved to another household. #63 has the same case for a join and no longer counts them (`counts` in src/modules/access/requests.ts:47 at 0e0d19c). Proposed: the same for `user_on`, by one more kind in that expression. The other way: they go on counting. — decided: open
-- Spec decision: adding a user in a household without an able admin still asks the related households too (§3, "exactly as today"), while a join (#63) and now `user_on` ask the household's own users only, from the owner's words "Only that household's own users". Amendment 4 does not name `user_add`. Proposed: left as the spec has it unless the owner's answer was meant for it too; the change would be one line. — decided: open
+- Spec decision: amendment 4 has `user_on` by approval ask only the able users of the person's household, and says that with nobody to ask it cannot be proposed (`denied`); §3 says that the proposer alone, with nobody to ask, is done at once. They meet when the proposer is that household's only able user, for example the one admin left who wants a former admin back: read by its words, amendment 4 then keeps that person switched off for good, because no request can be made by anybody (src/modules/access/request-kinds.test.ts:149 and :194 at 4f6ff01 have the case). Proposed: a proposer who is an able user of the household themselves, with nobody else there to ask, does it at once, as §3 has it, because the household's own users then have all agreed; for a proposer of another household, or the named successor, nobody to ask is `denied`. The other way: `denied` for everybody. — decided: as proposed (brainstormer, from §3 and the owner's answer of amendment 4; amendment 5)
+- Spec decision: amendment 4 does not say whether somebody asked about a `user_on` still counts after they moved to another household. #63 has the same case for a join and no longer counts them (`counts` in src/modules/access/requests.ts:47 at 0e0d19c). Proposed: the same for `user_on`, by one more kind in that expression. The other way: they go on counting. — decided: as proposed; their refusal still ends the request (brainstormer, from amendment 5 of #63; amendment 5)
+- Spec decision: adding a user in a household without an able admin still asks the related households too (§3, "exactly as today"), while a join (#63) and now `user_on` ask the household's own users only, from the owner's words "Only that household's own users". Amendment 4 does not name `user_add`. Proposed: left as the spec has it unless the owner's answer was meant for it too; the change would be one line. — decided: `user_add` without an able admin asks only that household's able users too, and a proposer alone there adds at once (brainstormer, from the owner's answers of 2026-12-30; amendment 5)
 - Rules of this repository: it is public, so no real names, figures or anything private; invented examples only, as in the tests that exist. No API endpoints. No new library. Buttons that send a form are `PendingButton`, never `disabled={pending}`.
 - "A step by approval takes effect 14 days after the request at the earliest; switching somebody off, or taking the admin role away, takes effect after 60 days when nobody who was asked answers, that person's objection stops it, and it cannot be proposed again for 60 days after an objection."
 - "An approved reset waits 7 days before it can be used, however many approved."
 - "With several admins, one admin's approval lets a newcomer in and one admin's refusal ends the request."
 - Lock order: the row of the user a step is about, then `lockHousehold` of the household, and only then the role and `ableAdmins` are read. `ableAdmins` takes no lock.
 - "The three languages have the same keys", and their texts are those of the spec, letter by letter.
-- The patches below were cut from the branch of #63 at 4f6ff01, where they were applied and run in a private clone: the test files each task names passed, and so did the type check and the linter. The three browser test files passed there with all four tasks together. They were not run on `main` with #63's last changes, which the plan is held against once more before lap 1; `proposeJoin` is the place #63 still changes.
+- The patches below were cut from the branch of #63 at 0e0d19c, where they were applied and run in a private clone: the test files each task names passed, and so did the type check and the linter. The three browser test files passed there with all four tasks together. They were not run on `main` with what #63 may still change after that commit; the controller merges `main` with #63 in and holds the plan against it once more before lap 1.
 - A patch that does not apply cleanly: `git apply --3way` leaves markers. Keep what `main` has and add what the patch adds; report the place. When the two mean different things, report NEEDS_CONTEXT.
 - One test file at a time: `npm test -- <file>`. It reads its settings from outside the checkout and makes and drops a database of its own. Never run the full check in a task; the controller does.
 
@@ -100,7 +102,7 @@ index d59aca0b9c530f9060b62f326b769acf9dd2576c..a15c59fcd37301e723ac93ee39d9a182
    await signInAs(budi)
    expect(await objectToRequest(null, formOf({ request: await newest() }))).toEqual({ ok: true })
 diff --git a/src/modules/access/people-pages.test.tsx b/src/modules/access/people-pages.test.tsx
-index 42ff29e615ebab82055affbf7e1bbdcbad12d5ae..941e9898abacf74d13b20e4922bad59af5d2f0fe 100644
+index 1e6b34d3fdef2c2348ecba55b03270ab022f2c07..a6c92c1871ee054e1ff3409487795a30848a06fa 100644
 --- a/src/modules/access/people-pages.test.tsx
 +++ b/src/modules/access/people-pages.test.tsx
 @@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
@@ -109,10 +111,10 @@ index 42ff29e615ebab82055affbf7e1bbdcbad12d5ae..941e9898abacf74d13b20e4922bad59a
  import { proposeDeletion, proposeJoin, proposeSwitch, proposeUser, startHousehold } from './request-kinds'
 -import { answer, object } from './requests'
 +import { answer, object, settle } from './requests'
+ import { setRole } from './roles'
  import { handOver, nameSuccessor } from './succession'
  import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, passDays, signInAs } from './test-support'
- 
-@@ -157,21 +157,19 @@ test('switching somebody off, as the proposer, the person and the people asked r
+@@ -163,21 +163,19 @@ test('switching somebody off, as the proposer, the person and the people asked r
  
    const theirs = await requestsAs(siti)
    expect(listed(theirs, 'About you')).toContain('Budi Contoh wants to switch off Siti Contoh (siti) of Rumah Contoh.')
@@ -137,7 +139,7 @@ index 42ff29e615ebab82055affbf7e1bbdcbad12d5ae..941e9898abacf74d13b20e4922bad59a
  })
  
  test('the requests page has an empty place for a refusal above its lists and outside every form', async () => {
-@@ -252,6 +250,8 @@ test('an answered request leaves the list and the count, and a new user gets a b
+@@ -258,6 +256,8 @@ test('an answered request leaves the list and the count, and a new user gets a b
    expect(listed(await html(RequestsPage()), 'Waiting for your answer')).toContain('No requests.')
    expect(await html(Notices())).not.toContain('for your answer')
  
@@ -147,7 +149,7 @@ index 42ff29e615ebab82055affbf7e1bbdcbad12d5ae..941e9898abacf74d13b20e4922bad59a
    expect(own).toContain('Ari Contoh</strong> (ari)')
    expect(own).toContain('Make a setup code')
 diff --git a/src/modules/access/request-kinds.test.ts b/src/modules/access/request-kinds.test.ts
-index 6a9963a4afdc4c6534e1707287d561f6ef6cb586..4ad86a5f6ee7a1dacfcd7d378112258078eee007 100644
+index 8591eaf21ca2a3c76087725a68d0c0dac5ab2970..6f88e0dc9ded6b3aa01572a0cb8c5bb6080d51dc 100644
 --- a/src/modules/access/request-kinds.test.ts
 +++ b/src/modules/access/request-kinds.test.ts
 @@ -75,13 +75,15 @@ const events = async () =>
@@ -178,6 +180,15 @@ index 6a9963a4afdc4c6534e1707287d561f6ef6cb586..4ad86a5f6ee7a1dacfcd7d3781122580
  test('a user who never set up and has a record goes off, on again, and gets the code of the new proposer', async () => {
 @@ -366,6 +368,8 @@ test('the only admin moves away only when nobody who can sign in is left behind'
    expect(await proposeJoin('tuti')).toEqual(waits)
+   await signInAs(tuti)
+   await answer((await requests())[1].id, 'approve')
++  await passDays(14)
++  await settle()
+   expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
+ })
+ 
+@@ -412,6 +416,8 @@ test('whoever moved away from the household joined no longer lets somebody in',
+   await proposeJoin('tuti')
    await signInAs(tuti)
    await answer((await requests())[1].id, 'approve')
 +  await passDays(14)
@@ -381,7 +392,7 @@ index 7182added8ae8185af375746c248f9a6d3b19454..0f449477357a1245b11ceb77f732334e
 +  expect(tally(start, [silent, no], onDay(14), false)).toEqual({ counting: 0, approved: 0, needed: 0 })
  })
 diff --git a/src/modules/access/requests.test.ts b/src/modules/access/requests.test.ts
-index 1267fe425f1dee1464aef7a0a6976965c5fb7462..90e292be92cdf4c5fda221efc7320bb8cd26ba95 100644
+index 1267fe425f1dee1464aef7a0a6976965c5fb7462..9e8d00833bd7af0258aa4b80da3951254f20597f 100644
 --- a/src/modules/access/requests.test.ts
 +++ b/src/modules/access/requests.test.ts
 @@ -4,7 +4,7 @@ import { sql } from 'kysely'
@@ -455,7 +466,7 @@ index 1267fe425f1dee1464aef7a0a6976965c5fb7462..90e292be92cdf4c5fda221efc7320bb8
  })
  
  test('one refusal stops it, and nothing is changed', async () => {
-@@ -123,26 +135,38 @@ test('only the proposer withdraws, and only the subject of a switch-off objects'
+@@ -123,26 +135,61 @@ test('only the proposer withdraws, and only the subject of a switch-off objects'
      await expect(as(joko, act)).rejects.toThrow('requests.closed')
  })
  
@@ -488,6 +499,29 @@ index 1267fe425f1dee1464aef7a0a6976965c5fb7462..90e292be92cdf4c5fda221efc7320bb8
 -  expect((await events('request_closed'))[0].actor).toBeNull()
 +})
 +
++test.each([
++  ['switching somebody on', () => proposeSwitch('ari', 'on')],
++  ['adding somebody', () => proposeUser('Ari Lain', 'baru')],
++])('whoever moved away does not let anybody in by %s, and their refusal still ends it', async (_, propose) => {
++  await addAbleUser(household, { username: 'ari', switched_off_at: new Date() })
++  const moveAway = async (id: string) => {
++    const away = { household_id: await addHousehold(household) }
++    await db.updateTable('users').set(away).where('id', '=', id).execute()
++  }
++  await as(budi, propose)
++  const [{ id }] = await requests()
++  await as(siti, () => answer(id, 'approve'))
++  await moveAway(siti)
++  await passDays(14)
++  await settle()
++  expect(await outcomes()).toEqual(['lapsed'])
++
++  await as(budi, propose)
++  await moveAway(joko)
++  await as(joko, async () => answer((await requests())[1].id, 'refuse'))
++  expect(await outcomes()).toEqual(['lapsed', 'refused'])
++})
++
 +test('nobody objects to a step that an admin decides', async () => {
 +  const { id } = await db
 +    .insertInto('access_requests')
@@ -504,7 +538,7 @@ index 1267fe425f1dee1464aef7a0a6976965c5fb7462..90e292be92cdf4c5fda221efc7320bb8
    await as(siti, () => answer(id, 'approve'))
    // The events are held, so neither call commits before the other has started: each writes one before it decides.
    const calls = await db.transaction().execute(async (trx) => {
-@@ -158,7 +182,7 @@ test('two last answers at once carry the step out once', async () => {
+@@ -158,7 +205,7 @@ test('two last answers at once carry the step out once', async () => {
    })
    await calls.both
    expect(await outcomes()).toEqual(['done'])
@@ -513,7 +547,7 @@ index 1267fe425f1dee1464aef7a0a6976965c5fb7462..90e292be92cdf4c5fda221efc7320bb8
  })
  
  test('of two answers at once, where the first closes the request, the second is told', async () => {
-@@ -174,11 +198,11 @@ test('of two answers at once, where the first closes the request, the second is
+@@ -174,11 +221,11 @@ test('of two answers at once, where the first closes the request, the second is
  })
  
  test('a step that fails takes the answer back with it, and the same person can answer again', async () => {
@@ -527,7 +561,7 @@ index 1267fe425f1dee1464aef7a0a6976965c5fb7462..90e292be92cdf4c5fda221efc7320bb8
    await expect(as(wati, () => answer(id, 'approve'))).rejects.toMatchObject({ key: 'requests.failed' })
    expect(log.mock.calls.flat().join(' ')).toContain(id)
    expect(await outcomes()).toEqual([null])
-@@ -193,6 +217,8 @@ test('a request that cannot be carried out any more lapses and changes nothing',
+@@ -193,6 +240,8 @@ test('a request that cannot be carried out any more lapses and changes nothing',
    const id = await addingAri()
    await addAbleUser(await addHousehold(), { username: 'ari' })
    for (const user of [siti, joko, wati]) await as(user, () => answer(id, 'approve'))
@@ -613,7 +647,7 @@ index 0000000000000000000000000000000000000000..82c3b17ea7f4d3912b4371b63f45d4df
 +-- never changed.
 +alter table access_requests add column admin_decides boolean not null default false;
 diff --git a/messages/en/people.json b/messages/en/people.json
-index 93d6b5ecea8ee771b756823d4ab85735663c3d21..b3b65006a37b3950991b35f6bba08318c3ffa802 100644
+index 114a332c8ffa6cda1cfd0e331b0adaeb948f5748..6c9b9f0a4bf642402537a8b3e4b7c925f451e4b5 100644
 --- a/messages/en/people.json
 +++ b/messages/en/people.json
 @@ -47,9 +47,8 @@
@@ -628,7 +662,7 @@ index 93d6b5ecea8ee771b756823d4ab85735663c3d21..b3b65006a37b3950991b35f6bba08318
      "until": "Until {date}",
      "unanswered": "Nobody has answered. It takes effect on {date} at the latest, sooner if somebody approves, unless somebody refuses or the person objects.",
 diff --git a/messages/id/people.json b/messages/id/people.json
-index 649b4d43b86794398107ed4051884eb05bcd8d83..c864f55ca56ba6484a2c6abed0a53ecf3404f566 100644
+index 4942882f8260d3ea5c5c5316b85b65e53dda80ab..2901dc3f89c8b621b442d6dd5e5e1b9c5dc588c3 100644
 --- a/messages/id/people.json
 +++ b/messages/id/people.json
 @@ -47,9 +47,8 @@
@@ -643,7 +677,7 @@ index 649b4d43b86794398107ed4051884eb05bcd8d83..c864f55ca56ba6484a2c6abed0a53ecf
      "until": "Sampai {date}",
      "unanswered": "Belum ada yang menjawab. Berlaku paling lambat pada {date}, atau lebih cepat jika ada yang menyetujui, kecuali ada yang menolak atau orangnya keberatan.",
 diff --git a/messages/zh/people.json b/messages/zh/people.json
-index 205a4589cefa6268a9c522587e4eadc7e3399bb0..f01a727771b145a7ec2353ecc5a6027a6b724764 100644
+index 0b4aafe165e8f40c76c615b91ce973bba9611cdc..3963690443edc84ea52a47af503e6fa18acba706 100644
 --- a/messages/zh/people.json
 +++ b/messages/zh/people.json
 @@ -47,9 +47,8 @@
@@ -704,16 +738,19 @@ index 329e5545b210cca37dbf5cdaa1019b3d3410fae7..de416d9b6477985309154d2dd75f1bf7
    created_at: Generated<Timestamp>
    detail: Generated<Json>
 diff --git a/src/modules/access/request-outcome.ts b/src/modules/access/request-outcome.ts
-index 510c2cdf492de5b28b3593c8b232dfdacd10a0ca..4ff6bb4398b065d7896f4c18f95eb264b2fa7649 100644
+index 053e0ca3812dd59a049ff3411c9ee0e4f083bf5b..58c7f52f5974c510509fb44be48be2cc8d811e63 100644
 --- a/src/modules/access/request-outcome.ts
 +++ b/src/modules/access/request-outcome.ts
-@@ -1,13 +1,15 @@
+@@ -1,13 +1,18 @@
  /** How a request that waits for approval stands. A rule without a database: `requests.ts` reads what it needs. */
  export type Outcome = 'done' | 'refused' | 'objected' | 'withdrawn' | 'lapsed'
  
--/** One of the people asked. `able`: switched on, with a password, now. */
+-/** One of the people asked. `able`: switched on, with a password, now, and for a join still of the household joined. */
 -export type Asked = { answer: 'approve' | 'refuse' | null; able: boolean }
-+/** One of the people asked, as they are now. `able`: switched on, with a password. `admin`: of the household it is about. */
++/**
++ * One of the people asked, as they are now. `able`: switched on, with a password, and for a step that lets somebody into a
++ * household still of that household. `admin`: an admin of the household it is about.
++ */
 +export type Asked = { answer: 'approve' | 'refuse' | null; able: boolean; admin: boolean }
  
  export type RequestState = {
@@ -725,7 +762,7 @@ index 510c2cdf492de5b28b3593c8b232dfdacd10a0ca..4ff6bb4398b065d7896f4c18f95eb264
    /** Null for a request from somebody who is not signed in. `inHousehold`: belongs to the household of the request. */
    proposer: { able: boolean; inHousehold: boolean } | null
  }
-@@ -15,34 +17,49 @@ export type RequestState = {
+@@ -15,34 +20,49 @@ export type RequestState = {
  const DAY = 24 * 60 * 60 * 1000
  const NEEDED = 3
  
@@ -788,7 +825,7 @@ index 510c2cdf492de5b28b3593c8b232dfdacd10a0ca..4ff6bb4398b065d7896f4c18f95eb264
    if (people.length === 0 && proposer && (kind === 'user_add' || kind === 'user_on')) return 'done'
    return 'lapsed'
 diff --git a/src/modules/access/requests.ts b/src/modules/access/requests.ts
-index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7b49dadfe 100644
+index 2ef4f79697e63469dff125e9f152ef16dc3cc505..8d4715b6c7d62d9bef2fd9283e2bb35e1f0d4411 100644
 --- a/src/modules/access/requests.ts
 +++ b/src/modules/access/requests.ts
 @@ -1,12 +1,12 @@
@@ -806,7 +843,21 @@ index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7
  import { isAlive } from './reset'
  
  // This module and `check.ts`, `request-kinds.ts`, `succession.ts`, `roles.ts` and `reset.ts` import each other. None uses
-@@ -154,14 +154,28 @@ async function carryOut(trx: Trx, request: Request, actor: string | null) {
+@@ -43,8 +43,11 @@ export const isId = (text: string) => UUID.test(text)
+ /** For a query on `users` without an alias: switched on and with a password, as `access_approvers` tells it. */
+ export const isAble = sql<boolean>`(users.switched_off_at is null and users.password_hash is not null)`
+ 
+-/** For a query on `users` and `access_requests`: whether the answer counts. A join is for the household joined alone. */
+-const counts = sql<boolean>`(${isAble} and (access_requests.kind <> 'household_join'
++/**
++ * For a query on `users` and `access_requests`: whether the answer counts. Who comes into a household, or back into it, is
++ * for its own users alone.
++ */
++const counts = sql<boolean>`(${isAble} and (access_requests.kind not in ('household_join', 'user_add', 'user_on')
+   or users.household_id = access_requests.household_id))`
+ 
+ type PeopleEvent = {
+@@ -158,15 +161,28 @@ async function carryOut(trx: Trx, request: Request, actor: string | null) {
    }
  }
  
@@ -818,11 +869,11 @@ index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7
 +  const people = await on
      .selectFrom('access_request_people')
      .innerJoin('users', 'users.id', 'user_id')
--    .select(['answer', isAble.as('able')])
+     .innerJoin('access_requests', 'access_requests.id', 'request_id')
+-    .select(['answer', counts.as('able')])
 -    .where('request_id', '=', request.id)
-+    .innerJoin('access_requests', 'access_requests.id', 'request_id')
 +    .leftJoin('users as subject', 'subject.id', 'subject_user_id')
-+    .select(['request_id', 'answer', isAble.as('able')])
++    .select(['request_id', 'answer', counts.as('able')])
 +    .select(
 +      sql<boolean>`users.role = 'admin'
 +        and users.household_id is not distinct from coalesce(access_requests.household_id, subject.household_id)`.as(
@@ -840,7 +891,7 @@ index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7
    const proposer =
      request.proposer_user_id === null
        ? null
-@@ -175,9 +189,10 @@ async function decide(trx: Trx, request: Request, actor: string | null): Promise
+@@ -180,9 +196,10 @@ async function decide(trx: Trx, request: Request, actor: string | null): Promise
      kind: request.kind,
      createdAt: request.created_at,
      objected: request.objected_at !== null,
@@ -852,7 +903,7 @@ index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7
    if (decided === 'open') return 'open'
    const ended = decided === 'done' && !(await carryOut(trx, request, actor)) ? 'lapsed' : decided
    await close(trx, request, ended, actor)
-@@ -196,6 +211,8 @@ export type NewRequest = {
+@@ -201,6 +218,8 @@ export type NewRequest = {
    detail?: RequestDetail
    once?: string
    asked: string[]
@@ -861,7 +912,7 @@ index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7
  }
  
  /** Makes a request and decides it at once. The caller has asked who may propose it. */
-@@ -210,6 +227,7 @@ export async function openRequest(input: NewRequest, trx: Trx): Promise<{ id: st
+@@ -215,6 +234,7 @@ export async function openRequest(input: NewRequest, trx: Trx): Promise<{ id: st
        household_id: household,
        detail: JSON.stringify(detail ?? {}),
        once,
@@ -869,7 +920,7 @@ index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7
      })
      .returningAll()
      .executeTakeFirstOrThrow()
-@@ -269,11 +287,11 @@ export function answer(id: string, given: 'approve' | 'refuse', throughReset = f
+@@ -274,11 +294,11 @@ export function answer(id: string, given: 'approve' | 'refuse', throughReset = f
    })
  }
  
@@ -884,7 +935,7 @@ index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7
      const objected = await trx
        .updateTable('access_requests')
        .set({ objected_at: sql`now()` })
-@@ -302,8 +320,11 @@ export async function waitingFor(kind: string, once: string, proposer: string) {
+@@ -307,8 +327,11 @@ export async function waitingFor(kind: string, once: string, proposer: string) {
    return open !== undefined
  }
  
@@ -898,7 +949,7 @@ index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7
    const open = await trx
      .selectFrom('access_requests')
      .selectAll()
-@@ -313,7 +334,7 @@ export async function makeWay(kind: string, once: string, proposer: string, trx:
+@@ -318,7 +341,7 @@ export async function makeWay(kind: string, once: string, proposer: string, trx:
      .forUpdate()
      .executeTakeFirst()
    if (!open) return true
@@ -907,7 +958,7 @@ index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7
    await close(trx, open, 'lapsed', proposer)
    return true
  }
-@@ -358,7 +379,6 @@ export type OpenRequest = {
+@@ -363,7 +386,6 @@ export type OpenRequest = {
    anybodyAsked: boolean
    /** The day in UTC on which the time given ends; null when nobody counts and time will not carry it out. */
    until: string | null
@@ -915,14 +966,15 @@ index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7
  }
  
  /** The day of a time, in UTC. */
-@@ -406,23 +426,18 @@ export async function openRequests(): Promise<OpenRequest[]> {
+@@ -411,24 +433,18 @@ export async function openRequests(): Promise<OpenRequest[]> {
      .execute()
    if (rows.length === 0) return []
  
 -  const people = await db
 -    .selectFrom('access_request_people')
 -    .innerJoin('users', 'users.id', 'user_id')
--    .select(['request_id', 'answer', isAble.as('able')])
+-    .innerJoin('access_requests', 'access_requests.id', 'request_id')
+-    .select(['request_id', 'answer', counts.as('able')])
 -    .where(
 -      'request_id',
 -      'in',
@@ -947,7 +999,7 @@ index e64d260ce8bff174d6a7e56a7ad6f3fb4a43241d..5a1d1a60603ccd03d49c7d076ca527a7
      return {
        id: row.id,
        kind: row.kind,
-@@ -435,7 +450,6 @@ export async function openRequests(): Promise<OpenRequest[]> {
+@@ -441,7 +457,6 @@ export async function openRequests(): Promise<OpenRequest[]> {
        approvals: counting > 0 ? { approved, needed } : null,
        anybodyAsked: asked.length > 0,
        until: time === null ? null : dayOf(new Date(row.created_at.getTime() + time)),
@@ -1013,7 +1065,7 @@ git commit -m "feat: steps by approval wait 14 days, and an objection ends them 
 - Consumes: from Task 1 `ableAdmins`, `canBeObjectedTo`, `NewRequest.adminDecides` and `makeWay(…, ownToo)`.
 - Produces: `proposeRoleTake(typed: string): Promise<Proposed>` and the kind `role_take`; `peoplePage()` also gives `isAdmin` and `hasAdmin`; `AddUserForm({ atOnce: boolean })`.
 
-An able admin adds a user and switches a member off or on alone and at once, an admin of the household lets a newcomer in, and related people take the admin role away. `subjectOf` finds the user, locks them, reads them again and locks the household before it asks who the admins are. The look for an objection comes after the insert on purpose: the unique index `access_requests_once` makes it wait for an objection of the same moment. `proposeJoin` without an able admin asks the able users of that household only.
+An able admin adds a user and switches a member off or on alone and at once, an admin of the household lets a newcomer in, and related people take the admin role away. `subjectOf` finds the user, locks them, reads them again and locks the household before it asks who the admins are. The look for an objection comes after the insert on purpose: the unique index `access_requests_once` makes it wait for an objection of the same moment. Adding a user, switching one on and joining by approval ask the able users of that household only; switching off and taking the role away ask related people. A user who leaves a household takes the setup codes of those they added along.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1092,7 +1144,7 @@ index a15c59fcd37301e723ac93ee39d9a182ff9c975b..49d9a5a7f437a0faa15d88e737c10b13
    await signInAs(siti)
    expect(await answerRequest(null, formOf({ request, answer: 'maybe' }))).toEqual(refused('denied'))
 diff --git a/src/modules/access/people-pages.test.tsx b/src/modules/access/people-pages.test.tsx
-index 941e9898abacf74d13b20e4922bad59af5d2f0fe..96d4205979f1fc99c8996fdee4129e2c29ad9d79 100644
+index a6c92c1871ee054e1ff3409487795a30848a06fa..027ab85ba1abe8d29dd9b5b6604248ae9fff3cf2 100644
 --- a/src/modules/access/people-pages.test.tsx
 +++ b/src/modules/access/people-pages.test.tsx
 @@ -10,7 +10,14 @@ import { createTranslator, NextIntlClientProvider } from 'next-intl'
@@ -1109,9 +1161,9 @@ index 941e9898abacf74d13b20e4922bad59af5d2f0fe..96d4205979f1fc99c8996fdee4129e2c
 +  startHousehold,
 +} from './request-kinds'
  import { answer, object, settle } from './requests'
+ import { setRole } from './roles'
  import { handOver, nameSuccessor } from './succession'
- import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, passDays, signInAs } from './test-support'
-@@ -63,6 +70,8 @@ function listed(page: string, name: string) {
+@@ -64,6 +71,8 @@ function listed(page: string, name: string) {
    expect(page).toContain(label)
    return page.split(label)[1].split('</section>')[0]
  }
@@ -1120,7 +1172,7 @@ index 941e9898abacf74d13b20e4922bad59af5d2f0fe..96d4205979f1fc99c8996fdee4129e2c
  const DAY = 24 * 60 * 60 * 1000
  const dayIn = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10)
  
-@@ -115,6 +124,29 @@ test('the people page shows the role of each user, and the choices to an admin o
+@@ -121,6 +130,29 @@ test('the people page shows the role of each user, and the choices to an admin o
    expect(theirs).not.toContain('<form')
  })
  
@@ -1150,7 +1202,7 @@ index 941e9898abacf74d13b20e4922bad59af5d2f0fe..96d4205979f1fc99c8996fdee4129e2c
  test('after a move, the own record and the one left behind are both listed with their households', async () => {
    const self = await addTaxpayerOf(budi, household, 'Budi Contoh')
    await db.updateTable('taxpayers').set({ is_self: true }).where('id', '=', self).execute()
-@@ -172,6 +204,25 @@ test('switching somebody off, as the proposer, the person and the people asked r
+@@ -178,6 +210,25 @@ test('switching somebody off, as the proposer, the person and the people asked r
    for (const user of [siti, joko, budi]) expect(await requestsAs(user)).not.toContain('wants to switch off')
  })
  
@@ -1176,7 +1228,7 @@ index 941e9898abacf74d13b20e4922bad59af5d2f0fe..96d4205979f1fc99c8996fdee4129e2c
  test('the requests page has an empty place for a refusal above its lists and outside every form', async () => {
    await proposeSwitch('siti', 'off')
    const page = await html(RequestsPage())
-@@ -196,6 +247,7 @@ test('without anybody to ask, and after 14 days of silence, it tells the 60th da
+@@ -202,6 +253,7 @@ test('without anybody to ask, and after 14 days of silence, it tells the 60th da
  })
  
  test('a request that time will not carry out promises no day when nobody is left to answer', async () => {
@@ -1184,7 +1236,7 @@ index 941e9898abacf74d13b20e4922bad59af5d2f0fe..96d4205979f1fc99c8996fdee4129e2c
    await proposeUser('Ari Contoh', 'ari')
    await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
    const page = await html(RequestsPage())
-@@ -204,11 +256,15 @@ test('a request that time will not carry out promises no day when nobody is left
+@@ -210,11 +262,15 @@ test('a request that time will not carry out promises no day when nobody is left
  })
  
  test('who asks to join reads the name they typed, and the people asked read the household', async () => {
@@ -1201,7 +1253,7 @@ index 941e9898abacf74d13b20e4922bad59af5d2f0fe..96d4205979f1fc99c8996fdee4129e2c
  })
  
  test('deleting an empty household names it for the people asked only', async () => {
-@@ -242,6 +298,7 @@ test('switching on again names the household for the people asked', async () =>
+@@ -248,6 +304,7 @@ test('switching on again names the household for the people asked', async () =>
  })
  
  test('an answered request leaves the list and the count, and a new user gets a button for the code', async () => {
@@ -1209,7 +1261,7 @@ index 941e9898abacf74d13b20e4922bad59af5d2f0fe..96d4205979f1fc99c8996fdee4129e2c
    await proposeUser('Ari Contoh', 'ari')
    const asked = await requestsAs(siti)
    expect(asked).toContain('Budi Contoh wants to add Ari Contoh (ari) to Rumah Contoh.')
-@@ -266,6 +323,7 @@ test('the bars: each when it has something to say, the one about being switched
+@@ -272,6 +329,7 @@ test('the bars: each when it has something to say, the one about being switched
    expect(await html(Notices())).toContain('You have no successor.')
    await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', siti).execute()
  
@@ -1218,7 +1270,7 @@ index 941e9898abacf74d13b20e4922bad59af5d2f0fe..96d4205979f1fc99c8996fdee4129e2c
    await proposeSwitch('budi', 'off')
    await proposeUser('Ari Contoh', 'ari')
 diff --git a/src/modules/access/request-kinds.test.ts b/src/modules/access/request-kinds.test.ts
-index 4ad86a5f6ee7a1dacfcd7d378112258078eee007..77c268476cba7ab44029ebe9639eff6047c21e81 100644
+index 6f88e0dc9ded6b3aa01572a0cb8c5bb6080d51dc..f3f621ecca2fef7fba19ff008d97e95ba9568294 100644
 --- a/src/modules/access/request-kinds.test.ts
 +++ b/src/modules/access/request-kinds.test.ts
 @@ -2,18 +2,19 @@ import { db } from '@/db/client'
@@ -1238,7 +1290,7 @@ index 4ad86a5f6ee7a1dacfcd7d378112258078eee007..77c268476cba7ab44029ebe9639eff60
    proposeUser,
    startHousehold,
  } from './request-kinds'
--import { answer, settle, type Proposed } from './requests'
+-import { answer, openRequests, settle, type Proposed } from './requests'
 +import { answer, object, openRequests, settle, type Proposed } from './requests'
  import { finishSetup } from './sign-in'
  import { nameSuccessor } from './succession'
@@ -1288,15 +1340,66 @@ index 4ad86a5f6ee7a1dacfcd7d378112258078eee007..77c268476cba7ab44029ebe9639eff60
    for (const none of [id, 'x', randomUUID()]) await expect(makeSetupCode(none)).rejects.toThrow(AccessDenied)
  
    expect(await finish('siti', first)).toEqual({ ok: false, error: 'invalid' })
-@@ -208,6 +218,7 @@ test('a person nobody is related to is switched off by their successor after 60
- test('switching on again asks as adding does', async () => {
+@@ -188,7 +198,7 @@ test('switching off asks everybody related to the person, without the proposer a
+   expect(await user(siti)).toBeUndefined()
+ })
+ 
+-test('a person nobody is related to is switched off by their successor after 60 days, and on again at once', async () => {
++test('a person nobody is related to is switched off by their successor after 60 days, who does not bring them back', async () => {
+   const jauh = await addAbleUser(await addHousehold(), { username: 'jauh', successor_user_id: budi })
+   await addTaxpayerOf(jauh, (await user(jauh))!.household_id)
+   expect(await proposeSwitch('jauh', 'off')).toEqual(waits)
+@@ -199,24 +209,55 @@ test('a person nobody is related to is switched off by their successor after 60
+   await settle()
+   expect((await user(jauh))!.switched_off_at).not.toBeNull()
+ 
+-  expect(await proposeSwitch('jauh', 'on')).toEqual(atOnce)
++  // Nobody of that household can agree, and nobody else is asked.
++  await expect(proposeSwitch('jauh', 'on')).rejects.toThrow(AccessDenied)
++  const rini = await addAbleUser((await user(jauh))!.household_id, { role: 'manager' })
++  expect(await proposeSwitch('jauh', 'on')).toEqual(waits)
++  expect(await asked()).toEqual([rini])
++  await everybodyApproves()
+   // They had been in, so nobody becomes the one who makes their code.
+   expect(await user(jauh)).toMatchObject({ switched_off_at: null, password_hash: 'set', added_by: null })
+   await expect(makeSetupCode(jauh)).rejects.toThrow(AccessDenied)
+ })
+ 
+-test('switching on again asks as adding does', async () => {
++test('switching on again asks the users of the household and nobody related to it', async () => {
++  const child = await addHousehold(household)
++  const ayu = await addAbleUser(child)
    const siti = await addAbleUser(household, { username: 'siti', switched_off_at: new Date() })
    const joko = await addAbleUser(household)
 +  // Siti's stored role is admin, so Budi, who is one too, does not do it alone.
    expect(await proposeSwitch('siti', 'on')).toEqual(waits)
    expect(await asked()).toEqual([joko])
    await everybodyApproves()
-@@ -217,6 +228,7 @@ test('switching on again asks as adding does', async () => {
+   expect((await user(siti))!.switched_off_at).toBeNull()
+   expect(await events()).toEqual([['user_switched_on', null, siti, { household }]])
++
++  // Somebody related proposes it, and only the household's own users are asked.
++  await db.deleteFrom('access_request_people').execute()
++  await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', siti).execute()
++  await signInAs(ayu)
++  expect(await proposeSwitch('siti', 'on')).toEqual(waits)
++  expect(await asked()).toEqual([budi, joko].sort())
++})
++
++test('the only able user left in a household switches a former admin on alone', async () => {
++  const siti = await addAbleUser(household, { username: 'siti', switched_off_at: new Date() })
++  await addAbleUser(await addHousehold(household))
++  expect(await proposeSwitch('siti', 'on')).toEqual(atOnce)
++  expect(await switchedOff(siti)).toBe(false)
++})
++
++test('without an admin adding a user asks the users of the household and nobody related to it', async () => {
++  const joko = await addAbleUser(household)
++  await addAbleUser(await addHousehold(household))
++  await withoutAdmin()
++  expect(await proposeUser('Ari Contoh', 'ari')).toEqual(waits)
++  expect(await asked()).toEqual([joko])
+ })
  
  test('a user who never set up and has a record goes off, on again, and gets the code of the new proposer', async () => {
    const joko = await addAbleUser(household)
@@ -1304,7 +1407,7 @@ index 4ad86a5f6ee7a1dacfcd7d378112258078eee007..77c268476cba7ab44029ebe9639eff60
    await proposeUser('Siti Contoh', 'siti')
    await everybodyApproves()
    const { id } = await named('siti')
-@@ -246,6 +258,382 @@ test('a user whose sign-in the administrator cleared stays without somebody who
+@@ -246,6 +287,466 @@ test('a user whose sign-in the administrator cleared stays without somebody who
    await expect(makeSetupCode(siti)).rejects.toThrow(AccessDenied)
  })
  
@@ -1375,6 +1478,41 @@ index 4ad86a5f6ee7a1dacfcd7d378112258078eee007..77c268476cba7ab44029ebe9639eff60
 +  await expect(proposeSwitch('siti', 'off')).rejects.toMatchObject(key('users.objectedLately'))
 +  expect(await switchedOff(siti)).toBe(false)
 +  expect(await requests()).toHaveLength(1)
++})
++
++test('an objection holds although the proposer was switched off before it', async () => {
++  const siti = await addAbleUser(household, { username: 'siti' })
++  const joko = await addAbleUser(household, { username: 'joko', role: 'manager' })
++  await addTaxpayerOf(joko, household)
++  await signInAs(joko)
++  for (const propose of [() => proposeSwitch('siti', 'off'), () => proposeRoleTake('siti')]) await propose()
++  await signInAs(budi)
++  expect(await proposeSwitch('joko', 'off')).toEqual(atOnce)
++  await signInAs(siti)
++  for (const { id } of (await requests()).filter(({ subject_user_id }) => subject_user_id === siti)) await object(id)
++
++  await signInAs(budi)
++  for (const propose of [() => proposeSwitch('siti', 'off'), () => proposeRoleTake('siti')])
++    await expect(propose()).rejects.toMatchObject(key('users.objectedLately'))
++})
++
++test('an older request that was objected to and is still open holds an admin alone up too', async () => {
++  const siti = await addAbleUser(household, { username: 'siti', role: 'manager' })
++  // As the rules before this one left it.
++  await db
++    .insertInto('access_requests')
++    .values({
++      kind: 'user_off',
++      once: siti,
++      subject_user_id: siti,
++      household_id: household,
++      proposer_user_id: budi,
++      objected_at: new Date(),
++    })
++    .execute()
++  await expect(proposeSwitch('siti', 'off')).rejects.toMatchObject(key('users.objectedLately'))
++  expect(await switchedOff(siti)).toBe(false)
++  expect((await requests()).map(({ closed_at }) => closed_at)).toEqual([null])
 +})
 +
 +test('where an admin can act nobody else adds a user or switches a member off or on', async () => {
@@ -1488,7 +1626,9 @@ index 4ad86a5f6ee7a1dacfcd7d378112258078eee007..77c268476cba7ab44029ebe9639eff60
 +  const { id } = await named('siti')
 +
 +  await signInAs(joko)
-+  expect((await newUsers()).map(({ username }) => username).sort()).toEqual(['lain', 'siti'])
++  // Lain is of another household, so not even Joko, who added them, makes their code.
++  expect((await newUsers()).map(({ username }) => username)).toEqual(['siti'])
++  await expect(makeSetupCode((await named('lain')).id)).rejects.toThrow(AccessDenied)
 +  await signInAs(budi)
 +  expect((await newUsers()).map(({ username }) => username)).toEqual(['siti'])
 +  await signInAs(joko)
@@ -1502,6 +1642,53 @@ index 4ad86a5f6ee7a1dacfcd7d378112258078eee007..77c268476cba7ab44029ebe9639eff60
 +    await signInAs(admin)
 +    await expect(makeSetupCode(id)).rejects.toThrow(AccessDenied)
 +  }
++})
++
++describe('whoever added a user and then leaves the household', () => {
++  let siti: string
++  beforeEach(async () => {
++    await addAbleUser(household)
++    await proposeUser('Siti Contoh', 'siti')
++    siti = (await named('siti')).id
++  })
++  const noCode = async (code: string) => {
++    expect(await user(siti)).toMatchObject({ setup_code_hash: null, setup_code_expires_at: null, added_by: budi })
++    expect(await finish('siti', code)).toEqual({ ok: false, error: 'invalid' })
++    await signInAs(budi)
++    expect(await newUsers()).toEqual([])
++    await expect(makeSetupCode(siti)).rejects.toThrow(AccessDenied)
++  }
++
++  test('takes the code along when they start one of their own', async () => {
++    const code = await makeSetupCode(siti)
++    await startHousehold('Rumah Baru', 'ID')
++    await noCode(code)
++  })
++
++  test('takes the code along when they join another', async () => {
++    const code = await makeSetupCode(siti)
++    const tuti = await addAbleUser(await addHousehold(), { username: 'tuti' })
++    await proposeJoin('tuti')
++    const joining = (await requests()).find(({ kind }) => kind === 'household_join')!
++    await signInAs(tuti)
++    await answer(joining.id, 'approve')
++    expect((await user(budi))!.household_id).not.toBe(household)
++    await noCode(code)
++  })
++
++  test('makes no code at that moment', async () => {
++    let making
++    await db.transaction().execute(async (trx) => {
++      await trx.selectFrom('households').select('id').where('id', '=', household).forNoKeyUpdate().execute()
++      const away = { household_id: await addHousehold() }
++      await trx.updateTable('users').set(away).where('id', '=', budi).execute()
++      making = expect(makeSetupCode(siti)).rejects.toThrow(AccessDenied)
++      // Without the lock it would end here, having found Budi in the household.
++      await Promise.race([making, connectionsWait(1)])
++    })
++    await making
++    expect((await user(siti))!.setup_code_hash).toBeNull()
++  })
 +})
 +
 +describe('joining a household that has admins', () => {
@@ -1687,37 +1874,23 @@ index 4ad86a5f6ee7a1dacfcd7d378112258078eee007..77c268476cba7ab44029ebe9639eff60
  test('starting a household moves the user and their own record, and nothing else', async () => {
    await addAbleUser(household)
    const self = await addTaxpayerOf(budi, household, 'Budi Contoh')
-@@ -314,14 +702,17 @@ test('of two calls by one user at once, one starts a household', async () => {
+@@ -314,13 +815,13 @@ test('of two calls by one user at once, one starts a household', async () => {
    expect(await db.selectFrom('households').selectAll().execute()).toHaveLength(2)
  })
  
--test('joining asks the people related to the other household, who then let the user move', async () => {
-+test('joining a household without an admin asks its own users only, who then let the user move', async () => {
-   const there = await addHousehold(await addHousehold())
+-test('joining asks the users of the other household and nobody related to it, and they let the user move', async () => {
++test('joining a household without an admin asks its own users and nobody related to it, and they let the user move', async () => {
+   const parent = await addHousehold()
+   const there = await addHousehold(parent)
+   for (const related of [parent, await addHousehold(parent), await addHousehold(there)]) await addAbleUser(related)
    const self = await addTaxpayerOf(budi, household)
    await db.updateTable('taxpayers').set({ is_self: true }).execute()
 -  const tuti = await addAbleUser(there, { username: 'tuti' })
--  const parent = await addAbleUser(
 +  const tuti = await addAbleUser(there, { username: 'tuti', role: 'manager' })
-+  const rini = await addAbleUser(there, { role: 'reader' })
-+  // Related to the household and not of it, an admin included: they are not asked.
-+  await addAbleUser(
-     (await db.selectFrom('households').select('parent_id').where('id', '=', there).executeTakeFirstOrThrow()).parent_id!
-   )
-+  await addAbleUser(await addHousehold(there))
+   const tono = await addAbleUser(there, { role: 'reader' })
    await addUser(there, { username: 'baru' })
    await addUser(household, { username: 'siti' })
- 
-@@ -330,7 +721,7 @@ test('joining asks the people related to the other household, who then let the u
-   await db.updateTable('users').set({ password_hash: 'set' }).where('username', '=', 'siti').execute()
-   await expect(proposeJoin('siti')).rejects.toMatchObject(key('move.sameHousehold'))
-   expect(await proposeJoin('Tuti')).toEqual(waits)
--  expect(await asked()).toEqual([tuti, parent].sort())
-+  expect(await asked()).toEqual([tuti, rini].sort())
- 
-   await everybodyApproves()
-   expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
-@@ -346,7 +737,6 @@ test('the only admin moves away only when nobody who can sign in is left behind'
+@@ -346,7 +847,6 @@ test('the only admin moves away only when nobody who can sign in is left behind'
    const there = await addHousehold()
    const tuti = await addAbleUser(there, { username: 'tuti' })
    const siti = await addAbleUser(household, { role: 'manager' })
@@ -1725,7 +1898,7 @@ index 4ad86a5f6ee7a1dacfcd7d378112258078eee007..77c268476cba7ab44029ebe9639eff60
    const lastAdmin = key('role.lastAdmin')
    await expect(proposeJoin('tuti')).rejects.toMatchObject(lastAdmin)
    await expect(startHousehold('Rumah Baru', 'ID')).rejects.toMatchObject(lastAdmin)
-@@ -368,8 +758,6 @@ test('the only admin moves away only when nobody who can sign in is left behind'
+@@ -368,8 +868,6 @@ test('the only admin moves away only when nobody who can sign in is left behind'
    expect(await proposeJoin('tuti')).toEqual(waits)
    await signInAs(tuti)
    await answer((await requests())[1].id, 'approve')
@@ -1734,7 +1907,7 @@ index 4ad86a5f6ee7a1dacfcd7d378112258078eee007..77c268476cba7ab44029ebe9639eff60
    expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
  })
  
-@@ -440,6 +828,7 @@ test('nobody signed in proposes anything', async () => {
+@@ -471,6 +969,7 @@ test('nobody signed in proposes anything', async () => {
    for (const act of [
      () => proposeUser('Siti Contoh', 'siti'),
      () => proposeSwitch('budi', 'off'),
@@ -1743,11 +1916,11 @@ index 4ad86a5f6ee7a1dacfcd7d378112258078eee007..77c268476cba7ab44029ebe9639eff60
      () => proposeDeletion(household),
      () => startHousehold('Rumah Baru', 'ID'),
 diff --git a/src/modules/access/requests.test.ts b/src/modules/access/requests.test.ts
-index 90e292be92cdf4c5fda221efc7320bb8cd26ba95..91f82284e1a351b71d43c2ce06b49f2643722aca 100644
+index 9e8d00833bd7af0258aa4b80da3951254f20597f..ffa77711f699895c87fcc6e01c75a17ff2456902 100644
 --- a/src/modules/access/requests.test.ts
 +++ b/src/modules/access/requests.test.ts
-@@ -155,6 +155,51 @@ test('an objection ends the request at once, also after everybody has approved',
-   expect(await switchedOff(siti)).toBe(false)
+@@ -178,6 +178,51 @@ test.each([
+   expect(await outcomes()).toEqual(['lapsed', 'refused'])
  })
  
 +/** Moves the end of the closed requests back, as if so many days had passed since. */
@@ -1815,7 +1988,7 @@ index a66c961c4bccfaf7ebd7f0384d4fc692e123b23d..ee5d642af95bc8d9478ff025e7713c32
    const theirs = await others.newPage()
    await setUpAndSignIn(page, user)
 diff --git a/tests/e2e/people.spec.ts b/tests/e2e/people.spec.ts
-index f3d9e5155e58f203e95f4ec2ac64f866b128222f..05ad4ecae6df7a9773ad86c9930017a6d078fb54 100644
+index 54a0336a5c7e4fe2bb86bb852809c61aa17034d1..48e47188f05e8680daf7656833ed05989fcf4a4a 100644
 --- a/tests/e2e/people.spec.ts
 +++ b/tests/e2e/people.spec.ts
 @@ -42,7 +42,7 @@ test('Enter in the field of the form that switches users off or on sends nothing
@@ -1897,7 +2070,7 @@ index f3d9e5155e58f203e95f4ec2ac64f866b128222f..05ad4ecae6df7a9773ad86c9930017a6
    await proposeOff(theirs, username)
    await toMenu(page, 'Beranda')
    await expect(offBar(page)).toBeVisible()
-@@ -281,14 +328,16 @@ test('an answer to a request that was just closed is told so above the lists, un
+@@ -288,14 +335,16 @@ test('an answer to a request that was just closed is told so above the lists, un
    page,
    browser,
  }) => {
@@ -1933,7 +2106,7 @@ git apply --3way code.patch && rm code.patch && git reset -q
 
 ````diff code
 diff --git a/messages/en/people.json b/messages/en/people.json
-index b3b65006a37b3950991b35f6bba08318c3ffa802..2855b8801d2b73ecb227f4725554d2091e70f150 100644
+index 6c9b9f0a4bf642402537a8b3e4b7c925f451e4b5..ecaf3d689e746d99153afca46636574454794f40 100644
 --- a/messages/en/people.json
 +++ b/messages/en/people.json
 @@ -16,14 +16,20 @@
@@ -1974,7 +2147,7 @@ index b3b65006a37b3950991b35f6bba08318c3ffa802..2855b8801d2b73ecb227f4725554d209
      "household_join_own": "You want to move into the household of {username}.",
      "household_delete": "{proposer} wants to delete {shown, select, yes {the household {household}} other {an empty household}}.",
 diff --git a/messages/id/people.json b/messages/id/people.json
-index c864f55ca56ba6484a2c6abed0a53ecf3404f566..6c2acd3a05b0ab355c4cc97ef096ae2e9ae003bc 100644
+index 2901dc3f89c8b621b442d6dd5e5e1b9c5dc588c3..381de2319f2bce35f3fdf39066e1d7d9718f564d 100644
 --- a/messages/id/people.json
 +++ b/messages/id/people.json
 @@ -16,14 +16,20 @@
@@ -2015,7 +2188,7 @@ index c864f55ca56ba6484a2c6abed0a53ecf3404f566..6c2acd3a05b0ab355c4cc97ef096ae2e
      "household_join_own": "Anda ingin pindah ke rumah tangga {username}.",
      "household_delete": "{proposer} ingin menghapus {shown, select, yes {rumah tangga {household}} other {sebuah rumah tangga kosong}}.",
 diff --git a/messages/zh/people.json b/messages/zh/people.json
-index f01a727771b145a7ec2353ecc5a6027a6b724764..264b16b1dc061913229937b5af38d1094d4360da 100644
+index 3963690443edc84ea52a47af503e6fa18acba706..5253de5a5c0263db7759d572195de4f65999796d 100644
 --- a/messages/zh/people.json
 +++ b/messages/zh/people.json
 @@ -16,14 +16,20 @@
@@ -2121,7 +2294,7 @@ index d58018dc4616728d708467637df6551d21e0017e..5443148309eac3d7295cce4c2adc2221
              <>
                <Text>{t('users.switchedOff')}</Text>
 diff --git a/src/app/(app)/households/people/people-forms.tsx b/src/app/(app)/households/people/people-forms.tsx
-index c721896379296c889d478f953174f0b89e247fb9..27ba1d87c47b20a8899359929c64dedf0cc0d9b0 100644
+index bf33ec466b80e27ff8fdc68545973ae2b02cdc25..0b21a31d4a286e71bcc43ec3e5bee85a9e81bb88 100644
 --- a/src/app/(app)/households/people/people-forms.tsx
 +++ b/src/app/(app)/households/people/people-forms.tsx
 @@ -12,7 +12,8 @@ import type { Role } from '@/modules/access/roles'
@@ -2217,7 +2390,7 @@ index 561f09363ea2d78783d9567914691ca9537b383c..f94492475772c835d2f47ae8ef0fe9bb
        id,
        name,
 diff --git a/src/modules/access/request-kinds.ts b/src/modules/access/request-kinds.ts
-index 7382f31a6e3355cfab7191c67f0b829800ccae84..c84c6d7ad96dba9227a383ebc06034a10faf40b1 100644
+index e49843789895e2ea1f8bc71b330eb17054ccaeeb..644630ec4e058bd5b46a936245f97b367b0f057b 100644
 --- a/src/modules/access/request-kinds.ts
 +++ b/src/modules/access/request-kinds.ts
 @@ -4,22 +4,25 @@ import { DatabaseError } from 'pg'
@@ -2299,12 +2472,12 @@ index 7382f31a6e3355cfab7191c67f0b829800ccae84..c84c6d7ad96dba9227a383ebc06034a1
      const detail = { person, username, household: name }
 -    const asked = await approversOf(trx, proposer)
 -    return propose({ kind: 'user_add', proposer, household, detail, once: username, asked }, trx)
-+    const asked = adminDecides ? [] : await approversOf(trx, proposer)
++    const asked = adminDecides ? [] : (await ableUsersOf(trx, household)).map(({ id }) => id)
 +    return propose({ kind: 'user_add', proposer, household, detail, once: username, asked, adminDecides }, trx)
    })
  }
  
-@@ -105,21 +130,73 @@ async function addUser({ proposer_user_id, household_id, detail }: Request, trx:
+@@ -105,21 +130,84 @@ async function addUser({ proposer_user_id, household_id, detail }: Request, trx:
    await writePeopleEvent(trx, { kind: 'user_added', actor, subject: id, detail: { household: household_id } })
  }
  
@@ -2320,7 +2493,9 @@ index 7382f31a6e3355cfab7191c67f0b829800ccae84..c84c6d7ad96dba9227a383ebc06034a1
 +    .select('id')
 +    .where('kind', '=', input.kind)
 +    .where('subject_user_id', '=', input.subject)
-+    .where('outcome', '=', 'objected')
++    // Not by the outcome: one whose proposer was switched off meanwhile ends as `lapsed`, and the objection holds.
++    .where('objected_at', 'is not', null)
++    .where('outcome', '<>', 'done')
 +    .where('closed_at', '>', new Date(Date.now() - SILENCE_TIME))
 +    .executeTakeFirst()
 +  if (objected) throw new Refusal('users.objectedLately')
@@ -2329,7 +2504,8 @@ index 7382f31a6e3355cfab7191c67f0b829800ccae84..c84c6d7ad96dba9227a383ebc06034a1
 +
 +/**
 + * Switches a user off, or on again. An able admin of the household does it alone to a member; about an admin, and where no
-+ * admin can act, a person related to the user or the successor they named proposes it.
++ * admin can act, a person related to the user or the successor they named proposes it. Related people are asked about
++ * switching off, the household's own users about switching on.
 + */
  export async function proposeSwitch(typed: string, to: 'off' | 'on'): Promise<Proposed> {
    const { id: proposer } = await requireUser()
@@ -2345,8 +2521,16 @@ index 7382f31a6e3355cfab7191c67f0b829800ccae84..c84c6d7ad96dba9227a383ebc06034a1
 +    if (adminDecides) await makeWay(`user_${to}`, subject, proposer, trx, true)
 +    const detail = { person, username, household: user.household }
 +    const about = { subject, household: user.household_id, detail, once: subject }
-+    const request = { kind: `user_${to}`, proposer, ...about, asked: adminDecides ? [] : related, adminDecides }
-+    return to === 'off' ? proposeAgainst(request, trx) : propose(request, trx)
++    if (to === 'off')
++      return proposeAgainst(
++        { kind: 'user_off', proposer, ...about, asked: adminDecides ? [] : related, adminDecides },
++        trx
++      )
++
++    // Who comes back into a household is for its own users alone. One who is the only one of them does it at once.
++    const own = (await ableUsersOf(trx, user.household_id)).map(({ id }) => id)
++    if (own.length === 0) throw new AccessDenied('nobody of the household can agree')
++    return propose({ kind: 'user_on', proposer, ...about, asked: adminDecides ? [] : own, adminDecides }, trx)
 +  })
 +}
 +
@@ -2384,7 +2568,20 @@ index 7382f31a6e3355cfab7191c67f0b829800ccae84..c84c6d7ad96dba9227a383ebc06034a1
  async function switchOn({ subject_user_id, proposer_user_id }: Request, trx: Trx, actor: string | null) {
    const user = await trx
      .updateTable('users')
-@@ -183,7 +260,7 @@ export async function startHousehold(typed: string, country: string) {
+@@ -147,6 +235,12 @@ async function leavesNoAdmin(trx: Trx, user: string, household: string) {
+ async function move(trx: Trx, user: string, household: string, role: Role, actor: string | null) {
+   const { id: from } = await householdOf(trx, user)
+   await trx.updateTable('users').set({ household_id: household, role }).where('id', '=', user).execute()
++  // Nobody brings somebody into a household they have left: `added_by` is set until the user has set up.
++  await trx
++    .updateTable('users')
++    .set({ setup_code_hash: null, setup_code_expires_at: null })
++    .where('added_by', '=', user)
++    .execute()
+   await trx
+     .updateTable('taxpayers')
+     .set({ household_id: household })
+@@ -183,7 +277,7 @@ export async function startHousehold(typed: string, country: string) {
    })
  }
  
@@ -2393,14 +2590,15 @@ index 7382f31a6e3355cfab7191c67f0b829800ccae84..c84c6d7ad96dba9227a383ebc06034a1
  export async function proposeJoin(typed: string): Promise<Proposed> {
    const { id: proposer } = await requireUser()
    return allOrNothing('joining a household', async (trx) => {
-@@ -194,9 +271,12 @@ export async function proposeJoin(typed: string): Promise<Proposed> {
+@@ -194,10 +288,13 @@ export async function proposeJoin(typed: string): Promise<Proposed> {
      // Without the lock, only to refuse early: `joinHousehold` counts again under it.
      if (await leavesNoAdmin(trx, proposer, own)) throw new Refusal('role.lastAdmin')
      const detail = { username: there.username, household: there.household }
--    const asked = await householdApproversOf(trx, there.household_id)
 +    await lockHousehold(trx, there.household_id)
 +    const admins = await ableAdmins(trx, there.household_id)
 +    const adminDecides = admins.length > 0
+     // Whoever joins reads the household's books, so nobody of a related household is asked.
+-    const asked = (await ableUsersOf(trx, there.household_id)).map(({ id }) => id)
 +    const asked = adminDecides ? admins : (await ableUsersOf(trx, there.household_id)).map(({ id }) => id)
      const about = { household: there.household_id, detail, once: proposer }
 -    return propose({ kind: 'household_join', proposer, ...about, asked }, trx)
@@ -2408,12 +2606,12 @@ index 7382f31a6e3355cfab7191c67f0b829800ccae84..c84c6d7ad96dba9227a383ebc06034a1
    })
  }
  
-@@ -248,13 +328,16 @@ async function deleteHousehold({ household_id }: Request, trx: Trx, actor: strin
+@@ -249,13 +346,14 @@ async function deleteHousehold({ household_id }: Request, trx: Trx, actor: strin
    await writePeopleEvent(trx, { kind: 'household_deleted', actor, detail: { household: there.id } })
  }
  
 -/** The users whom the signed-in user added and who have never been in. */
-+/** The users who were added and have never been in: those the signed-in user added, and for an admin all of the household. */
++/** The users of the household who have never been in: those the signed-in user added, and for an admin all of them. */
  export async function newUsers() {
 -  const { id } = await requireUser()
 +  const { id, householdId, role } = await requireUser()
@@ -2421,14 +2619,12 @@ index 7382f31a6e3355cfab7191c67f0b829800ccae84..c84c6d7ad96dba9227a383ebc06034a1
      .selectFrom('users')
      .select(['id', 'username', 'display_name as name'])
 -    .where('added_by', '=', id)
-+    .where('added_by', 'is not', null)
-+    .where((eb) =>
-+      eb.or([eb('added_by', '=', id), ...(role === 'admin' ? [eb('household_id', '=', householdId)] : [])])
-+    )
++    .where('household_id', '=', householdId)
++    .where('added_by', role === 'admin' ? 'is not' : '=', role === 'admin' ? null : id)
      .where('switched_off_at', 'is', null)
      .orderBy('display_name')
      .execute()
-@@ -267,14 +350,22 @@ export async function makeSetupCode(id: string) {
+@@ -268,14 +366,24 @@ export async function makeSetupCode(id: string) {
    const code = newSetupCode()
    await allOrNothing('making a setup code', async (trx) => {
      const user = await trx
@@ -2446,8 +2642,10 @@ index 7382f31a6e3355cfab7191c67f0b829800ccae84..c84c6d7ad96dba9227a383ebc06034a1
 -    if (!user) throw new AccessDenied('not a new user of theirs')
 +    if (!user) throw new AccessDenied('not a new user')
 +    await lockHousehold(trx, user.household_id)
-+    if (user.added_by !== actor && !(await ableAdmins(trx, user.household_id)).includes(actor))
-+      throw new AccessDenied('neither added by them nor of a household whose admin they are')
++    // Read under the lock, so whoever added the user and moves away at this moment is no longer among them.
++    const maker = (await ableUsersOf(trx, user.household_id)).find((able) => able.id === actor)
++    if (!maker || (user.added_by !== actor && maker.role !== 'admin'))
++      throw new AccessDenied('not of the household, or neither its admin nor the one who added the user')
 +    await trx
 +      .updateTable('users')
 +      .set({ setup_code_hash: hashSetupCode(code), setup_code_expires_at: setupCodeExpiry() })
@@ -2534,7 +2732,7 @@ index a553057b7cbcbe2b9d988810d93a2e5c0a2b4c07..6845ca675d402bc6f5c87ec434f91fbf
    await ageResets(14)
    expect(await pageOn(token)).toContain('This request was not approved within 14 days.')
 diff --git a/src/modules/access/reset.test.ts b/src/modules/access/reset.test.ts
-index 82d0b7ea0031c667fa9d2071f0aa9f07cfe8ae8a..76159166f7066c10291ddf8cb0772781b7e3ae2e 100644
+index 82d0b7ea0031c667fa9d2071f0aa9f07cfe8ae8a..178a7c1bd3cd57f17d2b5d29ec90c836312bbb3b 100644
 --- a/src/modules/access/reset.test.ts
 +++ b/src/modules/access/reset.test.ts
 @@ -1,15 +1,16 @@
@@ -2576,7 +2774,7 @@ index 82d0b7ea0031c667fa9d2071f0aa9f07cfe8ae8a..76159166f7066c10291ddf8cb0772781
    expect(await events('reset_approved')).toEqual([['reset_approved', null, budi]])
    await finished(device)
  })
-@@ -291,21 +296,83 @@ test('one approval waits 7 days also when three were asked and two stayed silent
+@@ -291,21 +296,85 @@ test('one approval waits 7 days also when three were asked and two stayed silent
    expect(await stateOn(device)).toBe('waits')
  })
  
@@ -2591,7 +2789,9 @@ index 82d0b7ea0031c667fa9d2071f0aa9f07cfe8ae8a..76159166f7066c10291ddf8cb0772781
 +  beforeEach(async () => {
 +    await db.updateTable('users').set({ role: 'manager' }).where('id', '=', budi).execute()
 +    joko = await addAbleUser(household)
++    // None of these is asked: no admin, one who cannot sign in, and one of a related household.
 +    await addAbleUser(household, { role: 'manager' })
++    await addUser(household)
 +    await addAbleUser(await addHousehold(household))
 +  })
 +  const request = () =>
@@ -2674,7 +2874,7 @@ index 82d0b7ea0031c667fa9d2071f0aa9f07cfe8ae8a..76159166f7066c10291ddf8cb0772781
  })
  
  test('approved by one and first opened on day 40, it is usable from day 47', async () => {
-@@ -484,14 +551,12 @@ test('with nobody signed in, the page itself settles what is due', async () => {
+@@ -484,14 +553,12 @@ test('with nobody signed in, the page itself settles what is due', async () => {
    expect(await stateOn(device)).toBe('ended')
  })
  
@@ -2691,7 +2891,7 @@ index 82d0b7ea0031c667fa9d2071f0aa9f07cfe8ae8a..76159166f7066c10291ddf8cb0772781
    await ageResets(10)
    expect(await stateOn(device)).toBe('unanswered')
    await ageResets(28)
-@@ -508,6 +573,7 @@ test('finishing needs the cookie, works once and within 7 days, and ends whateve
+@@ -508,6 +575,7 @@ test('finishing needs the cookie, works once and within 7 days, and ends whateve
    const second = await askFromNew()
    const third = await askFromNew()
    for (const user of [siti, joko]) for (const { code } of [first, second]) await approve(user, code)
@@ -3228,7 +3428,7 @@ git apply --3way code.patch && rm code.patch && git reset -q
 
 ````diff code
 diff --git a/README.md b/README.md
-index 60bce3b59f79c5702c13f4865f62aca6721417e3..bd2a171dff5e58f6131c299eccbe14397dcdd1b7 100644
+index 60bce3b59f79c5702c13f4865f62aca6721417e3..92965e9ff60d739d8a301ddebdb88eda8b93f87e 100644
 --- a/README.md
 +++ b/README.md
 @@ -4,7 +4,7 @@ Treasury is an accounting system for households: each household keeps separate b
@@ -3236,7 +3436,7 @@ index 60bce3b59f79c5702c13f4865f62aca6721417e3..bd2a171dff5e58f6131c299eccbe1439
  ## Parts
  
 -- **Users and households**: sign-in with a password and an authenticator code; households, their members and their taxpayers. Adding a user or switching one off needs the approval of related people; nobody is in charge of everyone.
-+- **Users and households**: sign-in with a password and an authenticator code; households, their members and their taxpayers. A household's admin adds and switches off its members alone; a step against an admin, and every such step where no admin can act, needs the approval of related people. Nobody is in charge of everyone.
++- **Users and households**: sign-in with a password and an authenticator code; households, their members and their taxpayers. A household's admin adds and switches off its members alone; a step against an admin, and every such step where no admin can act, needs approvals. Nobody is in charge of everyone.
  - **Access**: nobody sees another person's records unless that access was given, action by action.
  - **Books**: a chart of accounts, one journal form, and the balance sheet, profit and loss and cash-flow reports, per taxpayer, with a combined view for the household.
  - **Files**: documents photographed or uploaded and kept with the records they belong to.
@@ -3356,9 +3556,13 @@ index 41e4487fbf85149f29f4acdfdf9a88fe23abe522..6f04931d4969d36a7169086d10868138
  }
 ````
 
-- [ ] **Step 4: One line of the circuit**
+- [ ] **Step 4: The circuit**
 
-In `docs/circuit/sectors/access.md`, in the line #63 brought that begins "Each user of a household is an admin, a member who manages or a member who reads only.", replace `only an admin sets roles.` with `only an admin sets roles, and related people take the admin role away by approval.`, and replace its ending `(ruled 2026-12-30, #58, #63; #48)` with `(ruled 2026-12-30, #58, #63, #64; #48)`. Change nothing else there: the other lines of #64 are in the file already.
+All in `docs/circuit/sectors/access.md`. First, in the ruling that begins "Each household runs itself.", replace `, needs the approval of related people. A step by approval` with `, needs approval: of related people for switching off, resetting the sign-in and taking the admin role away; of the household's own users who can act for adding a member and switching on, where somebody who is alone there does it at once. A step by approval`.
+
+Second, under "How it is built", after the line that begins "Taking the admin role away is the request kind", add: `- Whoever added a user makes their setup code only while both are of the same household; when they leave it, the codes of those who have not set up are cleared. (#64)`.
+
+Third, in `docs/circuit/sectors/access.md`, in the line #63 brought that begins "Each user of a household is an admin, a member who manages or a member who reads only.", replace `only an admin sets roles.` with `only an admin sets roles, and related people take the admin role away by approval.`, and replace its ending `(ruled 2026-12-30, #58, #63; #48)` with `(ruled 2026-12-30, #58, #63, #64; #48)`. Change nothing else there: the other lines of #64 are in the file already.
 
 - [ ] **Step 5: Run the tests to verify they pass**
 
