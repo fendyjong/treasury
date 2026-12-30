@@ -15,3 +15,10 @@ export function Hidden({ count }: { count: number }) {
 
   return count > 0 && <Text>{t('hidden', { count })}</Text>
 }
+
+/** The same for last year's period, which the boxes above a list compare with. */
+export function HiddenBefore({ count }: { count: number }) {
+  const t = useTranslations('books')
+
+  return count > 0 && <Text>{t('stat.hiddenBefore', { count })}</Text>
+}

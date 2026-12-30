@@ -140,5 +140,22 @@
     "asset": "Aset",
     "noAsset": "Tanpa aset",
     "newAsset": "Aset baru"
+  },
+  "stat": {
+    "before": "Tahun lalu {amount}",
+    "better": "lebih baik",
+    "worse": "lebih buruk",
+    "hiddenBefore": "{count} entri pada periode tahun lalu tidak ditampilkan karena akun yang tidak boleh Anda lihat.",
+    "owned": "Yang dimiliki",
+    "owed": "Yang terutang",
+    "netWorth": "Kekayaan bersih",
+    "entries": "Jumlah entri",
+    "entered": "Total yang dicatat",
+    "balanceStart": "Saldo awal",
+    "added": "Bertambah",
+    "takenOff": "Berkurang",
+    "balanceEnd": "Saldo akhir",
+    "assets": "Jumlah aset",
+    "atCost": "Harga perolehan"
   }
 }

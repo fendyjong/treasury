@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style type="text/tailwindcss">
+  @theme inline {
+    --color-bg: var(--bg); --color-surface: var(--surface); --color-ink: var(--ink);
+    --color-muted: var(--muted); --color-line: var(--line); --color-brand: var(--brand);
+    --color-on-brand: var(--on-brand); --color-danger: var(--danger); --color-ok: var(--ok);
+    --radius-box: var(--radius); --font-sans: var(--font);
+  }
+</style>
+<link rel="stylesheet" href="theme.css">
+<title>Report with overview (prototype)</title>
+</head>
+<body class="min-h-screen flex">
+  <aside class="w-60 shrink-0 border-r border-line bg-surface p-4 space-y-6">
+    <div class="text-lg font-semibold">Treasury</div>
+    <nav class="space-y-1">
+      <a class="nav-item"  href="dashboard.html">Home</a>
+      <a class="nav-item" aria-current="page" href="report.html">Books</a>
+      <a class="nav-item" href="#">Assets</a>
+      <a class="nav-item" href="#">Documents</a>
+      <a class="nav-item" href="#">Tax</a>
+      <a class="nav-item" href="#">Assistant</a>
+      <a class="nav-item" href="#">Household</a>
+    </nav>
+  </aside>
+  <div class="flex-1 min-w-0">
+
+    <header class="flex items-center justify-between border-b border-line bg-surface px-8 py-4">
+      <h1 class="text-xl font-semibold">Profit and loss: Budi and Sari Example</h1>
+      <div class="flex items-center gap-3"><input class="field" aria-label="From" value="2026-01-01"><input class="field" aria-label="To" value="2026-11-30"><button class="btn">Show</button></div>
+    </header>
+    <main class="p-8 space-y-6">
+      <p class="hint">Invented figures, in millions of rupiah. Two ways to show the overview above a table.</p>
+      <div class="option">Option A: boxes, as on the dashboard</div>
+      <div class="grid grid-cols-3 gap-6">
+        <section class="card"><div class="stat-label">Income</div><div class="stat-value">286.00</div><div class="stat-before">Last year 262.00 · <span class="up">+9.2%</span></div></section>
+        <section class="card"><div class="stat-label">Expenses</div><div class="stat-value">176.00</div><div class="stat-before">Last year 162.00 · <span class="down">+8.6%</span></div></section>
+        <section class="card"><div class="stat-label">Result</div><div class="stat-value">110.00</div><div class="stat-before">Last year 100.00 · <span class="up">+10.0%</span></div></section>
+      </div>
+      <div class="option pt-6">Option B: one slim row</div>
+      <section class="card flex gap-10">
+        <div><span class="stat-label">Income</span> <span class="font-semibold">286.00</span> <span class="stat-before">(262.00, <span class="up">+9.2%</span>)</span></div>
+        <div><span class="stat-label">Expenses</span> <span class="font-semibold">176.00</span> <span class="stat-before">(162.00, <span class="down">+8.6%</span>)</span></div>
+        <div><span class="stat-label">Result</span> <span class="font-semibold">110.00</span> <span class="stat-before">(100.00, <span class="up">+10.0%</span>)</span></div>
+      </section>
+      <div class="option pt-6">The table below stays as it is today</div>
+      <section class="card"><table class="table"><thead><tr><th>Account</th><th class="num">Amount</th></tr></thead><tbody>
+            <tr><td class="font-semibold" colspan="2">Income</td></tr>
+            <tr><td>4010 Salary</td><td class="num">262.00</td></tr>
+            <tr><td>4020 Other income</td><td class="num">24.00</td></tr>
+            <tr><td class="font-semibold">Total income</td><td class="num font-semibold">286.00</td></tr>
+            <tr><td class="font-semibold" colspan="2">Expenses</td></tr>
+            <tr><td>5010 Household</td><td class="num">66.90</td></tr>
+            <tr><td>5020 School</td><td class="num">45.80</td></tr>
+            <tr><td>5030 Car</td><td class="num">33.40</td></tr>
+            <tr><td>5090 Everything else</td><td class="num">29.90</td></tr>
+            <tr><td class="font-semibold">Total expenses</td><td class="num font-semibold">176.00</td></tr>
+            <tr><td class="font-semibold">Result</td><td class="num font-semibold">110.00</td></tr>
+          </tbody></table></section>
+    </main>
+  </div>
+</body>
+</html>
