@@ -6,9 +6,9 @@ import { actionTextKey } from './action-text'
 
 test('every action that can be given has its title and its label in every language', async () => {
   const actions = await db.selectFrom('access_actions').select(['name', 'scope']).execute()
-  // Of a household only a record that is there can be given; those of the part `access` are about the household itself.
+  // Of a household only a record that is there can be given; those of these two parts are about the household itself.
   const names = actions
-    .filter(({ name, scope }) => scope === 'taxpayer' || !(name.startsWith('access.') || name.endsWith('.create')))
+    .filter(({ name, scope }) => scope === 'taxpayer' || !/^(access|assistant)\.|\.create$/.test(name))
     .map(({ name }) => name)
   expect(names).toEqual(expect.arrayContaining(['access.taxpayer.view', 'documents.household.view']))
 

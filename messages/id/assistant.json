@@ -1,0 +1,31 @@
+{
+  "title": "Asisten",
+  "privacy": "Asisten memakai penyedia yang tidak menyimpan data dan tidak memakainya untuk mengembangkan model. Pertanyaan Anda keluar dari server rumah; semua yang lain tetap di sini.",
+  "noKey": "Rumah tangga ini belum punya asisten. Masukkan kunci OpenRouter untuk menyalakannya.",
+  "key": {
+    "label": "Kunci OpenRouter",
+    "save": "Simpan kunci",
+    "replace": "Ganti kunci",
+    "remove": "Hapus kunci",
+    "removeConfirm": "Hapus kunci? Asisten berhenti bekerja untuk seluruh rumah tangga.",
+    "set": "Kunci yang berakhiran {end} dipasang oleh {name} pada {date}.",
+    "empty": "Masukkan kunci.",
+    "invalid": "OpenRouter tidak menerima kunci ini.",
+    "unreachable": "OpenRouter tidak dapat dihubungi. Coba lagi.",
+    "unreadable": "Kunci yang tersimpan tidak dapat dibaca lagi. Masukkan kembali."
+  },
+  "cancel": "Batal",
+  "model": {
+    "label": "Model",
+    "save": "Simpan model",
+    "pick": "Pilih model untuk memakai asisten.",
+    "price": "${prompt} masuk · ${completion} keluar, per sejuta token",
+    "gone": "Model {model} tidak lagi tersedia dari penyedia yang tidak menyimpan data. Pilih yang lain.",
+    "listFailed": "Daftar model tidak dapat diambil dari OpenRouter. Coba lagi nanti."
+  },
+  "spent": {
+    "title": "Yang dipakai",
+    "none": "Belum ada yang dipakai.",
+    "total": "Jumlah"
+  }
+}
