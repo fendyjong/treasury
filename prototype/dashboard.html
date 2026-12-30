@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style type="text/tailwindcss">
+  @theme inline {
+    --color-bg: var(--bg); --color-surface: var(--surface); --color-ink: var(--ink);
+    --color-muted: var(--muted); --color-line: var(--line); --color-brand: var(--brand);
+    --color-on-brand: var(--on-brand); --color-danger: var(--danger); --color-ok: var(--ok);
+    --radius-box: var(--radius); --font-sans: var(--font);
+  }
+</style>
+<link rel="stylesheet" href="theme.css">
+<title>Dashboard (prototype)</title>
+</head>
+<body class="min-h-screen flex">
+  <aside class="w-60 shrink-0 border-r border-line bg-surface p-4 space-y-6">
+    <div class="text-lg font-semibold">Treasury</div>
+    <nav class="space-y-1">
+      <a class="nav-item" aria-current="page" href="dashboard.html">Home</a>
+      <a class="nav-item"  href="report.html">Books</a>
+      <a class="nav-item" href="#">Assets</a>
+      <a class="nav-item" href="#">Documents</a>
+      <a class="nav-item" href="#">Tax</a>
+      <a class="nav-item" href="#">Assistant</a>
+      <a class="nav-item" href="#">Household</a>
+    </nav>
+  </aside>
+  <div class="flex-1 min-w-0">
+
+    <header class="flex items-center justify-between border-b border-line bg-surface px-8 py-4">
+      <h1 class="text-xl font-semibold">Home</h1>
+      <div class="flex items-center gap-3">
+        <select class="field" aria-label="Taxpayer"><option>Budi and Sari Example (joint)</option><option>Example Trading (business)</option></select>
+        <select class="field" aria-label="Year"><option>2026</option><option>2025</option></select>
+      </div>
+    </header>
+    <main class="p-8 space-y-6">
+      <p class="hint">Invented figures, in millions of rupiah. January to November 2026, compared with January to November 2025.</p>
+      <div class="grid grid-cols-4 gap-6">
+        <section class="card"><div class="stat-label">Cash and bank</div><div class="stat-value">184.50</div><div class="stat-before">Last year 151.20 · <span class="up">+22.0%</span></div></section>
+        <section class="card"><div class="stat-label">Income</div><div class="stat-value">286.00</div><div class="stat-before">Last year 262.00 · <span class="up">+9.2%</span></div></section>
+        <section class="card"><div class="stat-label">Expenses</div><div class="stat-value">176.00</div><div class="stat-before">Last year 162.00 · <span class="down">+8.6%</span></div></section>
+        <section class="card"><div class="stat-label">Result</div><div class="stat-value">110.00</div><div class="stat-before">Last year 100.00 · <span class="up">+10.0%</span></div></section>
+      </div>
+      <div class="grid grid-cols-2 gap-6">
+        <section class="card"><h2 class="font-semibold mb-4">Income by month</h2><div class="bars"><div><div class="bar-before" style="height:58%"></div><div class="bar-now" style="height:63%"></div></div><div><div class="bar-before" style="height:58%"></div><div class="bar-now" style="height:63%"></div></div><div><div class="bar-before" style="height:58%"></div><div class="bar-now" style="height:66%"></div></div><div><div class="bar-before" style="height:58%"></div><div class="bar-now" style="height:63%"></div></div><div><div class="bar-before" style="height:61%"></div><div class="bar-now" style="height:63%"></div></div><div><div class="bar-before" style="height:92%"></div><div class="bar-now" style="height:100%"></div></div><div><div class="bar-before" style="height:61%"></div><div class="bar-now" style="height:66%"></div></div><div><div class="bar-before" style="height:61%"></div><div class="bar-now" style="height:66%"></div></div><div><div class="bar-before" style="height:61%"></div><div class="bar-now" style="height:66%"></div></div><div><div class="bar-before" style="height:61%"></div><div class="bar-now" style="height:68%"></div></div><div><div class="bar-before" style="height:63%"></div><div class="bar-now" style="height:68%"></div></div><div><div class="bar-before" style="height:63%"></div><div class="bar-now" style="height:0%"></div></div></div><div class="months"><span>J</span><span>F</span><span>M</span><span>A</span><span>M</span><span>J</span><span>J</span><span>A</span><span>S</span><span>O</span><span>N</span><span>D</span></div><div class="hint mt-3"><span class="key key-now"></span>2026 <span class="key key-before ml-4"></span>2025</div></section>
+        <section class="card"><h2 class="font-semibold mb-4">Expenses by month</h2><div class="bars"><div><div class="bar-before" style="height:59%"></div><div class="bar-now" style="height:68%"></div></div><div><div class="bar-before" style="height:64%"></div><div class="bar-now" style="height:59%"></div></div><div><div class="bar-before" style="height:64%"></div><div class="bar-now" style="height:77%"></div></div><div><div class="bar-before" style="height:68%"></div><div class="bar-now" style="height:64%"></div></div><div><div class="bar-before" style="height:59%"></div><div class="bar-now" style="height:73%"></div></div><div><div class="bar-before" style="height:91%"></div><div class="bar-now" style="height:100%"></div></div><div><div class="bar-before" style="height:64%"></div><div class="bar-now" style="height:68%"></div></div><div><div class="bar-before" style="height:68%"></div><div class="bar-now" style="height:64%"></div></div><div><div class="bar-before" style="height:68%"></div><div class="bar-now" style="height:86%"></div></div><div><div class="bar-before" style="height:64%"></div><div class="bar-now" style="height:68%"></div></div><div><div class="bar-before" style="height:68%"></div><div class="bar-now" style="height:73%"></div></div><div><div class="bar-before" style="height:95%"></div><div class="bar-now" style="height:0%"></div></div></div><div class="months"><span>J</span><span>F</span><span>M</span><span>A</span><span>M</span><span>J</span><span>J</span><span>A</span><span>S</span><span>O</span><span>N</span><span>D</span></div><div class="hint mt-3"><span class="key key-now"></span>2026 <span class="key key-before ml-4"></span>2025</div></section>
+      </div>
+      <div class="grid grid-cols-3 gap-6">
+        <section class="card">
+          <h2 class="font-semibold mb-4">Cash and bank balances</h2>
+          <table class="table"><thead><tr><th>Account</th><th class="num">Now</th><th class="num">Last year</th></tr></thead><tbody>
+            <tr><td>1110 Bank, current</td><td class="num">96.30</td><td class="num hint">80.10</td></tr>
+            <tr><td>1120 Bank, savings</td><td class="num">82.00</td><td class="num hint">66.00</td></tr>
+            <tr><td>1010 Cash at home</td><td class="num">6.20</td><td class="num hint">5.10</td></tr>
+            <tr><td class="font-semibold">Total</td><td class="num font-semibold">184.50</td><td class="num hint">151.20</td></tr>
+          </tbody></table>
+        </section>
+        <section class="card">
+          <h2 class="font-semibold mb-4">Expenses by account</h2>
+          <div class="flex items-center gap-6">
+            <div class="ring"><div>176.00<br>total</div></div>
+            <ul class="space-y-2 text-sm">
+              <li><span class="key key-1"></span>Household 38% <span class="hint">(last year 41%)</span></li>
+              <li><span class="key key-2"></span>School 26% <span class="hint">(24%)</span></li>
+              <li><span class="key key-3"></span>Car 19% <span class="hint">(17%)</span></li>
+              <li><span class="key key-4"></span>Everything else 17% <span class="hint">(18%)</span></li>
+            </ul>
+          </div>
+        </section>
+        <section class="card space-y-4">
+          <h2 class="font-semibold">Quick links</h2>
+          <div class="flex flex-col gap-2 items-start">
+            <button class="btn btn-primary">Add a journal entry</button>
+            <button class="btn">Add an asset</button>
+            <button class="btn">Add a document</button>
+          </div>
+          <p class="hint">A link shows only when you may do it.</p>
+        </section>
+      </div>
+      <section class="card">
+        <h2 class="font-semibold mb-4">Latest entries</h2>
+        <table class="table"><thead><tr><th>No.</th><th>Date</th><th>Description</th><th class="num">Amount</th></tr></thead><tbody>
+          <tr><td>214</td><td>2026-11-28</td><td>School fees, second term</td><td class="num">7.50</td></tr>
+          <tr><td>213</td><td>2026-11-25</td><td>Salary November</td><td class="num">26.00</td></tr>
+          <tr><td>212</td><td>2026-11-21</td><td>Car service</td><td class="num">2.40</td></tr>
+          <tr><td>211</td><td>2026-11-18</td><td>Groceries</td><td class="num">1.85</td></tr>
+          <tr><td>210</td><td>2026-11-15</td><td>Electricity</td><td class="num">1.20</td></tr>
+        </tbody></table>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
