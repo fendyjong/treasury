@@ -1,4 +1,4 @@
-import { Strong, Text } from '@/components/catalyst/text'
+import { Strong, Text, TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireUser } from '@/modules/access/check'
@@ -6,12 +6,14 @@ import { askAction, deleteConversation } from '@/modules/assistant/actions'
 import { ChatForm } from '@/modules/assistant/components/chat-form'
 import { DeleteConversationForm } from '@/modules/assistant/components/delete-conversation-form'
 import { conversationOf, type Message } from '@/modules/assistant/conversations'
+import type { Proposal } from '@/modules/assistant/proposals'
 import { lacking } from '@/modules/assistant/settings'
 import type { Read } from '@/modules/assistant/tools'
 import { booksOf } from '@/modules/books/ledger'
 import { reportTitle } from '@/modules/books/reports'
 import type { Period } from '@/modules/books/today'
 import { viewableAccounts } from '@/modules/books/visible'
+import type { kinds } from '@/modules/documents/kinds'
 import { getTranslations } from 'next-intl/server'
 
 /** What was read, in words, with the names that the signed-in user may see now. */
@@ -39,10 +41,35 @@ async function textOf({ tool, input }: Read) {
   })
 }
 
+type SaidProps = {
+  message: Message
+  conversation: string
+  /** The message's place in the conversation. */
+  position: number
+  /** The signed-in user's. */
+  household: string
+}
+
+/** The form that a proposal fills in. */
+const addressOf = (proposal: Proposal, household: string, word: string) => {
+  if (proposal.form === 'entry') return `/books/${proposal.taxpayer}/entries/new?proposal=${word}`
+  const side = 'taxpayer' in proposal ? `taxpayer=${proposal.taxpayer}` : `household=${household}`
+  return `/documents/new?${side}&proposal=${word}`
+}
+
 /** A question or an answer. What the model wrote is shown as the characters it is. */
-async function Said({ message }: { message: Message }) {
+async function Said({ message, conversation, position, household }: SaidProps) {
   const t = await getTranslations('assistant')
+  const tKind = await getTranslations('documents.kind')
+  const proposals = message.role === 'assistant' ? (message.proposals ?? []) : []
   const read = message.role === 'assistant' ? await Promise.all(message.read.map(textOf)) : []
+  const titleOf = (proposal: Proposal) => {
+    if (proposal.form === 'document')
+      return t('proposal.document', { name: proposal.name || tKind(proposal.kind as (typeof kinds)[number]) })
+    const description = proposal.description || t('proposal.noDescription')
+    const { date } = proposal
+    return date ? t('proposal.entry', { date, description }) : t('proposal.entryNoDate', { description })
+  }
 
   return (
     <div className="space-y-2">
@@ -55,6 +82,14 @@ async function Said({ message }: { message: Message }) {
           {t('read.title')} {read.join('; ')}
         </Text>
       )}
+      {proposals.map((proposal, index) => (
+        <Text key={index}>
+          {titleOf(proposal)} {proposal.empty && t('proposal.incomplete')}{' '}
+          <TextLink href={addressOf(proposal, household, `${conversation}.${position}.${index}`)}>
+            {t('proposal.open')}
+          </TextLink>
+        </Text>
+      ))}
     </div>
   )
 }
@@ -68,7 +103,9 @@ export default async function ConversationPage({ params }: { params: Promise<{ c
   const t = await getTranslations('assistant')
   const missing = 'unreadable' in found ? 'ask.unreadable' : await lacking(user.householdId)
   const messages = 'unreadable' in found ? [] : found.messages
-  const said = messages.map((message, position) => <Said key={position} message={message} />)
+  const said = messages.map((message, position) => (
+    <Said key={position} message={message} conversation={id} position={position} household={user.householdId} />
+  ))
 
   return (
     <>
