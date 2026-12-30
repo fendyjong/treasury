@@ -28,6 +28,13 @@ restic_at() {
   return "$code"
 }
 
+# only_vanished <file>: restic's standard error in it tells of files that were gone when restic opened them, and of nothing else
+only_vanished() {
+  local gone='^error: .* /data/files/[^ ]+: no such file or directory$'
+  local warning='^Warning: at least one source file could not be read$'
+  grep --quiet --extended-regexp "$gone" "$1" && ! grep --quiet --invert-match --extended-regexp "$gone|$warning" "$1"
+}
+
 # take_turn: one backup or trial at a time, whoever started it
 take_turn() {
   exec 9>/work/lock
