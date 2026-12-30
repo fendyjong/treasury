@@ -219,11 +219,14 @@ test.each<[string, Stored[]]>([
   expect(await events()).toEqual([])
 })
 
-test('an approval by somebody who was switched off since does not stand in the way of a reset', async () => {
+test.each([
+  ['was switched off since', { switched_off_at: new Date() }],
+  ['has no password any more', { password_hash: null }],
+])('an approval by somebody who %s does not stand in the way of a reset', async (_, changes) => {
   await threeUsers()
   await addRequest({ approved: siti, daysAgo: 15 })
   expect(await resetBudi()).toBe(1)
-  await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', siti).execute()
+  await db.updateTable('users').set(changes).where('id', '=', siti).execute()
   expect(await resetBudi()).toBe(0)
 })
 
