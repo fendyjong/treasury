@@ -1,0 +1,15 @@
+{
+  "title": "文件",
+  "none": "尚无文件。",
+  "add": "添加照片或文件",
+  "sending": "正在上传 {name}…",
+  "download": "下载",
+  "remove": "删除",
+  "removeSure": "删除 {name}？此操作无法撤销。",
+  "cancel": "取消",
+  "addedBy": "{name}，{date}",
+  "tooBig": "文件大于 20 MB。",
+  "wrongType": "仅支持 PDF、JPEG、PNG 和 WebP。",
+  "removeFailed": "文件未能删除，请重试。",
+  "failed": "文件未能上传，请重试。"
+}
