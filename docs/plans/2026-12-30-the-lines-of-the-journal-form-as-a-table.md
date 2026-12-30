@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, the Catalyst kit, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/43#issuecomment-8208230466 (version 4, Amendment 1 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/43#issuecomment-8208230466 (version 5, Amendments 1 and 2 included)
 
 ## Global Constraints
 
@@ -21,7 +21,7 @@
 - The table has `dense` and `grid`. Header: `entry.account`, `entry.memo`, `entry.debit`, `entry.credit` (the last two right-aligned), and a last header cell with `entry.removeLine` as `sr-only` text only.
 - One `TableRow` per line, keyed as before; each field keeps its `aria-label`. The cells of account and memo carry `min-w-48`, those of debit and credit `min-w-32`. The placeholders of debit, credit and memo go. Amounts are right-aligned with `tabular-nums`, by a class that reaches the kit's inner field.
 - The hidden fields `position` and `asset` stay inside the line's first cell, in that order, because the action reads them by position. `asset` is sent only when `choice` is given.
-- The block for the asset, unchanged inside, is the one cell, over all columns, of a second row directly below its line. This layout is the owner's choice.
+- The block for the asset, unchanged inside, is the one cell, over all columns, of a second row directly below its line. This layout is the owner's choice. On a narrow screen a wrapper keeps the block as wide as the visible part of the table and in view while the table scrolls sideways (Amendment 2, the owner's choice).
 - The last row of the body has `entry.total` in the memo's column and the two totals, in `Strong`, under their columns.
 - Below the table the button that adds a line, and after it, only while the totals differ, one element that holds `entry.difference` and the amount.
 - The `Version` table: account, memo, debit, credit, and last the asset where the page shows it. `grid` is not added there.
@@ -36,6 +36,7 @@
 | Lap | Tasks | Rationale |
 |---|---|---|
 | 1 | 1 | one change: the tests that find a line by its list item break the moment the list goes |
+| 2 | 2 | the sweep of review #1: both items are small and belong to the same table |
 
 ### Task 1: The table
 
@@ -565,5 +566,205 @@ For each break: make it, run the named file with `npm test --`, see the named te
 | `className="relative"` of the last header cell goes | `entry-form.test.tsx` | the hidden name of the last column stays inside the table |
 | the header cell of the memo moves behind that of credit | `books.test.tsx` | the lines of the form are one table |
 | the same in the `Version` table of `page.tsx` | `books.test.tsx` | the page of an entry links the asset of a line |
+
+After the last one `git status --short` is empty.
+
+## Sweep
+
+From review #1 at 748e941, by Amendment 2 (v5): `headersOf` misses a header cell without text, and on a phone the block for an asset is as wide as the whole table.
+
+### Task 2: The header cells are counted, and the block for an asset fits the screen
+
+**Files:**
+- Modify: `src/modules/books/components/entry-form.tsx`
+- Test: `src/app/(app)/books/books.test.tsx`
+- Test: `tests/e2e/assets.spec.ts`
+
+**Interfaces:**
+- Depends: 1
+- Model: cheapest
+- Consumes: the table of `EntryForm` and `headersOf` in `books.test.tsx`, both from Task 1.
+- Produces: nothing another task uses.
+
+The code below was run before this section was written: the browser tests passed, at 375 and 700 pixels the block was as wide as the visible part, and at 1280 it was as wide as before.
+
+- [ ] **Step 1: Write the failing checks**
+
+Apply this patch (first `diff` block of the brief) with `git apply`; copy it with a script, do not retype it.
+
+````diff
+diff --git a/src/app/(app)/books/books.test.tsx b/src/app/(app)/books/books.test.tsx
+index cf10459..ae67893 100644
+--- a/src/app/(app)/books/books.test.tsx
++++ b/src/app/(app)/books/books.test.tsx
+@@ -90,7 +90,9 @@ const sale = (date = '2026-03-01', amount = 5) =>
+     ['1000', amount],
+     ['4000', -amount],
+   ])
+-const headersOf = (html: string) => [...html.matchAll(/<th[ >].*?>([^<>]+)<\//g)].map(([, text]) => text)
++/** The text of each header cell, empty for a cell without one. */
++const headersOf = (html: string) =>
++  [...html.matchAll(/<th(?=[ >]).*?<\/th>/g)].map(([cell]) => cell.match(/>([^<>]+)</)?.[1] ?? '')
+ const contains = (html: string, texts: string[]) => {
+   for (const text of texts) expect(html).toContain(text)
+ }
+diff --git a/tests/e2e/assets.spec.ts b/tests/e2e/assets.spec.ts
+index c93a6ac..c50fc0e 100644
+--- a/tests/e2e/assets.spec.ts
++++ b/tests/e2e/assets.spec.ts
+@@ -139,6 +139,32 @@ test('an asset from its purchase to its sale, with its files, a payment and an a
+   await expect(row).toContainText('900.000,00')
+ })
+ 
++test('on a phone the fields of a new asset are as wide as the screen and stay in view beside the lines', async ({
++  page,
++}) => {
++  const books = await openBooks(page, await createUser())
++  await page.setViewportSize({ width: 375, height: 800 })
++  const entry = await fillEntry(page, books, '2023-03-01', 'Beli tanah', [
++    { account: '1500 Aset tetap', debit: '5' },
++    { account: '1000 Kas', credit: '5' },
++  ])
++  await entry.getByLabel('Aset', { exact: true }).selectOption({ label: 'Aset baru' })
++  const scrolled = (left: number) =>
++    entry.getByRole('table').evaluate((table, left) => {
++      const box = table.parentElement!.parentElement!
++      box.scrollLeft = left
++      return box.scrollLeft
++    }, left)
++  const name = entry.getByLabel('Nama aset')
++  for (const left of [0, 200]) {
++    expect(await scrolled(left)).toBe(left)
++    const { x, width } = (await name.boundingBox())!
++    expect(x).toBeGreaterThanOrEqual(0)
++    expect(x + width).toBeLessThanOrEqual(375)
++    expect(width).toBeGreaterThan(280)
++  }
++})
++
+ test('files: a wrong one does not stop the others, a removal asks first, and who only views gets no button', async ({
+   page,
+   browser,
+````
+
+- [ ] **Step 2: See the browser test fail**
+
+Run: `npm run test:e2e -- tests/e2e/assets.spec.ts`
+Expected: FAIL in "on a phone the fields of a new asset are as wide as the screen and stay in view beside the lines", on `toBeLessThanOrEqual(375)`; the other two pass.
+
+- [ ] **Step 3: Make the block fit**
+
+Apply this patch (second `diff` block of the brief) in the same way. The wrapper is new; the block inside it is only indented.
+
+````diff
+diff --git a/src/modules/books/components/entry-form.tsx b/src/modules/books/components/entry-form.tsx
+index f081f3e..da03b8a 100644
+--- a/src/modules/books/components/entry-form.tsx
++++ b/src/modules/books/components/entry-form.tsx
+@@ -44,6 +44,11 @@ const empty: Line = { account: '', debit: '', credit: '', memo: '', asset: '' }
+ const NEW = 'new'
+ /** The kit's `Input` puts its classes around the field, not on it. */
+ const amountField = '[&_input]:text-right [&_input]:tabular-nums'
++/**
++ * As wide as the part of the table that is seen, and in view while the table scrolls sideways: `cqw` measures the box
++ * that scrolls, less the padding the kit gives a cell that is the first and the last of its row.
++ */
++const visiblePart = 'sticky left-2 w-[calc(100cqw-1rem)] sm:left-1 sm:w-[calc(100cqw-0.5rem)]'
+ 
+ /** The journal form. A page gives it the version as its `key`, so that it starts again from each saved version. */
+ export function EntryForm({ action, taxpayer, currency, accounts, choice, date, entry }: Props) {
+@@ -106,7 +111,7 @@ export function EntryForm({ action, taxpayer, currency, accounts, choice, date,
+         </Field>
+       </div>
+ 
+-      <Table dense grid>
++      <Table dense grid className="@container">
+         <TableHead>
+           <TableRow>
+             <TableHeader>{t('entry.account')}</TableHeader>
+@@ -188,29 +193,31 @@ export function EntryForm({ action, taxpayer, currency, accounts, choice, date,
+               {choice?.accounts.includes(account) && (
+                 <TableRow>
+                   <TableCell colSpan={5}>
+-                    <div className="space-y-4">
+-                      <Select
+-                        className="sm:max-w-md"
+-                        aria-label={t('line.asset')}
+-                        value={asset}
+-                        onChange={(event) => change(key, { asset: event.target.value })}
+-                      >
+-                        <option value="">{t('line.noAsset')}</option>
+-                        {choice.mayCreate && <option value={NEW}>{t('line.newAsset')}</option>}
+-                        {choice.assets
+-                          .filter(({ id, readable }) => readable || id === named)
+-                          .map(({ id, label }) => (
+-                            <option key={id} value={id}>
+-                              {label}
+-                            </option>
+-                          ))}
+-                      </Select>
+-                      {asset === NEW && (
+-                        <AssetFields
+-                          values={unmade}
+-                          onChange={(changed) => change(key, { unmade: { ...unmade, ...changed } })}
+-                        />
+-                      )}
++                    <div className={visiblePart}>
++                      <div className="space-y-4">
++                        <Select
++                          className="sm:max-w-md"
++                          aria-label={t('line.asset')}
++                          value={asset}
++                          onChange={(event) => change(key, { asset: event.target.value })}
++                        >
++                          <option value="">{t('line.noAsset')}</option>
++                          {choice.mayCreate && <option value={NEW}>{t('line.newAsset')}</option>}
++                          {choice.assets
++                            .filter(({ id, readable }) => readable || id === named)
++                            .map(({ id, label }) => (
++                              <option key={id} value={id}>
++                                {label}
++                              </option>
++                            ))}
++                        </Select>
++                        {asset === NEW && (
++                          <AssetFields
++                            values={unmade}
++                            onChange={(changed) => change(key, { unmade: { ...unmade, ...changed } })}
++                          />
++                        )}
++                      </div>
+                     </div>
+                   </TableCell>
+                 </TableRow>
+````
+
+- [ ] **Step 4: See everything pass**
+
+Run, one after the other (the first line may run beside the others):
+
+```bash
+npx prettier --check src tests && npx eslint src tests && npm run typecheck
+npm test -- src/modules/books/components "src/app/(app)/books/books.test.tsx"
+npm run test:e2e -- tests/e2e/books.spec.ts tests/e2e/assets.spec.ts
+```
+
+Expected: all pass (22 unit tests, 6 browser tests).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src tests
+git commit -m "fix: the fields of an asset fit a narrow screen, and every header cell is counted (#43)"
+```
+
+- [ ] **Step 6: Prove the tests**
+
+Make each break, see the named test fail on its own assertion, and restore with `git checkout -- <file>`. Quote each failure in one or two lines of the report.
+
+| Break in `entry-form.tsx` | Run | Must fail |
+|---|---|---|
+| `<TableHeader />` added after the last header cell of the form | `npm test -- "src/app/(app)/books/books.test.tsx"` | the lines of the form are one table |
+| `sticky left-2` becomes `left-2` in `visiblePart` | `npm run test:e2e -- tests/e2e/assets.spec.ts` | on a phone the fields of a new asset |
 
 After the last one `git status --short` is empty.
