@@ -12,10 +12,12 @@ import { modelsFor, type Model } from '@/modules/assistant/models'
 import { settingsOf, spentIn } from '@/modules/assistant/settings'
 import { ownZone } from '@/modules/books/reports'
 import { getLocale, getTranslations } from 'next-intl/server'
+import { Suspense } from 'react'
 
 /** The picker, or what is known without the list. */
-async function ModelPart({ models, stored }: { models: Model[] | null; stored: string | null }) {
+async function ModelPart({ list, stored }: { list: Promise<Model[] | null>; stored: string | null }) {
   const t = await getTranslations('assistant')
+  const models = await list
   if (!models)
     return (
       <div className="space-y-2">
@@ -116,8 +118,12 @@ export default async function AssistantPage() {
           />
           {settings.state !== 'noKey' && <RemoveKeyForm action={removeKey} />}
         </div>
-        {/* The key goes no further than this function: never into a component. */}
-        {settings.state === 'set' && <ModelPart models={await modelsFor(settings.key)} stored={settings.model} />}
+        {/* The key goes no further than this function: never into a component. The rest does not wait for OpenRouter. */}
+        {settings.state === 'set' && (
+          <Suspense>
+            <ModelPart list={modelsFor(settings.key)} stored={settings.model} />
+          </Suspense>
+        )}
         <Spent household={household} zone={zone} />
       </div>
     </>

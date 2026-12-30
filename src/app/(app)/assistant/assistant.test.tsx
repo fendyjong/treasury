@@ -6,6 +6,7 @@ import { addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/te
 import { modelsFor, type Model } from '@/modules/assistant/models'
 import { NextIntlClientProvider } from 'next-intl'
 import { randomBytes } from 'node:crypto'
+import { renderToReadableStream } from 'react-dom/server'
 import { prerenderToNodeStream } from 'react-dom/static'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import AssistantPage from './page'
@@ -48,12 +49,14 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+const page = async () => (
+  <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
+    {await AssistantPage()}
+  </NextIntlClientProvider>
+)
+
 async function render() {
-  const { prelude } = await prerenderToNodeStream(
-    <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
-      {await AssistantPage()}
-    </NextIntlClientProvider>
-  )
+  const { prelude } = await prerenderToNodeStream(await page())
   let html = ''
   for await (const chunk of prelude) html += chunk
   expect(html).not.toContain(KEY)
@@ -75,14 +78,14 @@ const store = (model: string | null = null) =>
     .execute()
 const buttons = (html: string) =>
   [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)]
-    .map(([, inside]) => inside.replace(/<[^>]*>/g, ''))
+    .map(([, inside]) => [...inside.matchAll(/(?:^|>)([^<]+)/g)].map(([, text]) => text).join(''))
     .filter(Boolean)
 
 test('without a key there is the form for one, and nothing about a model', async () => {
   const html = await render()
   for (const text of [NO_KEY, 'Only providers that keep nothing', 'Nothing was spent yet.', 'type="password"'])
     expect(html).toContain(text)
-  expect(html).toMatch(/<input[^>]*autoComplete="off"/i)
+  expect(html).toMatch(/<input[^>]*autoComplete="new-password"/i)
   expect(buttons(html)).toEqual(['Save the key'])
   expect(html).not.toContain(PICK)
   expect(modelsFor).not.toHaveBeenCalled()
@@ -96,6 +99,25 @@ test('with a key there is its end, who set it and the day, and the models to pic
   expect(buttons(html)).toEqual(['Replace the key', 'Remove the key', 'Save the model'])
   expect(html).not.toContain(NO_KEY)
   expect(modelsFor).toHaveBeenCalledWith(KEY)
+})
+
+test('the key and what was spent are there before OpenRouter answers', async () => {
+  await store()
+  const { promise, resolve } = Promise.withResolvers<Model[] | null>()
+  vi.mocked(modelsFor).mockReturnValue(promise)
+  const parts = (await renderToReadableStream(await page())).pipeThrough(new TextDecoderStream()).getReader()
+  let first = ''
+  while (!first.includes('Nothing was spent yet.')) {
+    const { done, value } = await parts.read()
+    expect(done).toBe(false)
+    first += value
+  }
+  expect(buttons(first)).toEqual(['Replace the key', 'Remove the key'])
+
+  resolve([jambu])
+  let rest = ''
+  for (let part = await parts.read(); !part.done; part = await parts.read()) rest += part.value
+  expect(buttons(rest)).toEqual(['Save the model'])
 })
 
 test('the stored model is picked, or is said to be gone', async () => {

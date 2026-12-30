@@ -20,6 +20,7 @@ test('a household enters its key, picks a model, finds both again, and removes t
   await setUpAndSignIn(page, await createUser())
   const sent = textsSentTo(page)
   await page.goto('/assistant')
+  await expect(page.locator('nav [aria-current=page]')).toHaveText('Asisten')
   await expect(page.getByText('Rumah tangga ini belum punya asisten.')).toBeVisible()
   await expect(page.getByText('Belum ada yang dipakai.')).toBeVisible()
 
@@ -72,4 +73,26 @@ test('a household enters its key, picks a model, finds both again, and removes t
   const texts = await sent()
   expect(texts.some((text) => text.includes('rima'))).toBe(true)
   expect(texts.filter((text) => text.includes(KEY))).toEqual([])
+})
+
+test('the picker follows a model that was picked elsewhere', async ({ page, context }) => {
+  await setUpAndSignIn(page, await createUser())
+  await page.goto('/assistant')
+  const model = page.getByRole('combobox', { name: 'Model' })
+  const field = page.getByLabel('Kunci OpenRouter', { exact: true }).and(page.locator('input'))
+  await field.fill(KEY)
+  await page.getByRole('button', { name: 'Simpan kunci' }).click()
+  await expect(model).toHaveValue('')
+
+  const other = await context.newPage()
+  await other.goto('/assistant')
+  await other.getByRole('combobox', { name: 'Model' }).fill('awar')
+  await other.getByRole('option', { name: 'Contoh: Mawar' }).click()
+  await other.getByRole('button', { name: 'Simpan model' }).click()
+  await expect(other.getByText('Pilih model untuk memakai asisten.')).toHaveCount(0)
+
+  // Replacing the key brings the page up to date without loading it again.
+  await field.fill(KEY)
+  await page.getByRole('button', { name: 'Ganti kunci' }).click()
+  await expect(model).toHaveValue('Contoh: Mawar')
 })
