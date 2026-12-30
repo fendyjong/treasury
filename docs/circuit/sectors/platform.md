@@ -23,5 +23,6 @@ The app's skeleton, the database's migrations, the checks and CI: what every oth
 - A component that a second part needs moves to `src/components/ui/`; it is not copied. (#3)
 - In development, settings (port, password) live in one file outside every checkout, and no host port is written in the repository. (#3)
 - Each check that needs a database makes one of its own and drops it, so several worktrees can run the checks at once. The development database is shared by all of them. (#3)
+- The browser tests run in a network namespace of their own where the computer allows it (`scripts/apart.mjs`). There a change of its network does not fail them, and nothing in them can reach the internet. (#102)
 - The real-data guard judges paths, not contents: that `tests/fixtures/` holds invented data only is for people and reviews. (#3)
 - The dependency audit and the code scan also run on `main` once a week, from a workflow of their own, so that GitHub switching an idle schedule off never switches CI off. (#24)
