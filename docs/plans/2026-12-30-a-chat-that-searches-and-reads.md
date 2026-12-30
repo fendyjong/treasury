@@ -2432,6 +2432,12 @@ Make each break, run the task's test, quote the failure, and put the file back.
 7. In `lacking` leave out `authorize`. Expect "a household is seen and changed by its own users only" to fail.
 8. In `chat.ts` add the key to the log of a tool that throws: `console.error('a tool of the assistant failed:', error, key)`. Expect "a tool that throws" to fail.
 
+**After the review**, on top of the code above:
+
+- In the loop over the tool calls of one answer, before `callTool`: `if (Date.now() >= end) return refused('ask.failed')`, so that the 240 seconds hold there too. Test: a tool that moves the clock past the end; the next call of the same answer does not run.
+- Test: a reply that calls a tool and says `role: 'system'` goes back to the model as `assistant`.
+- Test: nothing at all is written to a log, except in the test of a tool that throws.
+
 - [ ] **Step 4: Commit**
 
 ```bash
