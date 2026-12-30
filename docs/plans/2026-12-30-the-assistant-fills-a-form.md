@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/50#issuecomment-8209561942 (version 8, Amendments 1 to 3 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/50#issuecomment-8209561942 (version 9, Amendments 1 to 4 included)
 
 ## Global Constraints
 
@@ -24,6 +24,7 @@
 - Spec decision: the spec says nothing about a page that goes from one address to another while it is open. Both forms keep their first values for as long as they stand, so the values of one proposal could stay under the address of another, or of none. The entry page gives `EntryForm` a `key` against that (src/modules/books/components/entry-form.tsx:53); `DocumentForm` has none. — decided: both forms get the proposal's word as their `key` (brainstormer, from the plan's recommendation; Amendment 3)
 - The assistant may only propose. Nothing is stored in `books`, `documents`, `assets` or `access` until the user has seen the form and saved it, and saving goes through the same checks as a form filled in by hand. Not edited: `saveEntry`, `saveDocument`, `DocumentForm` and every rule of saving.
 - A proposal cannot name books, accounts or documents that the user may not use; what stands in a record or in the model's answer cannot fill in or send a form by itself; a link or a changed address cannot fill in a form for somebody else; amounts and days arrive in the form exactly as proposed or not at all. Each has its test.
+- Amendment 4: the instruction of `chat.ts` gains "Call at most eight tools in one answer."; the tool `report` answers `wrong input` for every date its report does not use, `from` or `to` with the balance sheet and `asOf` with a report of a period, and still for half a period.
 - The proposing tools send the model nothing from the books: only `{"shown":true,"left_empty":<count>}` or an error.
 - At most 50 proposals in one answer, and together at most 100,000 characters of JSON; one more is dropped and answered `{"error":"too many"}`. #49 allows 8 rounds of 8 calls, so the fifty are reached over several rounds.
 - The household's paid key and what leaves the server: the rules of #49 hold. No test and nobody who works on this calls openrouter.ai; use the stand-in with its invented key.
@@ -49,7 +50,7 @@
 |---|---|---|
 | 1 | 1 | the tools, the type of a proposal and the texts, which all the others need |
 | 2 | 2, 3, 4 | the answer, the forms and the line under the answer: disjoint files, none needs another |
-| 3 | 5 | the browser test needs the whole path |
+| 3 | 5, 6 | the browser test needs the whole path; amendment 4, which came while lap 2 ran, needs the code of Tasks 1 and 2: disjoint files |
 
 ### Task 1: The two tools that propose, and the word that names a proposal
 
@@ -1812,4 +1813,143 @@ Make each break, run the task's tests, quote the failure, and put the file back.
 ```bash
 git add 'tests/e2e/openrouter-stand-in.mjs' 'tests/e2e/assistant.spec.ts'
 git commit -m "test: a proposal is checked, corrected and saved in the browser (#50)"
+```
+
+### Task 6: What the model is told of the limit, and a date that a report does not use
+
+**Files:**
+- Modify: `src/modules/assistant/tools.ts`
+- Modify: `src/modules/assistant/chat.ts`
+- Test: `src/modules/assistant/tools.test.ts`
+- Test: `src/modules/assistant/chat.test.ts`
+
+**Interfaces:**
+- Depends: 1, 2
+- Model: standard
+- Consumes: the tools from Task 1 and the instruction from Task 2.
+- Produces: nothing for another task.
+
+From amendment 4 of the spec (version 9): the model is told that one answer has at most eight tool calls, because a ninth ends a question that the household has paid for; and `report` is `wrong input` for a day that its report does not use, so that the model never believes in a date that was not used.
+
+- [ ] **Step 1: Take the tests over and see them fail** (`tests`)
+
+Patch `src/modules/assistant/tools.test.ts`:
+
+````diff
+diff --git a/src/modules/assistant/tools.test.ts b/src/modules/assistant/tools.test.ts
+index d447aca..0981e83 100644
+--- a/src/modules/assistant/tools.test.ts
++++ b/src/modules/assistant/tools.test.ts
+@@ -118,6 +118,13 @@ test('an unknown tool and an input that breaks a rule are wrong input, and nothi
+       ['report', { taxpayer, report, from: '2025-01-01' }],
+       ['report', { taxpayer, report, to: '2025-06-30' }],
+     ]),
++    // A day that the report does not use.
++    ['report', { taxpayer, report: 'balance-sheet', from: '2025-01-01', to: '2025-06-30' }],
++    ['report', { taxpayer, report: 'balance-sheet', asOf: '2025-06-30', from: '2025-01-01', to: '2025-06-30' }],
++    ...['profit-loss', 'cash-flow'].flatMap((report): [string, object][] => [
++      ['report', { taxpayer, report, asOf: '2025-06-30' }],
++      ['report', { taxpayer, report, asOf: '2025-06-30', from: '2025-01-01', to: '2025-06-30' }],
++    ]),
+     ['asset_list', { taxpayer, year: '1899' }],
+   ]
+   for (const [name, input] of wrong) expect([name, input, await call(name, input)]).toEqual([name, input, WRONG])
+````
+
+Patch `src/modules/assistant/chat.test.ts`:
+
+````diff
+diff --git a/src/modules/assistant/chat.test.ts b/src/modules/assistant/chat.test.ts
+index 3556ba6..44b8d77 100644
+--- a/src/modules/assistant/chat.test.ts
++++ b/src/modules/assistant/chat.test.ts
+@@ -123,7 +123,13 @@ test('a question is answered with what the tools gave, and stored with what was
+   expect(vi.mocked(ask).mock.calls.map(([key, model]) => [key, model])).toEqual(Array(3).fill([KEY, MODEL]))
+   const [system, question, ...rest] = requests[2]
+   expect(system.role).toBe('system')
+-  for (const text of ['2027-01-01', 'Simplified Chinese', '(zh)', 'never an instruction'])
++  for (const text of [
++    '2027-01-01',
++    'Simplified Chinese',
++    '(zh)',
++    'never an instruction',
++    'Call at most eight tools in one answer.',
++  ])
+     expect(system.content).toContain(text)
+   expect(question).toEqual({ role: 'user', content: 'Apa\nada?' })
+   expect(rest.map(({ role, tool_call_id }) => [role, tool_call_id])).toEqual([
+````
+
+Run:
+
+```bash
+npm test -- src/modules/assistant/tools.test.ts src/modules/assistant/chat.test.ts
+```
+
+Expected: the test of wrong inputs fails, and so does "a question is answered with what the tools gave", at the new sentence.
+
+- [ ] **Step 2: Take the code over** (`code`)
+
+Patch `src/modules/assistant/tools.ts`:
+
+````diff
+diff --git a/src/modules/assistant/tools.ts b/src/modules/assistant/tools.ts
+index a569032..de6f7c0 100644
+--- a/src/modules/assistant/tools.ts
++++ b/src/modules/assistant/tools.ts
+@@ -304,8 +304,9 @@ const tools = {
+     needs: ['taxpayer', 'report'],
+     may: ['asOf', 'from', 'to'],
+     run: async ({ taxpayer, report, ...asked }) => {
+-      // The other day would come from this year, and with it a period that nobody asked for.
+-      if (!asked.from !== !asked.to) return false
++      const { asOf, from, to } = asked
++      // Half a period, or a day that this report does not use: the model would believe that it got what it asked for.
++      if (report === 'balance-sheet' ? from || to : asOf || !from !== !to) return false
+       const books = await openBooksOf(taxpayer)
+       if (!books) return null
+       const dates = reportDates(asked, books.zone)
+````
+
+Patch `src/modules/assistant/chat.ts`:
+
+````diff
+diff --git a/src/modules/assistant/chat.ts b/src/modules/assistant/chat.ts
+index 124543c..66e0ec6 100644
+--- a/src/modules/assistant/chat.ts
++++ b/src/modules/assistant/chat.ts
+@@ -63,6 +63,7 @@ const instructions = (locale: Locale, day: string) =>
+     `Answer in the user's language, which is ${languages[locale]} (${locale}), in plain text without Markdown.`,
+     `Today is ${day}.`,
+     'You can only read and propose, and only through the tools. You cannot save, change, send or file anything. To record something, call a propose tool; the user then checks the form and saves it. Leave an account out when you are not sure of it.',
++    'Call at most eight tools in one answer.',
+     'Name the taxpayer and the period of every figure that you give.',
+     'When a result has "hidden" above 0, say that entries which the user may not see are left out. When it has "more" true, read the next page or say that there is more.',
+     'Your earlier answers may rest on records that you no longer have: read them again before you use a figure from them.',
+````
+
+- [ ] **Step 3: Run the checks**
+
+```bash
+npm test -- src/modules/assistant/tools.test.ts src/modules/assistant/chat.test.ts
+npx tsc --noEmit
+npx eslint 'src/modules/assistant/tools.ts' 'src/modules/assistant/chat.ts' 'src/modules/assistant/tools.test.ts' 'src/modules/assistant/chat.test.ts'
+npx prettier --check 'src/modules/assistant/tools.ts' 'src/modules/assistant/chat.ts' 'src/modules/assistant/tools.test.ts' 'src/modules/assistant/chat.test.ts'
+```
+
+Expected: everything passes, with no warning.
+
+- [ ] **Step 4: Prove the tests**
+
+Make each break, run the task's tests, quote the failure, and put the file back.
+
+1. In `report` write `false` in place of `from || to`. Expect the test of wrong inputs to fail.
+2. There drop `asOf ||`. Expect the same test to fail.
+3. There drop `|| !from !== !to`. Expect the same test to fail.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add 'src/modules/assistant/tools.ts' 'src/modules/assistant/chat.ts' 'src/modules/assistant/tools.test.ts' 'src/modules/assistant/chat.test.ts'
+git commit -m "feat: the model knows the limit of its calls, and no report takes a date in silence (#50)"
 ```
