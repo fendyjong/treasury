@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, Postgres, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/50#issuecomment-8209561942 (version 9, Amendments 1 to 4 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/50#issuecomment-8209561942 (version 10, Amendments 1 to 5 included)
 
 ## Global Constraints
 
@@ -25,6 +25,7 @@
 - The assistant may only propose. Nothing is stored in `books`, `documents`, `assets` or `access` until the user has seen the form and saved it, and saving goes through the same checks as a form filled in by hand. Not edited: `saveEntry`, `saveDocument`, `DocumentForm` and every rule of saving.
 - A proposal cannot name books, accounts or documents that the user may not use; what stands in a record or in the model's answer cannot fill in or send a form by itself; a link or a changed address cannot fill in a form for somebody else; amounts and days arrive in the form exactly as proposed or not at all. Each has its test.
 - Amendment 4: the instruction of `chat.ts` gains "Call at most eight tools in one answer."; the tool `report` answers `wrong input` for every date its report does not use, `from` or `to` with the balance sheet and `asOf` with a report of a period, and still for half a period.
+- Amendment 5: a blank is as good as nothing and is not counted; the date field of a proposal without a date is empty, not today; the title, the note and the link of a proposal stand each in an element of its own; the texts stay as they are.
 - The proposing tools send the model nothing from the books: only `{"shown":true,"left_empty":<count>}` or an error.
 - At most 50 proposals in one answer, and together at most 100,000 characters of JSON; one more is dropped and answered `{"error":"too many"}`. #49 allows 8 rounds of 8 calls, so the fifty are reached over several rounds.
 - The household's paid key and what leaves the server: the rules of #49 hold. No test and nobody who works on this calls openrouter.ai; use the stand-in with its invented key.
@@ -51,6 +52,7 @@
 | 1 | 1 | the tools, the type of a proposal and the texts, which all the others need |
 | 2 | 2, 3, 4 | the answer, the forms and the line under the answer: disjoint files, none needs another |
 | 3 | 5, 6 | the browser test needs the whole path; amendment 4, which came while lap 2 ran, needs the code of Tasks 1 and 2: disjoint files |
+| 4 | 7, 8 | the sweep of review #1: the tools beside the pages, disjoint files |
 
 ### Task 1: The two tools that propose, and the word that names a proposal
 
@@ -1952,4 +1954,351 @@ Make each break, run the task's tests, quote the failure, and put the file back.
 ```bash
 git add 'src/modules/assistant/tools.ts' 'src/modules/assistant/chat.ts' 'src/modules/assistant/tools.test.ts' 'src/modules/assistant/chat.test.ts'
 git commit -m "feat: the model knows the limit of its calls, and no report takes a date in silence (#50)"
+```
+
+## Sweep
+
+What review #1 found and the brainstormer approved: amendment 5 of the spec.
+
+### Task 7: A blank is nothing, and the model knows two more fields
+
+**Files:**
+- Modify: `src/modules/assistant/proposals.ts`
+- Modify: `src/modules/assistant/tools.ts`
+- Test: `src/modules/assistant/proposals.test.ts`
+- Test: `src/modules/assistant/tools.test.ts`
+
+**Interfaces:**
+- Depends: none
+- Model: standard
+- Consumes: the code of the spec's laps, already in the tree.
+- Produces: nothing for another task.
+
+A blank amount, day or account code was counted as left out, although saving takes a blank as nothing. The model was not told what `kind` is, nor that a number is cut at 100 characters.
+
+- [ ] **Step 1: Take the tests over and see them fail** (`tests`)
+
+Patch `src/modules/assistant/proposals.test.ts`:
+
+````diff
+diff --git a/src/modules/assistant/proposals.test.ts b/src/modules/assistant/proposals.test.ts
+index 26b7296..a8f1dbd 100644
+--- a/src/modules/assistant/proposals.test.ts
++++ b/src/modules/assistant/proposals.test.ts
+@@ -60,11 +60,20 @@ test('what is not given stays empty and is not counted as left out', async () =>
+   const lines = [
+     {},
+     { debit: '', account_code: '', memo: ' ' },
++    { debit: ' ', credit: '\t', account_code: ' ' },
+     ...zeros.map((zero) => ({ debit: zero, credit: zero })),
+   ]
+-  expect(await entry({ date: '', lines })).toEqual({
++  for (const date of ['', ' '])
++    expect(await entry({ date, lines })).toEqual({
++      sent: sent(0),
++      proposal: { form: 'entry', taxpayer, date: '', description: '', lines: lines.map(() => blank), empty: false },
++    })
++})
++
++test('a space around an account, an amount or a day changes nothing', async () => {
++  expect(await entry({ date: ' 2026-03-01', lines: [{ account_code: '1000 ', debit: ' 5 ' }] })).toMatchObject({
+     sent: sent(0),
+-    proposal: { form: 'entry', taxpayer, date: '', description: '', lines: lines.map(() => blank), empty: false },
++    proposal: { date: '2026-03-01', lines: [{ account: await accountId(taxpayer, '1000'), debit: '5.00' }] },
+   })
+ })
+ 
+````
+
+Patch `src/modules/assistant/tools.test.ts`:
+
+````diff
+diff --git a/src/modules/assistant/tools.test.ts b/src/modules/assistant/tools.test.ts
+index 0981e83..4045265 100644
+--- a/src/modules/assistant/tools.test.ts
++++ b/src/modules/assistant/tools.test.ts
+@@ -91,6 +91,11 @@ test('the model is told of eight tools that read and two that propose, each with
+       ['kind'],
+     ],
+   ])
++  const { properties } = toolList.find((tool) => tool.function.name === 'propose_document')!.function.parameters
++  expect(properties).toMatchObject({
++    kind: { description: 'What the document is.', enum: expect.arrayContaining(['passport']) },
++    number: { description: 'The number on the document, at most 100 characters.' },
++  })
+ })
+ 
+ test('an unknown tool and an input that breaks a rule are wrong input, and nothing is read', async () => {
+````
+
+Run:
+
+```bash
+npm test -- src/modules/assistant/proposals.test.ts src/modules/assistant/tools.test.ts
+```
+
+Expected: three tests fail: "what is not given stays empty", "a space around an account, an amount or a day changes nothing", and the test of what the model is told.
+
+- [ ] **Step 2: Take the code over** (`code`)
+
+Patch `src/modules/assistant/proposals.ts`:
+
+````diff
+diff --git a/src/modules/assistant/proposals.ts b/src/modules/assistant/proposals.ts
+index 154006c..6d4d483 100644
+--- a/src/modules/assistant/proposals.ts
++++ b/src/modules/assistant/proposals.ts
+@@ -42,8 +42,9 @@ function checker() {
+   return {
+     /** What `read` makes of a text; empty when there is none, or when `read` refuses it. */
+     keep(text: string | undefined, read: (text: string) => string | null | undefined) {
+-      if (!text) return ''
+-      const kept = read(text)
++      const trimmed = text?.trim()
++      if (!trimmed) return ''
++      const kept = read(trimmed)
+       if (!kept) left += 1
+       return kept || ''
+     },
+````
+
+Patch `src/modules/assistant/tools.ts`:
+
+````diff
+diff --git a/src/modules/assistant/tools.ts b/src/modules/assistant/tools.ts
+index de6f7c0..c167cbe 100644
+--- a/src/modules/assistant/tools.ts
++++ b/src/modules/assistant/tools.ts
+@@ -112,9 +112,12 @@ const inputs: Record<Name, { schema: object; fits: (value: unknown) => boolean }
+     fits: (value) => Array.isArray(value) && value.every(isLine),
+   },
+   household: yesOrNo('True for a document of the household itself, instead of a taxpayer.'),
+-  kind: { ...textOf('What the document is.'), schema: { type: 'string', enum: kinds } },
++  kind: {
++    schema: { type: 'string', enum: kinds, description: 'What the document is.' },
++    fits: (value) => typeof value === 'string',
++  },
+   name: textOf('A name that tells the document from others of its kind, at most 100 characters.'),
+-  number: textOf('The number on the document.'),
++  number: textOf('The number on the document, at most 100 characters.'),
+   issued_on: textOf('The day of issue, as YYYY-MM-DD.'),
+   expires_on: textOf('The last day it is valid, as YYYY-MM-DD.'),
+   notes: textOf('Notes, at most 1000 characters.'),
+````
+
+- [ ] **Step 3: Run the checks**
+
+```bash
+npm test -- src/modules/assistant/proposals.test.ts src/modules/assistant/tools.test.ts
+npx tsc --noEmit
+npx eslint 'src/modules/assistant/proposals.ts' 'src/modules/assistant/tools.ts' 'src/modules/assistant/proposals.test.ts' 'src/modules/assistant/tools.test.ts'
+npx prettier --check 'src/modules/assistant/proposals.ts' 'src/modules/assistant/tools.ts' 'src/modules/assistant/proposals.test.ts' 'src/modules/assistant/tools.test.ts'
+```
+
+Expected: everything passes, with no warning.
+
+- [ ] **Step 4: Prove the tests**
+
+Make each break, run the test file it is about, quote the failure, and put the file back.
+
+1. In `keep` write `text` in place of `text?.trim()`. Expect the first two of them to fail.
+2. Take the `description` of `kind` away. Expect the test of what the model is told to fail.
+3. Take ", at most 100 characters" out of the description of `number`. Expect the same test to fail.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add 'src/modules/assistant/proposals.ts' 'src/modules/assistant/tools.ts' 'src/modules/assistant/proposals.test.ts' 'src/modules/assistant/tools.test.ts'
+git commit -m "fix: a blank is not a field that was left out, and the model knows kind and number (#50)"
+```
+
+### Task 8: The line of a proposal, its date and the key of the forms
+
+**Files:**
+- Modify: `src/app/(app)/assistant/[conversation]/page.tsx`
+- Modify: `src/app/(app)/books/[taxpayer]/entries/new/page.tsx`
+- Test: `src/app/(app)/assistant/[conversation]/conversation.test.tsx`
+- Test: `src/app/(app)/books/books.test.tsx`
+- Test: `src/app/(app)/documents/documents.test.tsx`
+
+**Interfaces:**
+- Depends: none
+- Model: standard
+- Consumes: the code of the spec's laps, already in the tree.
+- Produces: nothing for another task.
+
+The parts of a proposal's line stand apart and a long word breaks. A proposal without a date opens with an empty date, so that the user has to choose one. The two forms already have the proposal's word as their `key`; a test now holds it, so its proof is the break and not a failure before the code.
+
+- [ ] **Step 1: Take the tests over and see them fail** (`tests`)
+
+Patch `src/app/(app)/assistant/[conversation]/conversation.test.tsx`:
+
+````diff
+diff --git a/src/app/(app)/assistant/[conversation]/conversation.test.tsx b/src/app/(app)/assistant/[conversation]/conversation.test.tsx
+index 7a4bde0..a1bec05 100644
+--- a/src/app/(app)/assistant/[conversation]/conversation.test.tsx
++++ b/src/app/(app)/assistant/[conversation]/conversation.test.tsx
+@@ -123,15 +123,21 @@ test('under an answer stands each proposal, with a link to its form', async () =
+   const [question] = answered('Ya.')
+   const id = await start([...answered('Dulu.'), question, { role: 'assistant', content: 'Ya.', read: [], proposals }])
+   const html = await render(id)
+-  const lines = [...html.matchAll(/<p data-slot="text"[^>]*>([^<]*)<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a><\/p>/g)]
+-  expect(lines.map(([, text, href, link]) => [text.trim(), href.replaceAll('&amp;', '&'), link])).toEqual([
++  // The title and the note stand each in a place of its own, and a long word does not widen the page.
++  const lines = [
++    ...html.matchAll(
++      /<p data-slot="text" class="[^"]*break-words[^"]*">((?:<span class="block">[^<]*<\/span>)+)<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a><\/p>/g
++    ),
++  ]
++  const parts = (spans: string) => [...spans.matchAll(/>([^<]+)</g)].map(([, text]) => text).join(' | ')
++  expect(lines.map(([, spans, href, link]) => [parts(spans), href.replaceAll('&amp;', '&'), link])).toEqual([
+     [
+       'Journal entry of 2026-03-01: &lt;b&gt;Asuransi&lt;/b&gt; {date}',
+       `/books/${taxpayer}/entries/new?proposal=${id}.3.0`,
+       'Check and save',
+     ],
+     [
+-      'Journal entry: without a description Some fields were left empty.',
++      'Journal entry: without a description | Some fields were left empty.',
+       `/books/${taxpayer}/entries/new?proposal=${id}.3.1`,
+       'Check and save',
+     ],
+````
+
+Patch `src/app/(app)/books/books.test.tsx`:
+
+````diff
+diff --git a/src/app/(app)/books/books.test.tsx b/src/app/(app)/books/books.test.tsx
+index f44d5a1..0e40d9a 100644
+--- a/src/app/(app)/books/books.test.tsx
++++ b/src/app/(app)/books/books.test.tsx
+@@ -625,9 +625,19 @@ test('a proposal fills in the form of a new entry, which stays one', async () =>
+   contains(html, [NOTICE, 'value="2026-02-03"', 'value="Asuransi"', 'value="1234.50"', 'value="Polis"'])
+   expect(chosen(html)).toEqual([await accountId(taxpayer, '5000'), await accountId(taxpayer, '1000')])
+   expect(html).not.toMatch(/name="(entry|version)"/)
+-  // Without a date it is today.
++  // Without a date the user has to choose one.
+   const undated = await newEntry(taxpayer, { proposal: await proposedWith({ date: '' }) })
+-  expect(undated).toMatch(/type="date"[^>]*value="\d{4}-\d{2}-\d{2}"/)
++  expect(undated).toMatch(/type="date"[^>]*required=""[^>]*value=""/)
++})
++
++test('the form of a new entry starts anew with each proposal', async () => {
++  const pageAt = async (address: Address) =>
++    JSON.stringify(
++      await NewEntryPage({ params: Promise.resolve({ taxpayer }), searchParams: Promise.resolve(address) })
++    )
++  const proposal = await proposedWith()
++  expect(await pageAt({ proposal })).toContain(`"key":"${proposal}"`)
++  expect(await pageAt({})).toContain('"key":""')
+ })
+ 
+ test('an account that was archived after the proposal is empty in the form', async () => {
+````
+
+Patch `src/app/(app)/documents/documents.test.tsx`:
+
+````diff
+diff --git a/src/app/(app)/documents/documents.test.tsx b/src/app/(app)/documents/documents.test.tsx
+index 19d1852..6dae0f9 100644
+--- a/src/app/(app)/documents/documents.test.tsx
++++ b/src/app/(app)/documents/documents.test.tsx
+@@ -272,6 +272,14 @@ test('a proposal fills in the form of a new document, for its own side alone', a
+   expect(await adding({ taxpayer, proposal: shared })).toBe(empty)
+ })
+ 
++test('the form of a new document starts anew with each proposal', async () => {
++  const pageAt = async (address: Record<string, string>) =>
++    JSON.stringify(await NewDocumentPage({ searchParams: Promise.resolve(address) }))
++  const proposal = await proposedFor(ofPerson())
++  expect(await pageAt({ taxpayer, proposal })).toContain(`"key":"${proposal}"`)
++  expect(await pageAt({ taxpayer })).toContain('"key":""')
++})
++
+ test('an address fills no document in by itself, and nothing for somebody else', async () => {
+   const proposal = await proposedFor(ofHousehold())
+   const empty = await adding({ household })
+````
+
+Run:
+
+```bash
+npm test -- 'src/app/(app)/assistant' 'src/app/(app)/books' 'src/app/(app)/documents'
+```
+
+Expected: "under an answer stands each proposal" and "a proposal fills in the form of a new entry" fail; the two tests "… starts anew with each proposal" pass already.
+
+- [ ] **Step 2: Take the code over** (`code`)
+
+Patch `src/app/(app)/assistant/[conversation]/page.tsx`:
+
+````diff
+diff --git a/src/app/(app)/assistant/[conversation]/page.tsx b/src/app/(app)/assistant/[conversation]/page.tsx
+index 8f39e22..a03967a 100644
+--- a/src/app/(app)/assistant/[conversation]/page.tsx
++++ b/src/app/(app)/assistant/[conversation]/page.tsx
+@@ -83,8 +83,9 @@ async function Said({ message, conversation, position, household }: SaidProps) {
+         </Text>
+       )}
+       {proposals.map((proposal, index) => (
+-        <Text key={index}>
+-          {titleOf(proposal)} {proposal.empty && t('proposal.incomplete')}{' '}
++        <Text key={index} className="break-words">
++          <span className="block">{titleOf(proposal)}</span>
++          {proposal.empty && <span className="block">{t('proposal.incomplete')}</span>}
+           <TextLink href={addressOf(proposal, household, `${conversation}.${position}.${index}`)}>
+             {t('proposal.open')}
+           </TextLink>
+````
+
+Patch `src/app/(app)/books/[taxpayer]/entries/new/page.tsx`:
+
+````diff
+diff --git a/src/app/(app)/books/[taxpayer]/entries/new/page.tsx b/src/app/(app)/books/[taxpayer]/entries/new/page.tsx
+index 6e40097..108582c 100644
+--- a/src/app/(app)/books/[taxpayer]/entries/new/page.tsx
++++ b/src/app/(app)/books/[taxpayer]/entries/new/page.tsx
+@@ -51,7 +51,7 @@ export default async function NewEntryPage({ params, searchParams }: Props) {
+           currency={books.currency}
+           accounts={accounts.map(({ id, code, name }) => ({ id, code, name, archived: false }))}
+           choice={await assetChoice(taxpayer, await getTranslations('assets'))}
+-          date={proposal?.date || today(books.zone)}
++          date={proposal ? proposal.date : today(books.zone)}
+           start={start ?? undefined}
+         />
+       </div>
+````
+
+- [ ] **Step 3: Run the checks**
+
+```bash
+npm test -- 'src/app/(app)/assistant' 'src/app/(app)/books' 'src/app/(app)/documents'
+npx tsc --noEmit
+npx eslint 'src/app/(app)/assistant/[conversation]/page.tsx' 'src/app/(app)/books/[taxpayer]/entries/new/page.tsx' 'src/app/(app)/assistant/[conversation]/conversation.test.tsx' 'src/app/(app)/books/books.test.tsx' 'src/app/(app)/documents/documents.test.tsx'
+npx prettier --check 'src/app/(app)/assistant/[conversation]/page.tsx' 'src/app/(app)/books/[taxpayer]/entries/new/page.tsx' 'src/app/(app)/assistant/[conversation]/conversation.test.tsx' 'src/app/(app)/books/books.test.tsx' 'src/app/(app)/documents/documents.test.tsx'
+```
+
+Then the browser test, because the line changed its markup:
+
+```bash
+npm run test:e2e -- assistant.spec.ts
+```
+
+Expected: everything passes, with no warning.
+
+- [ ] **Step 4: Prove the tests**
+
+Make each break, run the test file it is about, quote the failure, and put the file back.
+
+1. On the page of the conversation take `className="break-words"` off the proposal's `Text`. Expect "under an answer stands each proposal" to fail.
+2. There put the note back without its `span`. Expect the same test to fail.
+3. On the page of a new entry write `proposal?.date || today(books.zone)`. Expect "a proposal fills in the form of a new entry" to fail.
+4. There take the `key` away. Expect "the form of a new entry starts anew with each proposal" to fail.
+5. On the page of a new document (`src/app/(app)/documents/new/page.tsx`) take the `key` away. Expect "the form of a new document starts anew with each proposal" to fail.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add 'src/app/(app)/assistant/[conversation]/page.tsx' 'src/app/(app)/books/[taxpayer]/entries/new/page.tsx' 'src/app/(app)/assistant/[conversation]/conversation.test.tsx' 'src/app/(app)/books/books.test.tsx' 'src/app/(app)/documents/documents.test.tsx'
+git commit -m "fix: a proposal without a date leaves the date to the user, and its line keeps its parts apart (#50)"
 ```
