@@ -1,12 +1,11 @@
 import { Badge } from '@/components/catalyst/badge'
 import { Subheading } from '@/components/catalyst/heading'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/catalyst/table'
-import { Strong, Text, TextLink } from '@/components/catalyst/text'
+import { Text, TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
 import { GrantForm } from '@/components/ui/grant-form'
-import { GrantLines } from '@/components/ui/grant-lines'
+import { GrantList } from '@/components/ui/grant-list'
 import { PageHeader } from '@/components/ui/page-header'
-import { TakeBackButton } from '@/components/ui/take-back-button'
 import { can, requireUser } from '@/modules/access/check'
 import { grantFormData } from '@/modules/access/grant-form-data'
 import { grantsOf, mayGive } from '@/modules/access/grants'
@@ -43,23 +42,7 @@ async function Access({ account }: { account: Account }) {
   return (
     <section className="space-y-6">
       <Subheading>{t('title')}</Subheading>
-      {grants.length === 0 && <Text>{t('none')}</Text>}
-      <ul className="max-w-md space-y-6">
-        {grants.map((grant) => (
-          <li key={grant.id} className="space-y-2">
-            <Text>
-              <Strong>{grant.holder.displayName}</Strong> ({grant.holder.username})
-            </Text>
-            <GrantLines grant={grant} />
-            <TakeBackButton
-              grantId={grant.id}
-              action={takeBackAccountGrant}
-              hidden={hidden}
-              label={`${t('takeBack')}: ${grant.holder.displayName}`}
-            />
-          </li>
-        ))}
-      </ul>
+      <GrantList grants={grants} action={takeBackAccountGrant} hidden={hidden} />
       <Subheading>{t('give')}</Subheading>
       <GrantForm users={users} groups={groups} action={giveAccountAccess} hidden={hidden} />
     </section>

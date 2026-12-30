@@ -1,8 +1,8 @@
 import { loadMessages } from '@/i18n/messages'
 import { addGrant, addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
 import { removeAccount } from '@/modules/books/accounts'
-import { cancelEntry } from '@/modules/books/entries'
-import { accountId, addPrivateCash, enter, openBooksOfKeeper } from '@/modules/books/test-support'
+import { cancelEntry, saveEntry } from '@/modules/books/entries'
+import { accountId, addPrivateCash, enter, fieldsOf, openBooksOfKeeper } from '@/modules/books/test-support'
 import { NextIntlClientProvider } from 'next-intl'
 import { randomUUID } from 'node:crypto'
 import type { ReactNode } from 'react'
@@ -232,7 +232,7 @@ test('the page of an entry shows its versions, and the form with the current one
   expect(seen).not.toContain('<form')
 })
 
-test('the list of accounts has a form for whoever may add one, which asks for an owner when there is a choice', async () => {
+test('the list of accounts has a form for whoever may add one', async () => {
   contains(await accounts(), ['>Cash</a>', 'Assets · Cash or bank', 'aria-label="Add account"'])
   await give(other, ['books.account.view'], await accountId(taxpayer, '1100'))
   await signInAs(other)
@@ -331,4 +331,39 @@ test('the combined view has a column for each taxpayer and the report that was c
   contains(flow, ['>Operating</td>', '>Cash at the end</td>', 'name="from"'])
   expect(flow).toMatch(/<option value="cash-flow" selected="">/)
   expect(await combined({ report: 'x', asOf: '2026-12-31' })).toBe(html)
+})
+
+test('what touches a private account is counted, named hidden, and linked for nobody else', async () => {
+  const cash = await accountId(taxpayer, '1000')
+  await addPrivateCash(taxpayer, owner)
+  await give(owner, [
+    'books.account.post',
+    'books.account.view',
+    'books.entry.create',
+    'books.entry.edit',
+    'books.entry.view',
+  ])
+  await signInAs(owner)
+  const transfer = await enter(taxpayer, '2026-03-01', [
+    ['1000', 7],
+    ['1900', -7],
+  ])
+  const moved = await enter(taxpayer, '2026-03-02', [
+    ['1900', 5],
+    ['4000', -5],
+  ])
+  const lines: [string, number][] = [
+    ['1000', 5],
+    ['4000', -5],
+  ]
+  await saveEntry(await fieldsOf(taxpayer, '2026-03-02', lines, { entry: moved, version: 1 }))
+  await signInAs(keeper)
+
+  expect(await combined({ asOf: '2026-12-31' })).toContain('1 entry is not shown')
+  const page = await entryPage(moved)
+  expect(page).toContain('This version touches an account you may not see.')
+  expect(page).not.toContain('Kas Siti')
+  const ledger = await account(cash)
+  contains(ledger, ['IDR 7.00', `/entries/${moved}`])
+  expect(ledger).not.toContain(`/entries/${transfer}`)
 })

@@ -52,7 +52,7 @@ type AddProps = {
   owners: { id: string; name: string }[]
 }
 
-export function AddAccountForm({ action, taxpayer, owners }: AddProps) {
+function AddAccountFields({ action, taxpayer, owners }: AddProps) {
   const t = useTranslations('books')
   const { form, pending, refusal } = useFormAction(action)
   const [type, setType] = useState<AccountType>('asset')
@@ -107,6 +107,18 @@ export function AddAccountForm({ action, taxpayer, owners }: AddProps) {
       </Button>
     </form>
   )
+}
+
+/** Adds an account. The form starts again, empty, after each one it adds; a refusal keeps what was typed. */
+export function AddAccountForm({ action, ...props }: AddProps) {
+  const [added, setAdded] = useState(0)
+  const adding: FormAction = async (previous, form) => {
+    const answer = await action(previous, form)
+    if (answer.ok) setAdded((count) => count + 1)
+    return answer
+  }
+
+  return <AddAccountFields key={added} action={adding} {...props} />
 }
 
 type ChangeProps = {
