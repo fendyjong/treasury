@@ -1,5 +1,5 @@
 import { db } from '@/db/client'
-import { can } from '@/modules/access/check'
+import { AccessDenied, can } from '@/modules/access/check'
 import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
@@ -10,6 +10,7 @@ import {
   ledgerOf,
   removeAccount,
   setPrivate,
+  setTaxLine,
   storedAccount,
   unarchiveAccount,
 } from './accounts'
@@ -234,4 +235,28 @@ test('an id that is none finds nothing', async () => {
     expect(await accountOf(taxpayer, id)).toBeNull()
     expect(await removeAccount(taxpayer, id)).toEqual(refused('denied'))
   }
+})
+
+test('a tax line is stored, and who chose it and when only with the one that leaves the account out', async () => {
+  const set = async (code: string, line: string | null) => {
+    const id = await accountId(taxpayer, code)
+    await db.transaction().execute((trx) => setTaxLine(id, line, keeper, trx))
+    const { tax_line, tax_line_by, tax_line_at } = (await stored(code))!
+    return [tax_line, tax_line_by, tax_line_at instanceof Date]
+  }
+  expect(await set('4000', 'turnover')).toEqual(['turnover', null, false])
+  expect(await set('4000', 'notForTax')).toEqual(['notForTax', keeper, true])
+  expect(await set('4000', 'otherIncome')).toEqual(['otherIncome', null, false])
+  expect(await set('4000', 'notForTax')).toEqual(['notForTax', keeper, true])
+  expect(await set('4000', null)).toEqual([null, null, false])
+})
+
+test('a tax line for an account that is gone takes back what the transaction did before', async () => {
+  const id = await accountId(taxpayer, '4000')
+  const both = db.transaction().execute(async (trx) => {
+    await setTaxLine(id, 'turnover', keeper, trx)
+    await setTaxLine(randomUUID(), 'turnover', keeper, trx)
+  })
+  await expect(both).rejects.toThrow(AccessDenied)
+  expect(await stored('4000')).toMatchObject({ tax_line: null })
 })

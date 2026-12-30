@@ -17,17 +17,18 @@ export const refused = (error: string) => ({ ok: false as const, error })
 /** A taxpayer with its household and its books; null when the signed-in user may not open them. */
 export async function booksOf(taxpayer: string) {
   if (!(await mayEnter(taxpayer))) return null
-  const { country, ...found } = await db
+  const found = await db
     .selectFrom('taxpayers')
     .innerJoin('households', 'households.id', 'taxpayers.household_id')
     .leftJoin('books_ledgers', 'books_ledgers.taxpayer_id', 'taxpayers.id')
     .innerJoin('users as keeper', 'keeper.id', 'taxpayers.keeper_user_id')
     .select(['taxpayers.id', 'taxpayers.name', 'households.name as household', 'country'])
+    .select('taxpayers.kind')
     // Null while the books are not open.
     .select(['currency', 'keeper.id as keeperId', 'keeper.display_name as keeperName'])
     .where('taxpayers.id', '=', taxpayer)
     .executeTakeFirstOrThrow()
-  const { zone, currency: suggestedCurrency } = settingsOf(country)
+  const { zone, currency: suggestedCurrency } = settingsOf(found.country)
   return { ...found, zone, suggestedCurrency }
 }
 

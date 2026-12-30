@@ -1,6 +1,7 @@
 import { addGrant, signInAs } from '@/modules/access/test-support'
 import { cancelEntry, saveEntry } from '@/modules/books/entries'
 import {
+  accountId,
   addPrivateCash,
   enter,
   enterWith,
@@ -26,6 +27,7 @@ describe('what the lines of an asset say', () => {
         number += 1
         const line = {
           asset: 'a',
+          account: 'b',
           entry: `${number}`,
           number,
           date,
@@ -112,6 +114,16 @@ test('cost counts the lines on asset accounts and payments those on expense acco
     { entry: refund, date: '2025-03-01', amount: '-2.00' },
     { entry: second, date: '2024-03-01', amount: '3.00' },
     { entry: first, date: '2024-03-01', amount: '7.00', description: 'Pajak 2024', memo: null },
+  ])
+})
+
+test('each line says which account it is on', async () => {
+  await bought()
+  await paid('2024-03-01', 3)
+  const [cost, payment] = await linesNow()
+  expect([cost.account, payment.account]).toEqual([
+    await accountId(taxpayer, '1500'),
+    await accountId(taxpayer, '5100'),
   ])
 })
 
