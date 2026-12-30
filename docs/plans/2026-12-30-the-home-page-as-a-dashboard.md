@@ -45,6 +45,7 @@
 | 1 | 1, 2 | disjoint files; neither depends on anything |
 | 2 | 3 | uses both |
 | 3 | 4 | needs the page |
+| 4 | 5, 6, 7 | the sweep; disjoint files, none needs another |
 
 ---
 
@@ -1951,4 +1952,338 @@ index 0000000..c013f8f
 +  await page.getByRole('link', { name: 'Tambah entri jurnal' }).click()
 +  await expect(page).toHaveURL(`${books}/entries/new`)
 +})
+```
+
+## Sweep
+
+What review #1 found, as the spec's amendment 3 (version 6) decides it. Every diff was run once on this branch: types, lint, the unit tests and the browser test passed.
+
+### Task 5: What the latest entries leave out
+
+**Files:**
+- Modify: `src/app/(app)/page.tsx`
+- Test: `src/app/(app)/home.test.tsx`
+
+**Interfaces:**
+- Depends: 3
+- Model: standard
+- Consumes: `hiddenCount({ taxpayer })` of `src/modules/books/visible.ts` and `Hidden({ count })` of `src/components/ui/notes.tsx`, both as they are.
+- Produces: nothing for another task.
+
+A user with the journal and without the reports reads in the block of the latest entries how many entries are left out. With the dashboard the note stands above the charts, as before, and not a second time.
+
+- [ ] **Step 1: Write the failing tests**
+
+Copy the diff out of the brief by a script, not by retyping, to a file outside the checkout. Then `git apply <file>`. This is the diff of the tests.
+
+- [ ] **Step 2: See them fail**
+
+Run: `npm test -- home.test`
+Expected: FAIL in "without the reports the latest entries say how many are left out", which misses `2 entries are not shown`. The test "a rise of the expenses is worse" passes at once: the code is right and had no test. Its red run is step 5.
+
+- [ ] **Step 3: Write the code**
+
+Apply the diff of the code in the same way.
+
+- [ ] **Step 4: See everything pass, and commit**
+
+Run: `npm run lint && npm run typecheck && npm test -- home.test`
+Expected: PASS
+
+```bash
+git add 'src/app/(app)/page.tsx' 'src/app/(app)/home.test.tsx'
+git commit -m "feat: the latest entries say how many are left out (#45)"
+```
+
+- [ ] **Step 5: Prove the tests**
+
+One at a time: make the break, run the task's test command, quote the assertion that fails in the report, undo with `git checkout -- <file>`.
+
+- In `page.tsx` put `good: 'up'` for `good: 'down'`: "a rise of the expenses is worse" fails.
+- In `page.tsx` drop `&& !dashboard`: "without the reports the latest entries say how many are left out" fails on the number of notes.
+
+**The tests:**
+
+```diff
+diff --git a/src/app/(app)/home.test.tsx b/src/app/(app)/home.test.tsx
+index 213c107..0930a15 100644
+--- a/src/app/(app)/home.test.tsx
++++ b/src/app/(app)/home.test.tsx
+@@ -122,6 +122,13 @@ test('the boxes, the charts, the balances and the ring show the year up to today
+   )
+ })
+ 
++test('a rise of the expenses is worse', async () => {
++  await move('2025-01-10', '5000', '1000', 40)
++  await move('2026-01-10', '5000', '1000', 50)
++  // 10 more than 40 is a quarter.
++  expect((await home()).replace(/<[^>]*>/g, '')).toContain('IDR 50.00Last year IDR 40.00 · +25.0% worse')
++})
++
+ test('an empty year has figures of zero, no bar and no ring', async () => {
+   const html = await home()
+   expect(html.match(/<dd[^>]*>IDR 0\.00</g)).toHaveLength(4)
+@@ -205,6 +212,24 @@ test('a user with the journal and without the reports sees the links and the ent
+   expect(block(html, 'Latest entries')).toContain('IDR 150.00')
+ })
+ 
++test('without the reports the latest entries say how many are left out', async () => {
++  await addPrivateCash(taxpayer, owner)
++  await give(owner, ['books.entry.create', 'books.account.view', 'books.account.post'])
++  await signInAs(owner)
++  await move('2025-02-20', '1900', '4000', 4)
++  await move('2026-02-20', '1900', '4000', 9)
++  await give(other, ['books.entry.view', 'books.account.view'])
++  await signInAs(other)
++  const latest = block(await home(), 'Latest entries')
++  expect(latest).toContain('2 entries are not shown')
++  expect(latest).not.toContain('IDR')
++  // With the reports the note stands above the charts, once.
++  await signInAs(keeper)
++  const html = await home()
++  expect(html.split('2 entries are not shown')).toHaveLength(2)
++  expect(block(html, 'Latest entries')).not.toContain('not shown')
++})
++
+ test('a user who may open the books and see nothing in them is told so', async () => {
+   await give(other, ['access.taxpayer.view'])
+   await signInAs(other)
+```
+
+**The code:**
+
+```diff
+diff --git a/src/app/(app)/page.tsx b/src/app/(app)/page.tsx
+index c8eaf54..cd1c9f5 100644
+--- a/src/app/(app)/page.tsx
++++ b/src/app/(app)/page.tsx
+@@ -18,6 +18,7 @@ import { journalOf } from '@/modules/books/entries'
+ import { booksToEnter, firstYear } from '@/modules/books/ledger'
+ import { amountFormat, toHundredths } from '@/modules/books/money'
+ import { today } from '@/modules/books/today'
++import { hiddenCount } from '@/modules/books/visible'
+ import { mayAdd } from '@/modules/documents/documents'
+ import clsx from 'clsx'
+ import { getLocale, getTranslations } from 'next-intl/server'
+@@ -236,6 +237,8 @@ export default async function HomePage({ searchParams }: Props) {
+   ].filter((link) => link !== false)
+   const seesEntries = await can('books.entry.view', { taxpayer })
+   const latest = (await journalOf(taxpayer, {}, 1)).entries.slice(0, 5)
++  // With the dashboard the note stands above the charts.
++  const hidden = seesEntries && !dashboard ? await hiddenCount({ taxpayer }) : 0
+ 
+   return (
+     <>
+@@ -294,6 +297,11 @@ export default async function HomePage({ searchParams }: Props) {
+         {seesEntries && (
+           <Block title={t('latest')}>
+             <Subheading>{t('latest')}</Subheading>
++            {hidden > 0 && (
++              <div className="mt-4">
++                <Hidden count={hidden} />
++              </div>
++            )}
+             {latest.length === 0 ? (
+               <Text className="mt-4">{tBooks('journal.empty')}</Text>
+             ) : (
+```
+
+### Task 6: The missing cases of the figures
+
+**Files:**
+- Test: `src/modules/books/dashboard.test.ts`
+
+**Interfaces:**
+- Depends: 1
+- Model: standard
+- Consumes: `dashboardOf` as it is.
+- Produces: nothing for another task.
+
+An expense account used only last year counts in the rest's share of last year, one below zero last year does not count, and an archived cash account with a balance now and none last year is listed. Last year's ring is 30 + 10 + 20 = 60, so the largest has 30 / 60 and the rest 30 / 60. The cash is 327 + 8 = 335.
+
+- [ ] **Step 1: Write the tests**
+
+Copy the diff out of the brief by a script, not by retyping, to a file outside the checkout. Then `git apply <file>`.
+
+- [ ] **Step 2: See them pass, and commit**
+
+The code is right already; step 3 is the red run.
+
+Run: `npm run lint && npm run typecheck && npm test -- books/dashboard`
+Expected: PASS
+
+```bash
+git add src/modules/books/dashboard.test.ts
+git commit -m "test: accounts used in one of the two years only (#45)"
+```
+
+- [ ] **Step 3: Prove the tests**
+
+One at a time: make the break, run the task's test command, quote the assertion that fails in the report, undo with `git checkout -- <file>`.
+
+- In `src/modules/books/dashboard.ts` drop `cashNow.has(id) || `: "a cash account at zero is listed, …" fails, 1040 is missing.
+- In `partsOf` take for `lastRest` the sum over `rest` of `lastOf(account.id)`: "more accounts are the three largest and the rest, …" fails, the rest's `before` is a sixth and not a half.
+- In `partsOf` drop `.filter(({ amount }) => amount > ZERO)` for `last` alone (map `before.rows` to the same shape without the filter): the same test fails, `before` is 0.6 and not 0.5.
+
+**The tests:**
+
+```diff
+diff --git a/src/modules/books/dashboard.test.ts b/src/modules/books/dashboard.test.ts
+index bcd166e..f990247 100644
+--- a/src/modules/books/dashboard.test.ts
++++ b/src/modules/books/dashboard.test.ts
+@@ -147,23 +147,26 @@ test('the months sum to the profit and loss of the same days', async () => {
+ test('a cash account at zero is listed, an archived one only with a balance in one of the two years', async () => {
+   await twoYears()
+   await addCash('1010')
+-  await addCash('1020')
++  await addCash('1020', new Date())
+   await addCash('1030')
++  await addCash('1040')
+   await move('2025-02-20', '1030', '3000', 5)
+   await move('2025-12-01', '1000', '1030', 5)
++  await move('2025-12-02', '1040', '3000', 8)
+   await db
+     .updateTable('books_accounts')
+     .set({ archived_at: new Date() })
+-    .where('code', 'in', ['1020', '1030'])
++    .where('code', 'in', ['1030', '1040'])
+     .execute()
+   const found = await dashboard()
+   expect(balances(found)).toEqual([
+     ['1000', '272.00', '70.00'],
+     ['1010', '0.00', '0.00'],
+     ['1030', '0.00', '5.00'],
++    ['1040', '8.00', '0.00'],
+     ['1100', '55.00', '40.00'],
+   ])
+-  expect([found.cash.now, found.cash.before]).toEqual(['327.00', '115.00'])
++  expect([found.cash.now, found.cash.before]).toEqual(['335.00', '115.00'])
+ })
+ 
+ test('up to three expense accounts are a part each, with last year beside them', async () => {
+@@ -186,9 +189,11 @@ test('up to three expense accounts are a part each, with last year beside them',
+ })
+ 
+ test('more accounts are the three largest and the rest, without one that is not above zero', async () => {
+-  for (const code of ['5200', '5300', '5400', '5500']) await addExpense(code)
++  for (const code of ['5200', '5300', '5400', '5500', '5600']) await addExpense(code)
+   await move('2025-01-02', '5000', '1000', 30)
+   await move('2025-01-03', '5300', '1000', 10)
++  await move('2025-01-04', '5600', '1000', 20)
++  await move('2025-01-05', '1000', '5500', 10)
+   await move('2026-01-02', '5400', '1000', 2)
+   await move('2026-01-02', '5300', '1000', 8)
+   await move('2026-01-02', '5200', '1000', 20)
+@@ -197,12 +202,12 @@ test('more accounts are the three largest and the rest, without one that is not
+   // More came back than was spent.
+   await move('2026-01-03', '1000', '5500', 10)
+   const { ring, expense } = await dashboard()
+-  // The ring is of 50 + 20 + 20 + 8 + 2 = 100, the box of 90. Last year it was 30 and 10 of 40.
++  // The ring is of 50 + 20 + 20 + 8 + 2 = 100, the box of 90. Last year it was 30 and 10 + 20 of 60.
+   expect(ring.parts).toEqual([
+-    { name: 'Expenses', share: 0.5, before: 0.75 },
++    { name: 'Expenses', share: 0.5, before: 0.5 },
+     { name: 'Taxes', share: 0.2, before: 0 },
+     { name: 'Cost 5200', share: 0.2, before: 0 },
+-    { name: null, share: 0.1, before: 0.25 },
++    { name: null, share: 0.1, before: 0.5 },
+   ])
+   expect(ring.parts.reduce((sum, { share }) => sum + share, 0)).toBeCloseTo(1)
+   expect([ring.total, expense.now]).toEqual(['100.00', '90.00'])
+```
+
+### Task 7: The browser test looks at every block
+
+**Files:**
+- Test: `tests/e2e/home.spec.ts`
+
+**Interfaces:**
+- Depends: 4
+- Model: standard
+- Consumes: the home page as it is, in Indonesian.
+- Produces: nothing for another task.
+
+The check for a cut balance expects its one table, so it cannot pass on nothing. The bars of January have the heights of their amounts on one scale, two balance rows have both amounts, and the newest entry is the first of four.
+
+- [ ] **Step 1: Write the test**
+
+Copy the diff out of the brief by a script, not by retyping, to a file outside the checkout. Then `git apply <file>`.
+
+- [ ] **Step 2: See it pass, and commit**
+
+The page is right already; step 3 is the red run.
+
+Run: `npm run lint && npm run typecheck && npm run test:e2e -- home.spec.ts`
+Expected: PASS
+
+```bash
+git add tests/e2e/home.spec.ts
+git commit -m "test: the bars, the balances and the latest entries in a browser (#45)"
+```
+
+- [ ] **Step 3: Prove the test**
+
+One at a time: make the break, run the task's test command, quote the assertion that fails in the report, undo with `git checkout -- <file>`.
+
+- In `src/components/ui/bar-chart.tsx` put `flex-1` for `h-full flex-1` in the box of a month: the heights fail.
+- In `tests/e2e/home.spec.ts` misspell `Saldo kas dan bank` in the selector of `cut`: the test fails `at 375 px`, `cut` is an empty list.
+- In `src/app/(app)/page.tsx` put `amounts(before, now)` for `amounts(now, before)` in the row of an account: the row of the bank fails.
+- In `src/app/(app)/page.tsx` put `slice(1, 5)` for `slice(0, 5)`: the number of rows of the latest entries fails.
+
+**The test:**
+
+```diff
+diff --git a/tests/e2e/home.spec.ts b/tests/e2e/home.spec.ts
+index c013f8f..caaaf40 100644
+--- a/tests/e2e/home.spec.ts
++++ b/tests/e2e/home.spec.ts
+@@ -19,20 +19,20 @@ async function save(page: Page, books: string, year: number, debit: string, cred
+   await expect(page).toHaveURL(/\/entries\/[0-9a-f-]{36}$/)
+ }
+ 
+-/** Looks that nothing is wider than the page, no block runs into the next, and no balance is cut off. */
++/** Looks that nothing is wider than the page, no block runs into the next, and the one table of balances is not cut off. */
+ async function expectToFit(page: Page, width: number) {
+   await page.setViewportSize({ width, height: 900 })
+   const seen = await page.evaluate(() => {
+     const blocks = [...document.querySelectorAll('main section, main form, main dl')]
+     return {
+       page: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+-      cut: [...document.querySelectorAll('[aria-label="Saldo kas dan bank"] .overflow-x-auto')].some(
++      cut: [...document.querySelectorAll('[aria-label="Saldo kas dan bank"] .overflow-x-auto')].map(
+         (one) => one.scrollWidth > one.clientWidth
+       ),
+       wide: blocks.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.getAttribute('aria-label')),
+     }
+   })
+-  expect(seen, `at ${width} px`).toEqual({ page: true, cut: false, wide: [] })
++  expect(seen, `at ${width} px`).toEqual({ page: true, cut: [false], wide: [] })
+ }
+ 
+ test('the home page shows the figures of the books, follows the year and fits every screen', async ({ page }) => {
+@@ -73,6 +73,23 @@ test('the home page shows the figures of the books, follows the year and fits ev
+   const ring = page.getByRole('region', { name: 'Pengeluaran per akun' })
+   await expect(ring).toContainText('400.000.000,00')
+   await expect(ring.getByRole('listitem')).toHaveText('Beban 100% (tahun lalu 100%)')
++  // The bars of January: 1.286.000.000 is the largest and fills the height, for both charts.
++  const heights = async (title: string) => {
++    const bars = page.getByRole('region', { name: title }).locator('[style*="height"]')
++    return [await bars.nth(0).boundingBox(), await bars.nth(1).boundingBox()].map((box) => box!.height)
++  }
++  const [incomeBefore, income] = await heights('Pendapatan per bulan')
++  const [expenseBefore, expense] = await heights('Pengeluaran per bulan')
++  expect(income).toBeGreaterThan(100)
++  expect(incomeBefore / income).toBeCloseTo(0.8)
++  expect(expenseBefore / income).toBeCloseTo(500 / 1286)
++  expect(expense / income).toBeCloseTo(400 / 1286)
++  const balances = page.getByRole('region', { name: 'Saldo kas dan bank' }).getByRole('row')
++  await expect(balances.nth(1)).toHaveText(/^1000 Kas.*528\.800\.000,00.*528\.800\.000,00$/)
++  await expect(balances.nth(2)).toHaveText(/^1100 Bank.*886\.000\.000,00.*\D0,00$/)
++  const latest = page.getByRole('region', { name: 'Entri terbaru' }).getByRole('row')
++  await expect(latest).toHaveCount(5)
++  await expect(latest.nth(1)).toHaveText(new RegExp(`^4${thisYear}-01-01Contoh ${thisYear}.*400\\.000\\.000,00$`))
+   for (const width of [375, 1024, 1440]) await expectToFit(page, width)
+ 
+   await page.getByLabel('Tahun').selectOption(String(thisYear - 1))
 ```
