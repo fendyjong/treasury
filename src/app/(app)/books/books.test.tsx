@@ -244,6 +244,36 @@ test('pages of the journal keep their dates', async () => {
   expect(second).not.toContain('>Next</a>')
 })
 
+test('the journal and the page of an account say that there is no entry only where none is hidden', async () => {
+  const EMPTY = 'No entries yet.'
+  const income = await accountId(taxpayer, '4000')
+  for (const html of [await books(), await books(taxpayer, { page: '2' }), await account(income)]) {
+    expect(html).toContain(EMPTY)
+    expect(html).not.toContain('not shown')
+  }
+
+  await addPrivateCash(taxpayer, owner)
+  await give(owner, ['books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  await enter(taxpayer, '2026-03-01', [
+    ['1900', 9],
+    ['4000', -9],
+  ])
+  await signInAs(keeper)
+  for (const html of [await books(), await account(income)]) {
+    expect(html).toContain('1 entry is not shown')
+    expect(html).not.toContain(EMPTY)
+    expect(html).not.toContain('<table')
+  }
+  // Before its day nothing is hidden, and a cash account hides nothing.
+  const before = { to: '2026-02-28' }
+  const cash = await accountId(taxpayer, '1000')
+  for (const html of [await books(taxpayer, before), await account(income, before), await account(cash)]) {
+    expect(html).toContain(EMPTY)
+    expect(html).not.toContain('not shown')
+  }
+})
+
 test('the form of a new entry offers the accounts to post to that are not archived', async () => {
   await sale()
   await removeAccount(taxpayer, await accountId(taxpayer, '4000'))
