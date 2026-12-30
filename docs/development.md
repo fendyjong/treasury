@@ -51,7 +51,7 @@ How to run treasury for real is in [operations.md](operations.md).
 
 ## Where things go
 
-- A part (`access`, `books`, `import`, `files`, `assets`, `documents`, `tax`, `assistant`) keeps its server code, server
+- A part (`access`, `books`, `files`, `assets`, `documents`, `tax`, `assistant`) keeps its server code, server
   actions and own components in `src/modules/<part>/`, its screen text in `messages/<language>/<part>.json`, and its
   tables in migrations that carry its name. It creates these itself and edits no shared file for them.
 - There is no API. Pages read through functions of the part in server components, and write through its server actions.
