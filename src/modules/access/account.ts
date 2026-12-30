@@ -34,7 +34,11 @@ async function change(
   const step = await checkSecrets(user, field(form, 'currentPassword'), field(form, 'currentCode'))
   if (step !== null) {
     const changes = await make(user)
-    if (!changes) return { ok: false, error: 'codeWrong' }
+    if (!changes) {
+      // The password and the code were right, so only a lock is logged.
+      if (attempt.last) await writeEvent(db, { kind: 'sign_in_locked', actor: id, subject: id })
+      return { ok: false, error: 'codeWrong' }
+    }
     const present = hashToken((await cookies()).get(sessionCookie)?.value ?? '')
     const done = await db.transaction().execute(async (trx) => {
       if (!(await useCode(trx, user, step, attempt.address))) return false

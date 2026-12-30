@@ -193,8 +193,9 @@ test('a signed-in user changes their password and their authenticator', async ({
   await form.getByLabel('Kode autentikator sekarang').fill(codeAt(fromBase32(old.key)!, stepAt()))
   await form.getByLabel('Kata sandi baru').fill(password)
   await form.getByLabel('Ulangi kata sandi').fill(password)
-  await form.getByRole('button', { name: 'Simpan' }).click()
+  await form.getByLabel('Ulangi kata sandi').press('Enter')
   await expect(form.getByText('Tersimpan.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Ganti kata sandi' })).toBeFocused()
 
   const other = page.getByRole('form', { name: 'Ganti autentikator' })
   const key = await other.locator('input[name=key]').inputValue()
@@ -211,6 +212,7 @@ test('a signed-in user changes their password and their authenticator', async ({
   // The code of the next step: that of the present one is used up.
   await send(codeAt(fromBase32(old.key)!, stepAt() + 1))
   await expect(other.getByText('Tersimpan.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Ganti autentikator' })).toBeFocused()
   // The key that is stored now is not offered a second time.
   await expect(other.locator('input[name=key]')).toHaveCount(0)
   await page.reload()

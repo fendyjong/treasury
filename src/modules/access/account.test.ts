@@ -114,6 +114,12 @@ test('the key that is stored already is refused, and nothing changes', async () 
   expect(await events()).toEqual([['authenticator_changed', budi, budi, null]])
 })
 
+test('the stored key as the fifth attempt starts the lock, and that is logged', async () => {
+  await db.insertInto('sign_in_attempts').values({ user_id: budi, address: '10.0.0.1', attempts: 4 }).execute()
+  expect(await toAuthenticator({ key: toBase32(key), code: codeAt(key, stepAt()) })).toEqual(refused('codeWrong'))
+  expect(await events()).toEqual([['sign_in_locked', budi, budi, null]])
+})
+
 test.each([
   ['password', toPassword],
   ['authenticator', toAuthenticator],

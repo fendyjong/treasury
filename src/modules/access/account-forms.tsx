@@ -49,9 +49,10 @@ function AccountForm({ title, action, username, children }: Props) {
 
   return (
     <form action={submit} aria-label={title} className="mt-4 max-w-sm space-y-6">
-      {/* A saved key must not be offered again; the status stays, so a screen reader reads its text out. */}
+      {/* A saved key must not be offered again; the status stays, so a screen reader reads its text out.
+          One div, so the fields leave as one piece: else the focused one is gone before PendingButton passes the focus on. */}
       {!answer?.ok && (
-        <>
+        <div className="space-y-6">
           {/* For the password manager. */}
           <input type="hidden" name="username" value={username} autoComplete="username" />
           <Field>
@@ -65,7 +66,7 @@ function AccountForm({ title, action, username, children }: Props) {
           {children}
           <FormError text={answer?.ok === false ? why(answer.error) : undefined} />
           <PendingButton pending={pending}>{t('save')}</PendingButton>
-        </>
+        </div>
       )}
       <div role="status" className="empty:hidden">
         {answer?.ok && <Text>{t('saved')}</Text>}
