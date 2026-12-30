@@ -52,7 +52,7 @@
 
 The code was run as a whole before this plan was written: lint, types, the unit tests and the browser tests of people, reset and focus passed. Copy the diff out of this brief by a script, not by retyping.
 
-`flushSync` empties the place on the page at once. Without it React could join the emptying and the filling into one change, the text would never leave the page, and a screen reader would stay silent the second time. The browser test looks at this with a `MutationObserver`.
+`flushSync` empties the place on the page at once. Without it React could join the emptying and the filling into one change, the text would never leave the page, and a screen reader would stay silent the second time. The browser test sees with a `MutationObserver` that the text leaves and comes back; it does not prove that `flushSync` is needed, because React usually puts the emptying on the page before the next frame anyway.
 
 Run only the commands named here, never `npm run check`. A build writes to `.next`, so two runs of `npm run test:e2e` go one after the other.
 
@@ -90,7 +90,7 @@ Expected: PASS
 
 ```bash
 git add src/modules/access/closed-notice.tsx src/modules/access/people-form.tsx src/modules/access/reset-forms.tsx 'src/app/(app)/households/requests/request-forms.tsx' 'src/app/(app)/households/requests/page.tsx' docs/development.md src/modules/access/people-pages.test.tsx tests/e2e/people.spec.ts
-git commit -m "fix: an answer to a request that was just closed says so above the lists (#41)"
+git commit -m "fix: an answer to a request that was just closed says so above the lists (#41)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 ```
 
 - [ ] **Step 6: Prove the tests**
@@ -104,6 +104,8 @@ After the commit make one break at a time, run the test named, see it fail on it
 | In `closed-notice.tsx`, make `if (!closed) return` the first line of `say` | the same, at the last `toBeEmpty` |
 | In `reset-forms.tsx`, call `usePeopleForm(answerReset)` without the other two arguments | the same, at the list of texts |
 | In `request-forms.tsx`, the same for `withdrawRequest`, then for `objectToRequest` | the same, at the text on the proposer's page, then on the page of the one to be switched off |
+
+The test also leaves the page by a link and steps back: the text is gone then, because the state goes with the page. That needs no break.
 
 Patch:
 
@@ -437,10 +439,10 @@ index eed0bfa..198f5d2 100644
  
    return (
 diff --git a/tests/e2e/people.spec.ts b/tests/e2e/people.spec.ts
-index fff6472..c9a8c09 100644
+index fff6472..59729e5 100644
 --- a/tests/e2e/people.spec.ts
 +++ b/tests/e2e/people.spec.ts
-@@ -213,3 +213,68 @@ test('whoever is due to be switched off opens the sign-in page, with nothing of
+@@ -213,3 +213,76 @@ test('whoever is due to be switched off opens the sign-in page, with nothing of
    await expect(theirs.getByRole('heading', { level: 1 })).toHaveText('Masuk')
    await others.close()
  })
@@ -508,5 +510,13 @@ index fff6472..c9a8c09 100644
 +  await expect(told(joko)).toBeEmpty()
 +  await press(siti, 'Tentang Anda', second.username, 'Saya keberatan')
 +  await expect(told(siti)).toHaveText(closed)
++
++  // The text belongs to the visit: it is gone after a move by links and a step back.
++  await toMenu(siti, 'Beranda')
++  await expect(siti).toHaveURL('/')
++  await siti.goBack()
++  await expect(siti).toHaveURL('/households/requests')
++  await expect(siti.getByRole('region', { name: 'Tentang Anda' })).toBeVisible()
++  await expect(told(siti)).toBeEmpty()
 +})
 ```
