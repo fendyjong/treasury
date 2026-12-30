@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, next-intl, Kysely, Postgres, Vitest, Playwright. New: `write-excel-file` 4.1.24, and for tests `read-excel-file` 9.3.33.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/8#issuecomment-8006137042 (version 11, amendments 1 and 2 included)
+**Spec:** https://github.com/fendyjong/treasury/issues/8#issuecomment-8006137042 (version 12, amendments 1 to 3 included)
 
 ## Global Constraints
 
@@ -50,6 +50,7 @@
 | 2 | 3 | the figures need both |
 | 3 | 4, 5 | the choice of the lines and the spreadsheet: disjoint files, both rest on the figures |
 | 4 | 6 | the pages join everything, with the browser test |
+| 5 | 7, 8 | the sweep of review #1: tests alone, and the two small changes with theirs; disjoint files |
 
 ### Task 1: What the other parts give
 
@@ -2948,3 +2949,391 @@ Run at the same time: `npm test -- "src/app/(app)"`, `npm run lint`, and, one af
 | `/tax` without the check of `kind` | `tax.test.tsx`: the list has each person |
 | `lines-form.tsx` sends every account's `line`, changed or not, with `account` only for the changed | `tests/e2e/tax.spec.ts` |
 | `actions.ts` without `refresh()` | `tests/e2e/tax.spec.ts` |
+
+## Sweep
+
+The ten items that review #1 (at 11255e5) routed `sweep`, all approved in amendment 3. No figure, screen text or rule changes.
+
+### Task 7: The cases no test held
+
+**Files:**
+- Test: `src/modules/tax/lines.test.ts`
+- Test: `src/modules/tax/figures.test.ts`
+- Test: `src/modules/tax/actions.test.ts`
+- Test: `src/app/(app)/tax/tax.test.tsx`
+
+**Interfaces:**
+- Depends: 6
+- Model: standard
+- Consumes: from Task 6 the pages, with everything they rest on.
+- Produces: nothing for another task.
+
+The code is right today, so each new expectation passes at once; step 3 proves that it can fail. These tests are changed, not only added to: the totals of the first test of the figures move because two entries are added to it.
+
+- [ ] **Step 1: Take over the tests**
+
+`python3 <take.py> <brief>`.
+
+Patch `src/modules/tax/lines.test.ts`:
+
+````diff
+diff --git a/src/modules/tax/lines.test.ts b/src/modules/tax/lines.test.ts
+index d344d94..5bace02 100644
+--- a/src/modules/tax/lines.test.ts
++++ b/src/modules/tax/lines.test.ts
+@@ -19,6 +19,23 @@ test('each type of account has its lines, and a cash account only the one that l
+   expect(keysFor('asset', true)).toEqual(['notForTax'])
+ })
+ 
++test('each line names its part of the form, in the words of the form', () => {
++  expect(Object.fromEntries(lines.map(({ key, form }) => [key, form]))).toEqual({
++    employment: 'Lampiran 1: Penghasilan neto dalam negeri dari pekerjaan',
++    turnover: 'Lampiran 3B: Rekapitulasi peredaran bruto (PPh final)',
++    otherIncome: 'Lampiran 3A-4: Penghasilan neto dalam negeri lainnya',
++    finalIncome: 'Lampiran 2: Penghasilan yang dikenakan PPh bersifat final',
++    exemptIncome: 'Lampiran 2: Penghasilan yang tidak termasuk objek pajak',
++    foreignIncome: 'Lampiran 2: Penghasilan neto luar negeri',
++    wages: 'SPT Masa PPh Pasal 21/26: penghasilan bruto',
++    businessCost: null,
++    deduction: 'Lampiran 5: Pengurang penghasilan neto',
++    taxCredit: 'Lampiran 1: Daftar bukti pemotongan/pemungutan PPh',
++    withheld: 'SPT Masa PPh Pasal 21/26: PPh yang dipotong',
++    notForTax: null,
++  })
++})
++
+ test('a stored line that does not fit the account counts as none', () => {
+   const line = (type: (typeof types)[number], tax_line: string | null, is_cash = false) =>
+     lineOf(lines, { type, tax_line, is_cash })
+````
+
+Patch `src/modules/tax/figures.test.ts`:
+
+````diff
+diff --git a/src/modules/tax/figures.test.ts b/src/modules/tax/figures.test.ts
+index 1f307fe..b5af05d 100644
+--- a/src/modules/tax/figures.test.ts
++++ b/src/modules/tax/figures.test.ts
+@@ -80,6 +80,10 @@ test('the months, and the income and costs of the year', async () => {
+   await enter(taxpayer, '2026-06-01', [['1000', 70], ['4200', -70]]) // prettier-ignore
+   await enter(taxpayer, '2026-06-02', [['1210', 12], ['5100', 8], ['1000', -20]]) // prettier-ignore
+   await enter(taxpayer, '2026-07-01', [['1000', 5], ['4300', -5]]) // prettier-ignore
++  // A part of the wages taken back, in a month without other wages.
++  await enter(taxpayer, '2026-08-05', [['1000', 30], ['5200', -30]]) // prettier-ignore
++  // The last day of the year.
++  await enter(taxpayer, '2026-12-31', [['1000', 2], ['4000', -2]]) // prettier-ignore
+   await archive(taxpayer, '4300')
+   await archive(taxpayer, '4400')
+ 
+@@ -95,21 +99,24 @@ test('the months, and the income and costs of the year', async () => {
+     // 70 without a tax line, less the 8 on an expense; the 12 on an asset account are no expense
+     month(6, { turnoverSoFar: '1350.25', income: '70.00', expenses: '8.00', result: '62.00' }),
+     month(7, { turnoverSoFar: '1350.25', income: '5.00', result: '5.00' }),
+-    ...[8, 9, 10, 11, 12].map((one) => month(one, { turnoverSoFar: '1350.25' })),
+-    // Income: 1000 - 150 + 500.25 + 70 + 5. Expenses: 400 + 8.
++    month(8, { turnoverSoFar: '1350.25', wages: '-30.00', expenses: '-30.00', result: '30.00' }),
++    ...[9, 10, 11].map((one) => month(one, { turnoverSoFar: '1350.25' })),
++    // 1350.25 + 2
++    month(12, { turnover: '2.00', turnoverSoFar: '1352.25', income: '2.00', result: '2.00' }),
++    // Turnover: 1000 - 150 + 500.25 + 2. Income: 70 + 5 more. Wages: 400 - 30. Expenses: 8 more.
+     month(null, {
+-      turnover: '1350.25',
+-      wages: '400.00',
++      turnover: '1352.25',
++      wages: '370.00',
+       withheld: '40.00',
+       paidOver: '40.00',
+-      income: '1425.25',
+-      expenses: '408.00',
+-      result: '1017.25',
++      income: '1427.25',
++      expenses: '378.00',
++      result: '1049.25',
+     }),
+   ])
+   expect(costsOf(seen)).toEqual([
+-    ['turnover', [['4000', '1350.25']], '1350.25'],
+-    ['wages', [['5200', '400.00']], '400.00'],
++    ['turnover', [['4000', '1352.25']], '1352.25'],
++    ['wages', [['5200', '370.00']], '370.00'],
+     ['taxCredit', [['1210', '12.00'], ['5100', '8.00']], '20.00'], // prettier-ignore
+   ])
+   // The archived one with movement is listed; the one without is not counted. 4100, 4200, 4300 and 5000.
+@@ -126,9 +133,9 @@ test('the months, and the income and costs of the year', async () => {
+   expect(about('2100')).toEqual(['0.00', false, false])
+   expect(about('3000')).toBeUndefined()
+ 
+-  // 390 + 1000 - 150 - 360 - 40 + 500.25 + 70 - 20 + 5
+-  expect(assetsOf(seen)).toEqual([['cash 1000', '1395.25', '1395.25'], ['rest 1210', '12.00', '12.00']]) // prettier-ignore
+-  expect(seen.file.assets.total).toBe('1407.25')
++  // 390 + 1000 - 150 - 360 - 40 + 500.25 + 70 - 20 + 5 + 30 + 2
++  expect(assetsOf(seen)).toEqual([['cash 1000', '1427.25', '1427.25'], ['rest 1210', '12.00', '12.00']]) // prettier-ignore
++  expect(seen.file.assets.total).toBe('1439.25')
+   // What was withheld is paid over.
+   expect(seen.file.debts).toEqual({ rows: [], total: '0.00' })
+ })
+@@ -170,6 +177,8 @@ test('accounts that do not count are in no figure, and are named with their tota
+   await enter(taxpayer, '2026-02-03', [['1600', 50], ['1100', -50]]) // prettier-ignore
+   await enter(taxpayer, '2026-02-04', [['1100', 80], ['2500', -80]]) // prettier-ignore
+   await enter(taxpayer, '2026-03-01', [['1000', 11], ['4100', -11]]) // prettier-ignore
++  // A debt that counts, beside the one left out.
++  await enter(taxpayer, '2026-03-02', [['1000', 4], ['2000', -4]]) // prettier-ignore
+ 
+   const { file, left } = await of('2026')
+   const [siti, budi] = ['Siti Contoh', 'Budi Contoh'].map((by) => ({ by, on: '2026-03-02' }))
+@@ -189,9 +198,9 @@ test('accounts that do not count are in no figure, and are named with their tota
+   expect(byCode(file.unassigned.rows)).toEqual([['4100', '11.00']])
+   // 4100 and 5100
+   expect(file.unassigned.count).toBe(2)
+-  expect(file.assets.rows).toMatchObject([{ of: 'cash', account: { code: '1000' }, amount: '11.00' }])
+-  expect(file.assets.total).toBe('11.00')
+-  expect(file.debts).toEqual({ rows: [], total: '0.00' })
++  expect(file.assets.rows).toMatchObject([{ of: 'cash', account: { code: '1000' }, amount: '15.00' }])
++  expect(file.assets.total).toBe('15.00')
++  expect(file.debts).toMatchObject({ rows: [{ account: { code: '2000' }, amount: '4.00' }], total: '4.00' })
+   for (const code of ['1100', '1600', '2500', '4000', '5000']) expect(JSON.stringify(file)).not.toContain(`"${code}"`)
+ 
+   // Without an entry the total is zero, and the account is named all the same.
+````
+
+Patch `src/modules/tax/actions.test.ts`:
+
+````diff
+diff --git a/src/modules/tax/actions.test.ts b/src/modules/tax/actions.test.ts
+index 9722e5c..2994e9e 100644
+--- a/src/modules/tax/actions.test.ts
++++ b/src/modules/tax/actions.test.ts
+@@ -89,10 +89,15 @@ test('a choice that is not allowed stores nothing, not even the ones beside it',
+     expect([bad, await send([good, bad])]).toEqual([bad, denied])
+ 
+   // A line without its account, or the other way round.
+-  const form = new FormData()
+-  form.set('taxpayer', taxpayer)
+-  form.append('account', good[0])
+-  expect(await setTaxLines(null, form)).toEqual(denied)
++  for (const [name, value] of [
++    ['account', good[0]],
++    ['line', good[1]],
++  ]) {
++    const form = new FormData()
++    form.set('taxpayer', taxpayer)
++    form.append(name, value)
++    expect(await setTaxLines(null, form)).toEqual(denied)
++  }
+   expect(await stored()).toEqual([])
+   expect(refresh).not.toHaveBeenCalled()
+ })
+````
+
+Patch `src/app/(app)/tax/tax.test.tsx`:
+
+````diff
+diff --git a/src/app/(app)/tax/tax.test.tsx b/src/app/(app)/tax/tax.test.tsx
+index 496e08a..fe5eeed 100644
+--- a/src/app/(app)/tax/tax.test.tsx
++++ b/src/app/(app)/tax/tax.test.tsx
+@@ -84,7 +84,10 @@ test('the list has each person whose reports and assets the user may both see',
+   expect(await list()).toContain(none)
+   await give(other, 'books.report.view')
+   expect(await list()).toContain(none)
++  await db.deleteFrom('access_grant_actions').execute()
+   await give(other, 'assets.asset.view')
++  expect(await list()).toContain(none)
++  await give(other, 'books.report.view')
+   expect(await list()).toContain(`href="/tax/${taxpayer}"`)
+ })
+ 
+@@ -138,7 +141,8 @@ test('the accounts come by code, the ones without a line first with their amount
+   await addAccountOf(taxpayer, '1300', 'asset', 'Titipan')
+   await addAccountOf(taxpayer, '1400', 'asset', 'Habis')
+   await addAccountOf(taxpayer, '2100', 'liability', 'Cicilan')
+-  await choose(taxpayer, keeper, { '4000': 'turnover', '5100': 'taxCredit' })
++  // The line of 5000 does not fit, so the account has none.
++  await choose(taxpayer, keeper, { '4000': 'turnover', '5000': 'lineOfAnotherCountry', '5100': 'taxCredit' })
+   await enter(taxpayer, '2025-03-01', [['1000', 70], ['4200', -70]]) // prettier-ignore
+   await enter(taxpayer, '2025-03-02', [['1000', 5], ['4000', -5]]) // prettier-ignore
+   // In 2025 the archived 1300 and 2100 still have a balance, 1400 has none, and 4300 did not move.
+````
+
+- [ ] **Step 2: Work the changed numbers out by hand, check and commit**
+
+Before running anything, work out from the entries of the first test: the months 8 and 12 and the total of the year, the turnover and the wages by line, the cash and the total of the assets; and from the test of the accounts left out the cash, the debts and their total. Write the sums into the report. Then run at the same time `npm test -- src/modules/tax "src/app/(app)/tax"`, `npx next typegen && npx tsc --noEmit` and `npm run lint`. Expected: all pass.
+
+`git add src && git commit -m "test: the cases of the tax figures that no test held (#8)"`
+
+- [ ] **Step 3: Prove the tests**
+
+| Break | Test that must fail |
+|---|---|
+| `lines.ts`: the `form` of `employment` and of `otherIncome` swapped | `lines.test.ts`: each line names its part of the form |
+| `figures.ts`, `sumsOf`: `is_debt` without the condition on `NOT_FOR_TAX` | `figures.test.ts`: accounts that do not count are in no figure (the total of the debts) |
+| `figures.ts`, `linesUpTo`: `<` in place of `<=` on the last day | `figures.test.ts`: the months, and the income and costs |
+| `figures.ts`, `monthsOf`: `sum(debit)` for the wages | the same test |
+| `figures.ts`, `monthsOf`: `sum(debit)` for the expenses | the same test |
+| `actions.ts`: `typed.length < ids.length` in place of `!==` | `actions.test.ts`: a choice that is not allowed stores nothing |
+| `tax/[taxpayer]/page.tsx`, `rowsOf`: `account.tax_line` in place of the line that counts | `tax.test.tsx`: the accounts come by code |
+| `figures.ts`, `maySeeTax`: the right to the assets alone is enough | `tax.test.tsx`: the list has each person |
+
+### Task 8: The rows that come later, and the lines of a note
+
+**Files:**
+- Modify: `src/modules/tax/components/lines-form.tsx`
+- Test: `tests/e2e/tax.spec.ts`
+- Modify: `src/modules/tax/workbook.ts`
+- Test: `src/modules/tax/workbook.test.ts`
+
+**Interfaces:**
+- Depends: 6
+- Model: standard
+- Consumes: from Task 6 the page and its browser test.
+- Produces: nothing for another task.
+
+- [ ] **Step 1: Take over the tests and see them fail**
+
+`python3 <take.py> <brief> tests/e2e/tax.spec.ts src/modules/tax/workbook.test.ts`, then `npm test -- src/modules/tax/workbook.test.ts` and `npm run test:e2e -- tests/e2e/tax.spec.ts`. Expected: "assets of each kind, and debts" fails because the cell of the note has no `wrap`; the browser test fails at the last look at `4200 Sewa`, which shows `Omzet usaha`, the choice made before, in place of `Belum ditentukan`, which is stored. "each figure of a month stands under its own head" passes at once; step 4 proves it.
+
+Patch `tests/e2e/tax.spec.ts`:
+
+````diff
+diff --git a/tests/e2e/tax.spec.ts b/tests/e2e/tax.spec.ts
+index ce6fbfc..7f483bb 100644
+--- a/tests/e2e/tax.spec.ts
++++ b/tests/e2e/tax.spec.ts
+@@ -64,6 +64,29 @@ test('a user gives accounts their tax lines, and each file holds what is stored
+   expect(second.rows).toContainEqual(['Omzet usaha', form, 'Pendapatan', '4000', 'Pendapatan', 1500000.5])
+   expect(second.rows.flat()).not.toContain('Belum ditentukan')
+ 
++  // An account that is added on another page is in the form after the next save, which changes no line.
++  const elsewhere = await page.context().newPage()
++  await elsewhere.goto(new URL(page.url()).pathname.replace('/tax/', '/books/') + '/accounts')
++  const added = elsewhere.getByRole('form', { name: 'Tambah akun' })
++  await added.getByLabel('Kode').fill('4200')
++  await added.getByLabel('Nama').fill('Sewa')
++  await added.getByLabel('Jenis').selectOption({ label: 'Pendapatan' })
++  await added.getByRole('button').click()
++  await expect(elsewhere.getByRole('link', { name: 'Sewa' })).toBeVisible()
++  await save.click()
++  const rent = lines.getByLabel('4200 Sewa')
++  await rent.selectOption({ label: 'Omzet usaha' })
++  await save.click()
++  await expect(lines.getByText('1 akun belum memiliki pos pajak.')).toBeVisible()
++  // What is stored for it on the other page is shown, and not the choice made here before.
++  await elsewhere.goto(page.url())
++  await elsewhere.getByLabel('4200 Sewa').selectOption({ label: 'Belum ditentukan' })
++  await elsewhere.getByRole('button', { name: 'Simpan' }).click()
++  await expect(elsewhere.getByText('2 akun belum memiliki pos pajak.')).toBeVisible()
++  await save.click()
++  await expect(lines.getByText('2 akun belum memiliki pos pajak.')).toBeVisible()
++  await expect(rent.locator('option:checked')).toHaveText('Belum ditentukan')
++
+   // On a phone nothing is wider than the screen.
+   await page.setViewportSize({ width: 375, height: 812 })
+   const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+````
+
+Patch `src/modules/tax/workbook.test.ts`:
+
+````diff
+diff --git a/src/modules/tax/workbook.test.ts b/src/modules/tax/workbook.test.ts
+index 6681f78..9da218e 100644
+--- a/src/modules/tax/workbook.test.ts
++++ b/src/modules/tax/workbook.test.ts
+@@ -139,6 +139,23 @@ test('a year with nothing in it has four sheets with their tops, heads and zeros
+   expect(given(0).data[7]!.some((cell) => cell?.fontWeight)).toBe(false)
+ })
+ 
++test('each figure of a month stands under its own head', async () => {
++  const march: Month = {
++    month: 3,
++    turnover: '1.00',
++    turnoverSoFar: '2.00',
++    wages: '3.00',
++    withheld: '4.00',
++    paidOver: '5.00',
++    income: '6.00',
++    expenses: '7.00',
++    result: '8.00',
++  }
++  const sheets = await sheetsOf({ months: months.map((row) => (row.month === 3 ? march : row)) })
++  // In the order of the heads: turnover, since January, wages, withheld, paid over, income, expenses, difference.
++  expect(sheets.Months[10]).toEqual(['March', 1, 2, 3, 4, 5, 6, 7, 8])
++})
++
+ test('what is hidden and what has no line yet is said on every sheet', async () => {
+   const sheets = await sheetsOf({ hidden: 1, unassigned: { count: 2, rows: [] } })
+   for (const rows of Object.values(sheets))
+@@ -204,6 +221,8 @@ test('assets of each kind, and debts', async () => {
+     ['Not given to an asset: 1200 Piutang', null, null, 4, null, 4],
+     ['Total', null, null, null, null, 14],
+   ])
++  // Each line of a note stands on a line of its own.
++  expect(given(2).data[8][12]).toEqual({ value: 'satu\ndua', type: String, wrap: true })
+   expect(sheets.Debts.slice(7)).toEqual([
+     ['2000', 'Utang', 6],
+     [null, 'Total', 6],
+````
+
+- [ ] **Step 2: Take over the code**
+
+`python3 <take.py> <brief> src/modules/tax/components/lines-form.tsx src/modules/tax/workbook.ts`.
+
+Patch `src/modules/tax/components/lines-form.tsx`:
+
+````diff
+diff --git a/src/modules/tax/components/lines-form.tsx b/src/modules/tax/components/lines-form.tsx
+index 2f56f30..e8e78b8 100644
+--- a/src/modules/tax/components/lines-form.tsx
++++ b/src/modules/tax/components/lines-form.tsx
+@@ -36,9 +36,10 @@ export function LinesForm({ action, taxpayer, unassigned, others }: Props) {
+   const rows = [...unassigned, ...others]
+   const [changed, setChanged] = useState<Record<string, string>>({})
+   const [stored, setStored] = useState(rows)
+-  // A choice is over once another line is stored for its account, by this form or by somebody else.
+-  if (stored.some(({ id, line }) => rows.find((row) => row.id === id)?.line !== line)) {
+-    const before = new Map(stored.map(({ id, line }) => [id, line]))
++  const before = new Map(stored.map(({ id, line }) => [id, line]))
++  // A choice is over once another line is stored for its account, by this form or by somebody else. An account that has
++  // come or gone since is noticed too, or a choice on it would never be over.
++  if (rows.length !== stored.length || rows.some(({ id, line }) => before.get(id) !== line)) {
+     const still = rows.filter(({ id, line }) => id in changed && before.get(id) === line)
+     setChanged(Object.fromEntries(still.map(({ id }) => [id, changed[id]])))
+     setStored(rows)
+````
+
+Patch `src/modules/tax/workbook.ts`:
+
+````diff
+diff --git a/src/modules/tax/workbook.ts b/src/modules/tax/workbook.ts
+index 7c727a0..ca50b90 100644
+--- a/src/modules/tax/workbook.ts
++++ b/src/modules/tax/workbook.ts
+@@ -105,6 +105,7 @@ export async function workbook(file: Figures['file'], { name, country, currency,
+   const assetRow = (row: AssetRow) => {
+     const record = row.of === 'asset' ? row.record : null
+     const assessed = record?.assessed[year]
++    const notes = text(record?.notes)
+     return [
+       text(nameOf(row)),
+       text(record?.group),
+@@ -118,7 +119,7 @@ export async function workbook(file: Figures['file'], { name, country, currency,
+       text(record?.quantity && inLocale(record.quantity)),
+       text(record?.unit),
+       text(record?.country && countries.of(record.country)),
+-      text(record?.notes),
++      notes && { ...notes, wrap: true },
+     ]
+   }
+   const assets = [
+````
+
+- [ ] **Step 3: Check and commit**
+
+Run at the same time `npm test -- src/modules/tax/workbook.test.ts` and `npm run lint`, and after them, one after the other, `npx next typegen && npx tsc --noEmit` and `npm run test:e2e -- tests/e2e/tax.spec.ts`. Expected: all pass.
+
+`git add src tests && git commit -m "fix: a line chosen for an account that came later does not stay over a newer one, and a note keeps its lines (#8)"`
+
+- [ ] **Step 4: Prove the test that passed at once**
+
+| Break in `workbook.ts` | Test that must fail (`src/modules/tax/workbook.test.ts`) |
+|---|---|
+| the values of the months come in the order of `figures.toReversed()`, the heads as they are | each figure of a month stands under its own head |
