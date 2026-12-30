@@ -2,12 +2,12 @@ import { db } from '@/db/client'
 import type { DB } from '@/db/types'
 import { can, requireUser } from '@/modules/access/check'
 import { grantsToMe } from '@/modules/access/grants'
-import type { Transaction } from 'kysely'
+import { sql, type Transaction } from 'kysely'
 import { getTranslations } from 'next-intl/server'
 import 'server-only'
 import { standardChart } from './standard-chart'
 import { settingsOf } from './today'
-import { mayEnter } from './visible'
+import { currentEntries, mayEnter } from './visible'
 
 /** `error` is a key of the screen text `books`, or `denied`. */
 export type Answer = { ok: true } | { ok: false; error: string }
@@ -23,13 +23,22 @@ export async function booksOf(taxpayer: string) {
     .leftJoin('books_ledgers', 'books_ledgers.taxpayer_id', 'taxpayers.id')
     .innerJoin('users as keeper', 'keeper.id', 'taxpayers.keeper_user_id')
     .select(['taxpayers.id', 'taxpayers.name', 'households.name as household', 'country'])
-    .select('taxpayers.kind')
+    .select(['taxpayers.kind', 'taxpayers.is_self'])
     // Null while the books are not open.
     .select(['currency', 'keeper.id as keeperId', 'keeper.display_name as keeperName'])
     .where('taxpayers.id', '=', taxpayer)
     .executeTakeFirstOrThrow()
   const { zone, currency: suggestedCurrency } = settingsOf(found.country)
   return { ...found, zone, suggestedCurrency }
+}
+
+/** The year of the earliest entry, YYYY, a cancelled or hidden one too; null without entries or access. */
+export async function firstYear(taxpayer: string) {
+  if (!(await mayEnter(taxpayer))) return null
+  const { year } = await currentEntries(taxpayer)
+    .select(sql<string | null>`to_char(min(v.entry_date), 'YYYY')`.as('year'))
+    .executeTakeFirstOrThrow()
+  return year
 }
 
 /**
