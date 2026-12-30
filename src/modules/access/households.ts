@@ -1,4 +1,5 @@
 import { db } from '@/db/client'
+import { sql } from 'kysely'
 import { revalidatePath } from 'next/cache'
 import { DatabaseError } from 'pg'
 import 'server-only'
@@ -6,6 +7,7 @@ import { AccessDenied, authorize, can, filterAllowed, requireUser } from './chec
 import { writeEvent } from './events'
 import { mayGive } from './grants'
 import { guarded } from './guard'
+import type { Role } from './roles'
 import { cleanName } from './username'
 
 /** The users of the signed-in user's own household who are switched on; none when they may not see them. */
@@ -14,7 +16,7 @@ export async function ownHouseholdUsers() {
   if (!(await can('access.user.view', { household: householdId }))) return []
   return db
     .selectFrom('users')
-    .select(['id', 'username', 'display_name as name'])
+    .select(['id', 'username', 'display_name as name', sql<Role>`role`.as('role')])
     .where('household_id', '=', householdId)
     .where('switched_off_at', 'is', null)
     .orderBy('display_name')

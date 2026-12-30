@@ -7,9 +7,17 @@ import { createHash, randomBytes } from 'node:crypto'
 import { cache } from 'react'
 import 'server-only'
 import { settle } from './requests'
+import type { Role } from './roles'
 import { sessionCookie, sessionCookieOptions } from './session-cookie'
 
-export type User = { id: string; username: string; displayName: string; householdId: string; locale: Locale }
+export type User = {
+  id: string
+  username: string
+  displayName: string
+  householdId: string
+  role: Role
+  locale: Locale
+}
 
 /** What the database holds of the token of a cookie. */
 export const hashToken = (token: string) => createHash('sha256').update(token).digest()
@@ -55,6 +63,8 @@ export const currentUser = cache(async (): Promise<User | null> => {
     .innerJoin('users', 'users.id', 'sessions.user_id')
     .where('sessions.token_hash', '=', hashToken(token))
     .select(['sessions.id as session', 'users.id', 'username', 'display_name', 'household_id', 'locale'])
+    // The table allows these three only.
+    .select(sql<Role>`role`.as('role'))
     .select([
       sql<boolean>`switched_off_at is not null or last_used_at < now() - interval '30 days'`.as('ended'),
       sql<boolean>`last_used_at < now() - interval '1 hour'`.as('stale'),
@@ -74,7 +84,7 @@ export const currentUser = cache(async (): Promise<User | null> => {
       .execute()
   }
 
-  const { id, username, display_name: displayName, household_id: householdId, locale } = found
+  const { id, username, display_name: displayName, household_id: householdId, role, locale } = found
   if (!isLocale(locale)) throw new Error(`the user ${id} has an unknown language`)
-  return { id, username, displayName, householdId, locale }
+  return { id, username, displayName, householdId, role, locale }
 })

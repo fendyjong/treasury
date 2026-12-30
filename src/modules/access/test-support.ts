@@ -43,9 +43,10 @@ export async function addHousehold(parent_id: string | null = null) {
   return (await db.insertInto('households').values(household).returning('id').executeTakeFirstOrThrow()).id
 }
 
+/** An admin, unless `more` has another role. */
 export async function addUser(household_id: string, more: Partial<Insertable<Users>> = {}) {
   const username = `user-${randomBytes(4).toString('hex')}`
-  const user = { username, display_name: username, household_id, ...more }
+  const user = { username, display_name: username, household_id, role: 'admin', ...more }
   return (await db.insertInto('users').values(user).returning('id').executeTakeFirstOrThrow()).id
 }
 

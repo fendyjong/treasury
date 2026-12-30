@@ -8,8 +8,8 @@ const STEP = 30_000
 
 export type NewUser = { username: string; setupCode: string; household: string }
 
-/** A user with a setup code, in a household of their own unless one is given. */
-export async function createUser(options: { household?: string } = {}): Promise<NewUser> {
+/** A user with a setup code, in a household of their own unless one is given, and an admin unless a role is given. */
+export async function createUser(options: { household?: string; role?: string } = {}): Promise<NewUser> {
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL })
   await client.connect()
   try {
@@ -20,9 +20,9 @@ export async function createUser(options: { household?: string } = {}): Promise<
     const username = `user-${randomBytes(4).toString('hex')}`
     const setupCode = newSetupCode()
     await client.query(
-      `insert into users (username, display_name, household_id, setup_code_hash, setup_code_expires_at)
-       values ($1, $1, $2, $3, $4)`,
-      [username, household, hashSetupCode(setupCode), setupCodeExpiry()]
+      `insert into users (username, display_name, household_id, role, setup_code_hash, setup_code_expires_at)
+       values ($1, $1, $2, $3, $4, $5)`,
+      [username, household, options.role ?? 'admin', hashSetupCode(setupCode), setupCodeExpiry()]
     )
     return { username, setupCode, household }
   } finally {
