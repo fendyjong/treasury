@@ -12,7 +12,7 @@ Each taxpayer's accounts and entries, and the reports made from them.
 
 ## Rulings
 
-- When the owner of an account is not the taxpayer's keeper, both must give access before someone else can keep that account's books: the owner opens the account, the keeper the rest of the taxpayer's books. (ruled 2026-12-24, #5)
+- When the owner of an account is not the taxpayer's keeper, both must give access before someone outside the household can keep that account's books: the owner opens the account, the keeper or an admin the rest of the taxpayer's books. Inside the household an admin and a member who manages keep every account that is not private. (ruled 2026-12-24, #5; 2026-12-30, #63)
 - All bookkeeping is done through one free-form manual journal form. There are no other entry screens. (ruled 2026-12-24, #5)
 - Each taxpayer's books have one currency, set when they are opened. (ruled 2026-12-24, #5)
 - An entry can be changed or cancelled at any time, and every earlier version is kept and shown. Months are not closed. (ruled 2026-12-24, #5)

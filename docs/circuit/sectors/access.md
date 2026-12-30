@@ -14,12 +14,13 @@ Users, sign-in, households, taxpayers, and who may do what.
 - A user who is signed in nowhere during those 7 days does not see the request, loses the old sign-in when the reset is used, and gets back in by a reset of their own. The owner accepted this. (ruled 2026-12-30, #15)
 - Related people are the users of the same household, of the household it comes from, and of the households that come from either one. (ruled 2026-12-23, #11)
 - Every user belongs to exactly one household. Households form a tree that records which one comes from which, and each belongs to one country. (ruled 2026-12-23, #1, #11)
-- A user sees only what is their own unless access is given, inside a household too. One exception: a household's own documents are seen by every user of that household. (ruled 2026-12-23, #1; 2026-12-24, #20)
+- Each user of a household is an admin, a member who manages or a member who reads only. Every user reads everything of their own household except an account marked private and another person's personal documents, which only an admin also sees; a member who manages also changes it; only an admin sets roles. Outside their household a user sees only what access was given to. (ruled 2026-12-30, #58, #63)
 - Sign-in is a password plus a six-digit code from an authenticator app. A device used at least once in 30 days stays signed in; signing out ends it at once. (ruled 2026-12-23, #11)
 - A user or a household with no records can be deleted; any other is only switched off. (ruled 2026-12-23, #11)
 - Access is given by policies, down to the single action on the single kind of record, and also to a user of another household. A grant covers one taxpayer or one single record, lists its exact actions, and lasts until it is taken back or until its end date. (ruled 2026-12-23, #1, #12)
-- Only a taxpayer's keeper gives and takes back access to its books; for a private account, only its owner. Access cannot be passed on. (ruled 2026-12-23, #12)
-- Every user of a household may correct and remove that household's documents, and gives and takes back access to them. (ruled 2026-12-30, #20)
+- A taxpayer's keeper and the admins of its household give and take back access to its books; for a private account, only its owner; for a personal document, only the keeper. Access cannot be passed on. (ruled 2026-12-23, #12; 2026-12-30, #63)
+- A household's documents are corrected and removed by its admins and its members who manage; only an admin gives and takes back access to them. (ruled 2026-12-30, #63)
+- An admin makes a member an admin and gives up their own role while another able admin is there; a household's only admin who is switched off is followed as admin by their heir in the household. Every member adds the one taxpayer record that is themselves; only an admin adds another. A keeper keeps what a keeper may do, whatever their role. (ruled 2026-12-30, #63)
 
 ## How it is built
 
