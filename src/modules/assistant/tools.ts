@@ -304,8 +304,9 @@ const tools = {
     needs: ['taxpayer', 'report'],
     may: ['asOf', 'from', 'to'],
     run: async ({ taxpayer, report, ...asked }) => {
-      // The other day would come from this year, and with it a period that nobody asked for.
-      if (!asked.from !== !asked.to) return false
+      const { asOf, from, to } = asked
+      // Half a period, or a day that this report does not use: the model would believe that it got what it asked for.
+      if (report === 'balance-sheet' ? from || to : asOf || !from !== !to) return false
       const books = await openBooksOf(taxpayer)
       if (!books) return null
       const dates = reportDates(asked, books.zone)

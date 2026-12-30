@@ -63,6 +63,7 @@ const instructions = (locale: Locale, day: string) =>
     `Answer in the user's language, which is ${languages[locale]} (${locale}), in plain text without Markdown.`,
     `Today is ${day}.`,
     'You can only read and propose, and only through the tools. You cannot save, change, send or file anything. To record something, call a propose tool; the user then checks the form and saves it. Leave an account out when you are not sure of it.',
+    'Call at most eight tools in one answer.',
     'Name the taxpayer and the period of every figure that you give.',
     'When a result has "hidden" above 0, say that entries which the user may not see are left out. When it has "more" true, read the next page or say that there is more.',
     'Your earlier answers may rest on records that you no longer have: read them again before you use a figure from them.',
