@@ -45,6 +45,7 @@
 | 2 | 3 | the rules and what is written; reports and actions both call it |
 | 3 | 4, 5 | reports and actions use Task 3 and not each other |
 | 4 | 6 | the pages join everything; the browser test needs all of it |
+| 5 | 7, 8 | the sweep of review #1: rules and their tests, and pages with the documents; no file in common |
 
 ---
 
@@ -5679,3 +5680,429 @@ index a765c66..105dc93 100644
  
  test('on a phone the menu button opens the navigation', async ({ page }) => {
 ````
+
+## Sweep
+
+The findings of review #1, from amendment 4 (version 12 of the spec). The code below is given in full; every task writes its test first, sees it fail on its own assertion, and then changes the code. Tests of code that is already right prove themselves by the breaks listed. Each task runs in a worktree of its own: `npm ci` first. Every test run makes a database of its own, so test files may run at the same time in separate commands. No screen text changes. The buttons with `disabled={pending}` stay as they are (#31).
+
+### Task 7: Sweep of the rules and their tests
+
+**Files:**
+- Modify: `src/modules/access/username.ts`
+- Modify: `src/modules/books/entries.ts`
+- Modify: `src/modules/books/accounts.ts`
+- Test: `src/modules/access/username.test.ts`
+- Test: `src/modules/books/entries.test.ts`
+- Test: `src/modules/books/accounts.test.ts`
+- Test: `src/modules/books/reports.test.ts`
+- Test: `src/modules/books/visible.test.ts`
+- Test: `src/modules/books/actions.test.ts`
+
+**Interfaces:**
+- Depends: 3, 4, 5
+- Model: standard
+- Produces: `cleanText(typed: string): string` in `src/modules/access/username.ts`; no other name another file sees.
+
+- [ ] **Step 1: Write the failing tests**
+
+`username.test.ts`, two more rows in the table of `cleanName`:
+
+```ts
+  ['\0 Contoh\0 Dua \0', 'Contoh Dua'],
+  ['\0', null],
+```
+
+`entries.test.ts`, after the test "a new entry gets the next number …":
+
+```ts
+test('a NUL character is taken out of a description and a memo', async () => {
+  const fields = await fieldsOf(taxpayer, '2026-03-01', sale(), { description: '\0 Con\0toh \0' })
+  fields.lines[0].memo = '\0 tu\0nai'
+  fields.lines[1].memo = '\0'
+  expect(await saveEntry(fields)).toMatchObject({ ok: true })
+  expect(await versions()).toMatchObject([{ description: 'Contoh' }])
+  const memos = await db.selectFrom('books_lines').select('memo').orderBy('position').execute()
+  expect(memos).toEqual([{ memo: 'tunai' }, { memo: null }])
+})
+```
+
+`accounts.test.ts`: beside the other `vi.mock` lines
+
+```ts
+vi.mock('./ledger', async (original) => {
+  const ledger = await original<typeof import('./ledger')>()
+  return { ...ledger, booksOf: vi.fn(ledger.booksOf) }
+})
+```
+
+with `booksOf` added to the import from `./ledger`, and after the test "adds an account, trimmed":
+
+```ts
+test('the name of an account is stored without a NUL character', async () => {
+  expect(await add({ name: '\0Piutang\0 Lain' })).toEqual(ok)
+  expect(await stored('1300')).toMatchObject({ name: 'Piutang Lain' })
+})
+
+test('access that ends while an account is added is a refusal', async () => {
+  vi.mocked(booksOf).mockResolvedValueOnce(null)
+  expect(await add()).toEqual(refused('denied'))
+})
+```
+
+Run: `npm test -- src/modules/access/username.test.ts src/modules/books/entries.test.ts src/modules/books/accounts.test.ts`
+Expected: FAIL. The rows of `cleanName` fail on their assertion; the NUL tests of the entry and the account throw `invalid byte sequence for encoding "UTF8": 0x00`; the last one throws on destructuring null. Those throws are the defects themselves.
+
+- [ ] **Step 2: Change the code**
+
+`username.ts`:
+
+```ts
+/** A text a user typed, trimmed and without NUL characters, which the database refuses. */
+export const cleanText = (typed: string) => typed.replaceAll('\0', '').trim()
+
+/** The name of a user, a household or a taxpayer, trimmed; null when it has not 1 to 100 characters. */
+export function cleanName(typed: string) {
+  const name = cleanText(typed)
+  const length = [...name].length
+  return length >= 1 && length <= 100 ? name : null
+}
+```
+
+`entries.ts`: import `cleanText` from `@/modules/access/username`; in `readFields` the description is `const description = cleanText(typed)` and the memo `memo: cleanText(memo) || null`. After `postableAccounts`:
+
+```ts
+const postableIds = async (taxpayer: string) => new Set((await postableAccounts(taxpayer)).map(({ id }) => id))
+```
+
+and the three places that build that set (`entryOf`, `saveEntry`, `cancelEntry`) become `const postable = await postableIds(taxpayer)`. Nothing else in them changes, the order of the checks included.
+
+`accounts.ts`, the start of `addAccount`, in place of `closed` and the second `booksOf`:
+
+```ts
+  const user = await requireUser()
+  const books = await booksOf(taxpayer)
+  if (!books) return refused('denied')
+  if (!books.currency) return refused('notOpened')
+  const { keeperId } = books
+  if (!(await can('books.account.create', { taxpayer }))) return refused('denied')
+```
+
+`closed` stays imported: `onAccount` uses it.
+
+Run the command of step 1 again. Expected: PASS.
+
+- [ ] **Step 3: The tests of code that is already right**
+
+`reports.test.ts`: declare `let owner: string` and take `owner` from `openBooksOfKeeper()` too, import `addPrivateCash`, and add before the test on the time of the household:
+
+```ts
+test('each column of the combined view says how many entries its report leaves out', async () => {
+  await openBooks(await addTaxpayerOf(keeper, household, 'Warung Contoh'), 'IDR')
+  await addPrivateCash(taxpayer, owner)
+  await addGrant({ to_user_id: owner, given_by: keeper, taxpayer_id: taxpayer }, [
+    'books.account.post',
+    'books.account.view',
+    'books.entry.create',
+  ])
+  await signInAs(owner)
+  await enter(taxpayer, '2026-03-01', [
+    ['1900', 5],
+    ['4000', -5],
+  ])
+  await signInAs(keeper)
+  const [{ columns }] = await combined('profit-loss', { ...year, asOf: year.to })
+  expect(columns.map(({ name, hidden }) => [name, hidden])).toEqual([
+    ['Toko Contoh', 1],
+    ['Warung Contoh', 0],
+  ])
+})
+```
+
+`visible.test.ts`, after "a hidden entry without cash is not counted under the cash flow":
+
+```ts
+test('a report counts what is hidden up to its last day, and the cash flow only what has cash', async () => {
+  await enter(taxpayer, '2026-03-01', [
+    ['1000', 5],
+    ['4000', -5],
+  ])
+  await enter(taxpayer, '2026-03-02', [
+    ['5000', 5],
+    ['2000', -5],
+  ])
+  await enter(taxpayer, '2027-01-01', [
+    ['1000', 5],
+    ['4000', -5],
+  ])
+  await db.deleteFrom('access_grants').where('to_user_id', '=', other).execute()
+  await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, ['books.report.view'])
+  await signInAs(other)
+  const dates = { ...year, asOf: year.to }
+  expect(await hiddenFrom('cash-flow', taxpayer, dates)).toBe(1)
+  expect(await hiddenFrom('profit-loss', taxpayer, dates)).toBe(2)
+  expect(await hiddenFrom('balance-sheet', taxpayer, dates)).toBe(2)
+})
+```
+
+`actions.test.ts`:
+
+- the line on `currency: 'x'` expects `.toEqual({ ok: false, error: 'open.currencyInvalid' })`;
+- in "the owner gives access to a private account …" the `give()` that succeeds is `give({ endsOn: '2999-12-31' })`, `grants` also selects ``sql<string>`ends_on::text`.as('ends_on')`` (import `sql` from `kysely`), and the expected grant has `ends_on: '2999-12-31'`;
+- a new test after "the forms of an account read their fields …":
+
+```ts
+test('an account that is not cash has the group its form names, and an archived one is used again', async () => {
+  const stored = () =>
+    db
+      .selectFrom('books_accounts')
+      .select(['is_cash', 'flow', 'archived_at'])
+      .where('code', '=', '1300')
+      .executeTakeFirstOrThrow()
+  const fields = { taxpayer, code: '1300', name: 'Piutang Lain', type: 'asset', flow: 'financing' }
+  expect(await actions.addAccount(null, formOf(fields))).toEqual({ ok: true })
+  expect(await stored()).toEqual({ is_cash: false, flow: 'financing', archived_at: null })
+  const account = await accountId(taxpayer, '1300')
+  const changed = { taxpayer, account, code: '1300', name: 'Piutang Lain', flow: 'investing' }
+  expect(await actions.changeAccount(null, formOf(changed))).toEqual({ ok: true })
+  expect(await stored()).toMatchObject({ flow: 'investing' })
+
+  await expect(save({ account: [cash, account] })).rejects.toThrow('redirect to')
+  await expect(actions.removeAccount(null, formOf({ taxpayer, account }))).rejects.toThrow('redirect to')
+  expect((await stored()).archived_at).not.toBeNull()
+  vi.mocked(refresh).mockClear()
+  expect(await actions.unarchiveAccount(null, formOf({ taxpayer, account }))).toEqual({ ok: true })
+  expect((await stored()).archived_at).toBeNull()
+  expect(refresh).toHaveBeenCalledTimes(1)
+})
+```
+
+Run: `npm test -- src/modules/books/reports.test.ts src/modules/books/visible.test.ts src/modules/books/actions.test.ts`
+Expected: PASS.
+
+- [ ] **Step 4: Types, lint, all tests of the two modules, commit**
+
+At the same time, each with its exit code: `npx next typegen && npx tsc --noEmit`, `npm run lint`, `npm test -- src/modules/books`, `npm test -- src/modules/access`. Expected: all pass. Commit the files of this task with the subject `fix: the sweep of the rules of the books (#5)`.
+
+- [ ] **Step 5: Prove the tests of step 3**
+
+After the commit, one at a time, each put back with `git checkout -- <file>`; each must fail on an assertion:
+
+- `src/modules/books/reports.ts`: `hidden: await hiddenFrom(report, id, dates)` becomes `hidden: 0`; run `reports.test.ts`
+- `src/modules/books/reports.ts`: `hiddenCount({ taxpayer, to, cashOnly: true })` becomes `hiddenCount({ taxpayer, to })`, then `hiddenCount({ taxpayer, cashOnly: true })`; run `visible.test.ts`
+- `src/modules/books/reports.ts`: `hiddenCount({ taxpayer, from, to })` becomes `hiddenCount({ taxpayer, from })`; run `visible.test.ts`
+- `src/modules/books/ledger.ts`: `refused('open.currencyInvalid')` becomes `refused('denied')`; run `actions.test.ts`
+- `src/modules/books/actions.ts`: `endsOn: text(form, 'endsOn')` becomes `endsOn: ''`; `flow: text(form, 'flow')` becomes `flow: 'operating'`; the body of `unarchiveAccount` calls `accounts.removeAccount`; run `actions.test.ts` after each
+
+### Task 8: Sweep of the pages, the forms and the documents
+
+**Files:**
+- Create: `src/components/ui/grant-list.tsx`
+- Modify: `src/app/(app)/households/taxpayers/[id]/access/page.tsx`
+- Modify: `src/app/(app)/books/[taxpayer]/accounts/[account]/page.tsx`
+- Modify: `src/app/(app)/books/[taxpayer]/accounts/page.tsx`
+- Modify: `src/modules/books/components/account-form.tsx`
+- Modify: `src/modules/books/components/period-form.tsx`
+- Modify: `src/modules/access/check.ts`
+- Modify: `docs/development.md`
+- Modify: `docs/circuit/sectors/access.md`
+- Test: `src/app/(app)/books/books.test.tsx`
+- Test: `src/app/(app)/households/taxpayers/[id]/access/page.test.tsx`
+- Test: `tests/e2e/books.spec.ts`
+
+**Interfaces:**
+- Depends: 2, 5, 6
+- Model: standard
+- Produces: `GrantList({ grants, action, hidden })` in `src/components/ui/grant-list.tsx`. `AddAccountForm` keeps its props.
+
+- [ ] **Step 1: Write the failing browser test**
+
+At the end of `tests/e2e/books.spec.ts`. The choice of an owner shows only after a click, so it is tested here and not in the page test.
+
+```ts
+test('a user who may only add accounts gets an empty form after each, and may own a cash account', async ({
+  page,
+  browser,
+}) => {
+  const keeper = await createUser()
+  const friend = await createUser({ household: keeper.household })
+  const other = await browser.newContext()
+  const theirs = await other.newPage()
+  await setUpAndSignIn(page, keeper)
+  await setUpAndSignIn(theirs, friend)
+  await page.goto('/households')
+  const add = page.getByRole('form', { name: 'Tambah wajib pajak' })
+  await add.getByLabel('Nama').fill('Toko Contoh')
+  await add.getByRole('button').click()
+  await page.getByRole('link', { name: 'Akses: Toko Contoh' }).click()
+  const access = page.getByRole('form', { name: 'Beri akses' })
+  await access.getByLabel('Nama pengguna').fill(friend.username)
+  await access.getByRole('checkbox', { name: 'Tambah akun' }).click()
+  await access.getByRole('button', { name: 'Simpan' }).click()
+  const given = page.getByRole('listitem').filter({ hasText: `(${friend.username})` })
+  await expect(given).toContainText('Tambah akun')
+  await page.goto('/books')
+  await page.getByRole('link', { name: 'Toko Contoh' }).click()
+  await page.getByRole('button', { name: 'Buka', exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Daftar akun' })).toBeVisible()
+
+  await theirs.goto('/books')
+  await theirs.getByRole('link', { name: 'Toko Contoh' }).click()
+  await theirs.getByRole('link', { name: 'Daftar akun' }).click()
+  const form = theirs.getByRole('form', { name: 'Tambah akun' })
+  await form.getByLabel('Kode').fill('2100')
+  await form.getByLabel('Nama').fill('Utang Lain')
+  await form.getByLabel('Jenis').selectOption({ label: 'Kewajiban' })
+  await form.getByRole('button').click()
+  // They may not see the new account, so the empty form is the only sign that it was added.
+  await expect(form.getByLabel('Kode')).toHaveValue('')
+  await expect(form.getByLabel('Nama')).toHaveValue('')
+  await expect(form.getByLabel('Jenis').locator('option:checked')).toHaveText('Aset')
+
+  await form.getByLabel('Kode').fill('1910')
+  await form.getByLabel('Nama').fill('Kas Titipan')
+  await form.getByRole('checkbox', { name: 'Kas atau bank' }).click()
+  await expect(form.getByLabel('Pemilik').locator('option')).toHaveText([keeper.username, friend.username])
+  await form.getByLabel('Pemilik').selectOption({ label: friend.username })
+  await form.getByRole('button').click()
+  await expect(theirs.getByRole('row').filter({ hasText: 'Kas Titipan' })).toContainText('Pribadi')
+  await other.close()
+})
+```
+
+Run: `npm run test:e2e -- tests/e2e/books.spec.ts`
+Expected: the new test FAILS at the first `toHaveValue('')`, which still holds `2100`.
+
+- [ ] **Step 2: The form empties itself**
+
+`account-form.tsx`: the present `AddAccountForm` is renamed `AddAccountFields`, is not exported and loses nothing else; above `type AddProps` nothing changes. After it:
+
+```tsx
+/** Adds an account. The form starts again, empty, after each one it adds; a refusal keeps what was typed. */
+export function AddAccountForm({ action, ...props }: AddProps) {
+  const [added, setAdded] = useState(0)
+  const adding: FormAction = async (previous, form) => {
+    const answer = await action(previous, form)
+    if (answer.ok) setAdded((count) => count + 1)
+    return answer
+  }
+
+  return <AddAccountFields key={added} action={adding} {...props} />
+}
+```
+
+`accounts/page.tsx`: the comment about the key and the `key` go: `<AddAccountForm action={addAccount} taxpayer={taxpayer} owners={owners} />`.
+
+Run the command of step 1 again. Expected: 3 tests pass.
+
+- [ ] **Step 3: One list of grants**
+
+`src/components/ui/grant-list.tsx`:
+
+```tsx
+import { Strong, Text } from '@/components/catalyst/text'
+import type { GrantRow } from '@/modules/access/grants'
+import { useTranslations } from 'next-intl'
+import type { ComponentProps } from 'react'
+import { GrantLines } from './grant-lines'
+import { TakeBackButton } from './take-back-button'
+
+type Props = { grants: GrantRow[] } & Pick<ComponentProps<typeof TakeBackButton>, 'action' | 'hidden'>
+
+/** Who has access, what each grant allows, and a button to take it back. */
+export function GrantList({ grants, action, hidden }: Props) {
+  const t = useTranslations('access.grants')
+  if (grants.length === 0) return <Text>{t('none')}</Text>
+
+  return (
+    <ul className="max-w-md space-y-6">
+      {grants.map((grant) => (
+        <li key={grant.id} className="space-y-2">
+          <Text>
+            <Strong>{grant.holder.displayName}</Strong> ({grant.holder.username})
+          </Text>
+          <GrantLines grant={grant} />
+          <TakeBackButton
+            grantId={grant.id}
+            action={action}
+            hidden={hidden}
+            label={`${t('takeBack')}: ${grant.holder.displayName}`}
+          />
+        </li>
+      ))}
+    </ul>
+  )
+}
+```
+
+The account's page renders `<GrantList grants={grants} action={takeBackAccountGrant} hidden={hidden} />` and the access page `<GrantList grants={grants} action={takeBackTaxpayerGrant} hidden={{}} />`, each in place of its "none" text and its `<ul>`. Imports that are no longer used go. The test files of both pages already pin the text for none, the holder, what a grant allows and the button's label; change `page.test.tsx` only if it cannot pass otherwise, and then say why.
+
+- [ ] **Step 4: The page tests and the name**
+
+`books.test.tsx`: import `saveEntry` from `@/modules/books/entries` and `fieldsOf` from `@/modules/books/test-support`. The title "the list of accounts has a form for whoever may add one, which asks for an owner when there is a choice" becomes "the list of accounts has a form for whoever may add one": the second half is tested in the browser. Add:
+
+```ts
+test('what touches a private account is counted, named hidden, and linked for nobody else', async () => {
+  const cash = await accountId(taxpayer, '1000')
+  await addPrivateCash(taxpayer, owner)
+  await give(owner, [
+    'books.account.post',
+    'books.account.view',
+    'books.entry.create',
+    'books.entry.edit',
+    'books.entry.view',
+  ])
+  await signInAs(owner)
+  const transfer = await enter(taxpayer, '2026-03-01', [
+    ['1000', 7],
+    ['1900', -7],
+  ])
+  const moved = await enter(taxpayer, '2026-03-02', [
+    ['1900', 5],
+    ['4000', -5],
+  ])
+  const lines: [string, number][] = [
+    ['1000', 5],
+    ['4000', -5],
+  ]
+  await saveEntry(await fieldsOf(taxpayer, '2026-03-02', lines, { entry: moved, version: 1 }))
+  await signInAs(keeper)
+
+  expect(await combined({ asOf: '2026-12-31' })).toContain('1 entry is not shown')
+  const page = await entryPage(moved)
+  expect(page).toContain('This version touches an account you may not see.')
+  expect(page).not.toContain('Kas Siti')
+  const ledger = await account(cash)
+  contains(ledger, ['IDR 7.00', `/entries/${moved}`])
+  expect(ledger).not.toContain(`/entries/${transfer}`)
+})
+```
+
+`period-form.tsx`: `to_` becomes `linkTo`, in its three places.
+
+Run: `npm test -- "src/app/(app)"`. Expected: PASS.
+
+- [ ] **Step 5: The documents**
+
+`src/modules/access/check.ts`, the end of the comment on `Resource`: "Only when the taxpayer itself is the subject may the taxpayer's id come from there, because it is the thing checked." Wrapped at 120 characters.
+
+`docs/circuit/sectors/access.md`, the first line of "How it is built": after "never decides access itself." comes "One exception: only the owner of a cash account says whether it is private, which `books` compares itself, because no grant can give that away." and the line ends `(#5, #11)`.
+
+`docs/development.md`, wrapped at 120 characters:
+- in the sentence on a record's own screen, "and the list from `grantsOf`, each grant with `GrantLines` and a `TakeBackButton`, whose `label` says whose access it ends." becomes "and `GrantList`, filled from `grantsOf`, which shows each grant with `GrantLines` and a `TakeBackButton`, whose `label` says whose access it ends."
+- after "an async server component is called and awaited first." comes "A page with async components inside is rendered with `prerenderToNodeStream` of `react-dom/static`, which waits for them."
+
+Run: `python3 <plugin>/scripts/circuit.py check` with the path the dispatch names. Expected: ok.
+
+- [ ] **Step 6: Types, lint, tests, commit**
+
+At the same time, each with its exit code: `npx next typegen && npx tsc --noEmit`, `npm run lint`, `npm test -- "src/app/(app)"`, `npm test -- src/components`. Then `npm run test:e2e`. Expected: all pass, 10 browser tests. Commit the files of this task with the subject `fix: the sweep of the pages of the books (#5, #32)`.
+
+- [ ] **Step 7: Prove the page tests**
+
+After the commit, one at a time, each put back with `git checkout -- <file>`; each must fail on an assertion of the new page test, with `npm test -- "src/app/(app)/books"`:
+
+- `src/app/(app)/books/household/page.tsx`: `<Hidden count={hidden} />` removed
+- `src/app/(app)/books/[taxpayer]/entries/[entry]/page.tsx`: `<Text>{t('entry.versionHidden')}</Text>` becomes `null`
+- `src/app/(app)/books/[taxpayer]/accounts/[account]/page.tsx`: `visible && maySeeEntries` becomes `maySeeEntries`
+
+And in the browser test, once: `owners.length > 1` in `account-form.tsx` becomes `owners.length > 2`; `npm run test:e2e -- tests/e2e/books.spec.ts` fails at `Pemilik`.
