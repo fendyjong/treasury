@@ -14,7 +14,7 @@
 ## Global Constraints
 
 - Spec check: 1 mismatches the code settles, 0 decisions, at b652143
-- Spec mismatch: the spec lists the files of #5 it edits (§1) without the hook that every form of the books uses; the code has that hook give a refusal only words from the namespace `books` (src/modules/books/components/use-form-action.ts:22), and the asset form needs its own; the plan follows the code: the hook takes an optional function for the words, and is not copied.
+- Spec mismatch: the spec lists the files of #5 it edits (§1) without the hook that sends every form of the books; the code has that hook give a refusal only words from the namespace `books` (src/modules/books/components/use-form-action.ts:22), and the asset form needs the hook with its own words; the plan follows the code's rule that what a second part needs moves to `src/components/ui/` and is not copied (docs/circuit/sectors/platform.md:23): the hook moves there, and the books keep a small one that adds their words, so no form of the books changes.
 - The repository is public: invented examples only. No real name, figure or path of a private file in code, tests, commits or reports.
 - No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`.
 - An amount is `numeric(18,2)` in the database, text in the code, and added as `BigInt` hundredths; never a floating-point number. The one exception: an assessed value is text in the database too, inside `data`. The compiler's target has no BigInt literals, so it is `BigInt(0)` and not `0n`.
@@ -85,7 +85,7 @@ Expected: the first fails because `keyFor` is no function; the second names the 
 
 Run the command of step 1 again, with `src/i18n/messages.test.ts src/modules/books/schema.test.ts` added. Expected: all pass.
 
-- [ ] **Step 3: Compare ten texts with the spec's §7 by eye, then types and lint**
+- [ ] **Step 3: Types and lint**
 
 Run at the same time: `npx next typegen && npx tsc --noEmit`, and `npm run lint`. Expected: both exit 0.
 
@@ -1777,7 +1777,7 @@ const BOOKKEEPER = [
 const give = (...given: string[]) => addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, given)
 
 test('a new asset is made with the entry, as its version 1, by the rules of its fields', async () => {
-  const entry = await enterWith(taxpayer, '2026-03-01', purchase({ ...fresh, group: 'Tidak ditanya' }))
+  const entry = await enterWith(taxpayer, '2026-03-01', purchase(fresh))
   const [id, none] = await kept(entry)
   expect(none).toBeNull()
   const made = (await assetsOf(taxpayer)).find((one) => one.id === id)!
@@ -1967,6 +1967,7 @@ index a1357b2..dc208c2 100644
 
 **Files:**
 - Create: `src/components/ui/asset-fields.tsx`
+- Create: `src/components/ui/use-form-action.ts`
 - Test: `src/modules/assets/actions.test.ts`
 - Create: `src/modules/assets/actions.ts`
 - Create: `src/modules/assets/components/asset-form.tsx`
@@ -1976,7 +1977,7 @@ index a1357b2..dc208c2 100644
 - Depends: 3
 - Model: standard
 - Consumes: `saveAsset`, `AssetAnswer` and `TextField` from Task 3.
-- Produces: `AssetFields` and its type `AssetFieldValues` (`name`, `year`, `documentType`, `documentNumber`, `quantity`, `unit`, `country`, `notes`) in `src/components/ui/asset-fields.tsx`; `AssetForm` with `action`, `asset`, `version`, `values`, `groups`, `statuses`, `currentYear`; the server action `saveAsset(previous, form)`; `useFormAction(action, textOf?)`.
+- Produces: `AssetFields` and its type `AssetFieldValues` (`name`, `year`, `documentType`, `documentNumber`, `quantity`, `unit`, `country`, `notes`) in `src/components/ui/asset-fields.tsx`; `AssetForm` with `action`, `asset`, `version`, `values`, `groups`, `statuses`, `currentYear`; the server action `saveAsset(previous, form)`; `useFormAction(action, textOf)` in `src/components/ui/use-form-action.ts`, which `src/modules/books/components/use-form-action.ts` wraps with the words of the books, its own `useFormAction(action)` and `FormAction` unchanged for its forms.
 
 - [ ] **Step 1: Take over the test and see it fail**
 
@@ -1987,9 +1988,9 @@ Expected: FAIL, `./actions` is missing.
 
 - [ ] **Step 2: Take over the rest and run**
 
-`python3 <take.py> <brief> src/modules/assets/actions.ts src/modules/assets/components/asset-form.tsx src/components/ui/asset-fields.tsx src/modules/books/components/use-form-action.ts`
+`python3 <take.py> <brief> src/modules/assets/actions.ts src/modules/assets/components/asset-form.tsx src/components/ui/asset-fields.tsx src/components/ui/use-form-action.ts src/modules/books/components/use-form-action.ts`
 
-Run at the same time: `npm test -- src/modules/assets/actions.test.ts src/i18n`, `npx next typegen && npx tsc --noEmit`, `npm run lint`. Expected: all pass. The forms themselves are tested on their pages, in Tasks 7 and 8.
+Run at the same time: `npm test -- src/modules/assets/actions.test.ts src/i18n "src/app/(app)/books"`, `npx next typegen && npx tsc --noEmit`, `npm run lint`. Expected: all pass. The forms themselves are tested on their pages, in Tasks 7 and 8.
 
 - [ ] **Step 3: Commit**
 
@@ -2065,6 +2066,38 @@ export function AssetFields({ values, onChange, open }: Props) {
       </details>
     </div>
   )
+}
+`````
+
+File `src/components/ui/use-form-action.ts`:
+
+`````ts
+'use client'
+
+import { useTranslations } from 'next-intl'
+import { startTransition, useActionState, type FormEvent } from 'react'
+
+type Refusal = { ok: false; error: string }
+
+/**
+ * A form's action with its refusal in words, which `textOf` gives for every refusal but `denied`. The form is sent from
+ * `onSubmit`, because React empties a form after each action it runs itself, a refused one too, and what was typed has to
+ * stay.
+ */
+export function useFormAction<T extends { ok: true } | Refusal>(
+  action: (previous: T | null, form: FormData) => Promise<T>,
+  textOf: (refusal: Extract<T, Refusal>) => string
+) {
+  const t = useTranslations('access')
+  const [answer, submit, pending] = useActionState<T | null, FormData>(action, null)
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    startTransition(() => submit(form))
+  }
+  const refused = answer && !answer.ok ? (answer as Extract<T, Refusal>) : undefined
+  const refusal = refused && (refused.error === 'denied' ? t('denied') : textOf(refused))
+  return { form: { action: submit, onSubmit }, pending, refusal }
 }
 `````
 
@@ -2151,7 +2184,7 @@ import { Textarea } from '@/components/catalyst/textarea'
 import { AssetFields } from '@/components/ui/asset-fields'
 import { FormError } from '@/components/ui/form-error'
 import { PendingButton } from '@/components/ui/pending-button'
-import { useFormAction } from '@/modules/books/components/use-form-action'
+import { useFormAction } from '@/components/ui/use-form-action'
 import { useTranslations } from 'next-intl'
 import { useId, useState } from 'react'
 import type { AssetAnswer, TextField } from '../assets'
@@ -2276,43 +2309,37 @@ Patch `src/modules/books/components/use-form-action.ts`:
 
 `````diff
 diff --git a/src/modules/books/components/use-form-action.ts b/src/modules/books/components/use-form-action.ts
-index 0e40ccb..f8b0929 100644
+index 0e40ccb..b92cbe0 100644
 --- a/src/modules/books/components/use-form-action.ts
 +++ b/src/modules/books/components/use-form-action.ts
-@@ -4,21 +4,28 @@ import { useTranslations } from 'next-intl'
- import { startTransition, useActionState, type FormEvent } from 'react'
+@@ -1,24 +1,13 @@
+ 'use client'
+ 
++import { useFormAction as useForm } from '@/components/ui/use-form-action'
+ import { useTranslations } from 'next-intl'
+-import { startTransition, useActionState, type FormEvent } from 'react'
  import type { Answer } from '../ledger'
  
--export type FormAction = (previous: Answer | null, form: FormData) => Promise<Answer>
-+type Refusal = { ok: false; error: string }
-+type ActionOf<T> = (previous: T | null, form: FormData) => Promise<T>
-+export type FormAction = ActionOf<Answer>
+ export type FormAction = (previous: Answer | null, form: FormData) => Promise<Answer>
  
- /**
-  * A form's action with its refusal in words. The form is sent from `onSubmit`, because React empties a form after each
+-/**
+- * A form's action with its refusal in words. The form is sent from `onSubmit`, because React empties a form after each
 - * action it runs itself, a refused one too, and what was typed has to stay.
-+ * action it runs itself, a refused one too, and what was typed has to stay. Another part than the books gives the words of
-+ * its own refusals.
-  */
--export function useFormAction(action: FormAction) {
-+export function useFormAction<T extends { ok: true } | Refusal = Answer>(
-+  action: ActionOf<T>,
-+  textOf?: (refusal: Extract<T, Refusal>) => string
-+) {
-   const t = useTranslations()
+- */
++/** The action of a form of the books, with its refusal in the words of the books. */
+ export function useFormAction(action: FormAction) {
+-  const t = useTranslations()
 -  const [answer, submit, pending] = useActionState(action, null)
-+  const [answer, submit, pending] = useActionState<T | null, FormData>(action, null)
-   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
-     event.preventDefault()
-     const form = new FormData(event.currentTarget)
-     startTransition(() => submit(form))
-   }
+-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+-    event.preventDefault()
+-    const form = new FormData(event.currentTarget)
+-    startTransition(() => submit(form))
+-  }
 -  const refusal =
 -    answer && !answer.ok ? t(answer.error === 'denied' ? 'access.denied' : `books.${answer.error}`) : undefined
-+  const refused = answer && !answer.ok ? (answer as Extract<T, Refusal>) : undefined
-+  const own = textOf ?? (({ error }) => t(`books.${error}`))
-+  const refusal = refused && (refused.error === 'denied' ? t('access.denied') : own(refused))
-   return { form: { action: submit, onSubmit }, pending, refusal }
+-  return { form: { action: submit, onSubmit }, pending, refusal }
++  const t = useTranslations('books')
++  return useForm(action, ({ error }) => t(error))
  }
 `````
 
