@@ -61,6 +61,10 @@ How to run treasury for real is in [operations.md](operations.md).
   wraps its body in `guarded`, and a page returns `<Denied />` when `can` is false. A caller loads the record itself and
   takes `taxpayer` or `household`, `owner`, `private` and `id` from the stored row, never from a form or an address. A
   part declares its actions in `access_actions`, by its own migration.
+- What a user may do in their own household goes by their role, `admin`, `manager` or `reader`, in
+  `src/modules/access/decide.ts`. Under a taxpayer it goes by the action's name: one that ends in `.view` is for every
+  user of the household, any other for those who manage and for admins, so a new part names its actions that way. An
+  action about the household itself is listed there with its roles. Outside their household a user has what grants give.
 - An action with the scope `taxpayer` can be given to another user, and so can one with the scope `household` that is about
   one record of a household. Each needs its texts in the part's screen text: `actions.<word>.title`, the heading of its
   kind, and `actions.<word>.<verb>`, where `<word>` is the action's second word: `account` for `books.account.post`. A
@@ -88,8 +92,10 @@ How to run treasury for real is in [operations.md](operations.md).
 
 - Database tests share one database and run one file after another. A test file that writes to it empties the tables
   before each test, with `resetDatabase()` from `src/db/test-reset.ts`. `src/modules/access/test-support.ts` stands in for
-  Next.js's cookies, headers and redirect, and adds households, users, taxpayers and grants. `resetDatabase()` keeps
-  `access_actions`, so a test that inserts invented actions there takes them out again in `afterAll`.
+  Next.js's cookies, headers and redirect, and adds households, users, taxpayers and grants. `addUser` makes an admin
+  unless the test gives a `role`: a user who must be refused has `role: 'reader'` or is of another household.
+  `resetDatabase()` keeps `access_actions`, so a test that inserts invented actions there takes them out again in
+  `afterAll`.
 - A test that stores files makes a temporary folder and sets `FILES_DIR` to it with `vi.stubEnv`: the settings file's
   folder is the development one. The bytes of a sample are made in the test.
 - Vitest runs without a browser's DOM, and no library for one is added. A component's test renders it to a string with

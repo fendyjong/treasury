@@ -1,5 +1,5 @@
 import { loadMessages } from '@/i18n/messages'
-import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
+import { addGrant, addTaxpayerOf, addUser, signInAs } from '@/modules/access/test-support'
 import { saveAsset } from '@/modules/assets/assets'
 import { makeAsset, tamper } from '@/modules/assets/test-support'
 import { openBooks } from '@/modules/books/ledger'
@@ -115,6 +115,19 @@ test('a taxpayer without an asset sees so, one without open books that they are 
   expect(await page(asset, empty)).toContain('The books are not open yet.')
   await openBooks(empty, 'IDR')
   expect(await list({}, empty)).toContain('No assets yet.')
+})
+
+test('of the household, whoever only reads sees an asset without a form, and whoever manages has the forms', async () => {
+  await bought()
+  await signInAs(await addUser(household, { role: 'reader' }))
+  expect(await assets()).toContain('Toko Contoh')
+  expect(await list({ year: '2022' })).toContain('IDR 100.00')
+  const seen = await page()
+  expect(seen).toContain('Tanah Contoh')
+  for (const absent of ['<form', '<button', 'type="file"']) expect(seen).not.toContain(absent)
+  await signInAs(await addUser(household, { role: 'manager' }))
+  const managed = await page()
+  for (const text of ['<form', 'type="file"']) expect(managed).toContain(text)
 })
 
 test('an asset under another taxpayer, one the user may not view, and an id that is none are denied', async () => {

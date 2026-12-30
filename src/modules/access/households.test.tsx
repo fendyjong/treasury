@@ -30,7 +30,7 @@ beforeEach(async () => {
   newBrowser()
   household = await addHousehold(await addHousehold())
   budi = await addUser(household, { display_name: 'Budi Contoh' })
-  siti = await addUser(household, { display_name: 'Siti Contoh' })
+  siti = await addUser(household, { display_name: 'Siti Contoh', role: 'reader' })
   await signInAs(budi)
 })
 
@@ -61,9 +61,11 @@ const taxpayers = () =>
 const events = () => db.selectFrom('access_events').select(['kind', 'actor_user_id', 'detail']).orderBy('id').execute()
 const denied = { ok: false, error: 'denied' }
 
-test('without a grant, shows the household, its users and only the taxpayers the user keeps', async () => {
+test('shows the household, its users and its taxpayers, and nothing of another household', async () => {
   await addTaxpayerOf(budi, household, 'Toko Contoh')
-  await addTaxpayerOf(siti, household, 'Rahasia Contoh')
+  await addTaxpayerOf(siti, household, 'Warung Contoh')
+  const elsewhere = await addHousehold()
+  await addTaxpayerOf(await addUser(elsewhere), elsewhere, 'Rahasia Contoh')
   await addUser(household, { display_name: 'Tidak Aktif', switched_off_at: new Date() })
   await addUser(await addHousehold(), { display_name: 'Orang Lain' })
 
@@ -74,6 +76,7 @@ test('without a grant, shows the household, its users and only the taxpayers the
     'Budi Contoh',
     'Siti Contoh',
     'Toko Contoh',
+    'Warung Contoh',
     'This is me',
   ]) {
     expect(html).toContain(text)
@@ -133,9 +136,10 @@ test('links to the access page of each taxpayer the user keeps', async () => {
 })
 
 test('a user of the household who may only view a taxpayer sees it without the form to rename it', async () => {
-  const other = await addTaxpayerOf(siti, household, 'Warung Contoh')
+  const other = await addTaxpayerOf(budi, household, 'Warung Contoh')
+  await signInAs(siti)
   expect(await page()).not.toContain('Given to you')
-  await addGrant({ to_user_id: budi, given_by: siti, taxpayer_id: other }, ['access.taxpayer.view'])
+  await addGrant({ to_user_id: siti, given_by: budi, taxpayer_id: other }, ['access.taxpayer.view'])
   const html = await page()
   // In the list of the household, and under "Given to you".
   expect(html.match(/>Warung Contoh</g)).toHaveLength(2)
@@ -201,15 +205,22 @@ test('a second record of oneself and an unknown kind are denied, and nothing is 
   expect(await events()).toHaveLength(1)
 })
 
-test('without a grant, renames a taxpayer the user keeps and no other', async () => {
-  const own = await addTaxpayerOf(budi, household, 'Lama')
-  const other = await addTaxpayerOf(siti, household, 'Rahasia Contoh')
+test('without a grant, a member renames a taxpayer they keep and no other, and an admin each of the household', async () => {
+  const own = await addTaxpayerOf(siti, household, 'Lama')
+  const other = await addTaxpayerOf(budi, household, 'Rahasia Contoh')
+  await db.updateTable('users').set({ role: 'manager' }).where('id', '=', siti).execute()
+  await signInAs(siti)
   // The event holds the id as it is stored, also when the form spells it in capital letters.
   expect(await rename(own.toUpperCase(), ' Baru ')).toEqual({ ok: true })
   for (const id of [other, randomUUID(), 'x', '']) expect(await rename(id, 'Baru')).toEqual(denied)
 
   expect((await taxpayers()).map(({ name }) => name)).toEqual(['Baru', 'Rahasia Contoh'])
-  expect(await events()).toEqual([{ kind: 'taxpayer_renamed', actor_user_id: budi, detail: { taxpayer: own } }])
+  expect(await events()).toEqual([{ kind: 'taxpayer_renamed', actor_user_id: siti, detail: { taxpayer: own } }])
+
+  await signInAs(budi)
+  expect(await rename(own, 'Lagi')).toEqual({ ok: true })
+  const elsewhere = await addHousehold()
+  expect(await rename(await addTaxpayerOf(await addUser(elsewhere), elsewhere), 'Baru')).toEqual(denied)
 })
 
 test.each(['   ', 'x'.repeat(101)])('the name %j is refused', async (name) => {

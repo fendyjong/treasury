@@ -1,5 +1,5 @@
 import { loadMessages } from '@/i18n/messages'
-import { addGrant, addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
+import { addGrant, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { makeAsset } from '@/modules/assets/test-support'
 import { removeAccount } from '@/modules/books/accounts'
 import { cancelEntry, saveEntry } from '@/modules/books/entries'
@@ -254,6 +254,33 @@ test('the page of an entry shows its versions, and the form with the current one
   const seen = await entryPage(entry)
   expect(seen).toContain('Version 1, Budi Contoh')
   expect(seen).not.toContain('<form')
+})
+
+test('of the household, whoever only reads sees the books without a form, and whoever manages has the forms', async () => {
+  const entry = await sale()
+  const cash = await accountId(taxpayer, '1000')
+  const secret = await addPrivateCash(taxpayer, owner)
+  const pages = async () => Promise.all([books(), accounts(), entryPage(entry), account(cash), newEntry()])
+  await signInAs(await addUser(household, { role: 'reader' }))
+  expect(await list()).toContain('Toko Contoh')
+  const [journal, all, one, its, added] = await pages()
+  expect(journal).toContain('IDR 5.00')
+  expect(journal).not.toContain('/entries/new')
+  for (const page of [all, one, its]) expect(page).toContain('Cash')
+  expect(all).not.toContain('Kas Siti')
+  for (const page of [all, one]) expect(page).not.toContain('<form')
+  // The one that chooses the dates.
+  expect(its.match(/<form/g)).toHaveLength(1)
+  expect(added).toContain(DENIED)
+  expect(await account(secret)).toContain(DENIED)
+
+  await signInAs(await addUser(household, { role: 'manager' }))
+  const [journalToo, allToo, oneToo, , addedToo] = await pages()
+  expect(journalToo).toContain('/entries/new')
+  expect(allToo).toContain('aria-label="Add account"')
+  contains(oneToo, ['>Save<', 'Cancel entry'])
+  expect(addedToo).toContain('<form')
+  expect(await account(secret)).toContain(DENIED)
 })
 
 test('the list of accounts has a form for whoever may add one', async () => {

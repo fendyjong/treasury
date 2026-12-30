@@ -170,7 +170,7 @@ test('files: a wrong one does not stop the others, a removal asks first, and who
   browser,
 }) => {
   const keeper = await createUser()
-  const friend = await createUser({ household: keeper.household })
+  const friend = await createUser()
   const others = await browser.newContext()
   const theirs = await others.newPage()
   await setUpAndSignIn(theirs, friend)

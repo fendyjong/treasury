@@ -120,7 +120,7 @@ export async function addAccount(
         is_cash,
         flow: is_cash ? 'operating' : fields.flow,
         owner_user_id: is_cash ? owner : null,
-        // The keeper's grants would open it otherwise, and only its owner may do that.
+        // The household and the keeper's grants would open it otherwise, and only its owner may do that.
         private: is_cash && owner !== keeperId,
       })
       .execute()

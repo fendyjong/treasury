@@ -184,14 +184,16 @@ test('an heir who is switched off at that moment is passed over', async () => {
   expect(await keeperOf(shop)).toBe(jauh)
 })
 
-test('within the household a taxpayer is handed over at once, and the old keeper no longer sees it', async () => {
+test('within the household a taxpayer is handed over at once, and the old keeper keeps what their role gives', async () => {
+  await db.updateTable('users').set({ role: 'reader' }).where('id', '=', budi).execute()
   const shop = await addTaxpayerOf(budi, household)
   await db.updateTable('taxpayers').set({ is_self: true }).execute()
   await addGrant({ to_user_id: jauh, given_by: budi, taxpayer_id: shop }, ['access.taxpayer.view'])
   // The id is stored in lower case, also when the form spells it in capitals.
   expect(await handOver(shop.toUpperCase(), ' Siti ', false)).toEqual(atOnce)
   expect(await taxpayer(shop)).toEqual({ keeper: siti, household, is_self: false })
-  expect(await can('access.taxpayer.view', { taxpayer: shop })).toBe(false)
+  expect(await can('access.taxpayer.view', { taxpayer: shop })).toBe(true)
+  expect(await can('books.entry.create', { taxpayer: shop })).toBe(false)
   expect(await requests()).toEqual([])
   expect(await events('taxpayer_handed_over')).toEqual([
     { actor: budi, subject: siti, detail: { taxpayer: shop, from: budi } },
