@@ -112,18 +112,34 @@ export async function giveAccess(input: {
   const ends_on = input.endsOn || null
   if (ends_on && !isDayToCome(ends_on)) return refused('grants.endInPast')
 
+  const wanted = {
+    to_user_id: holder.id,
+    taxpayer_id: typeof of === 'string' ? of : null,
+    household_id: typeof of === 'string' ? null : of.household,
+    record_kind: record?.kind ?? null,
+    record_id: record?.id ?? null,
+    given_by: giver.id,
+    ends_on,
+  }
   await db.transaction().execute(async (trx) => {
+    const alike = await trx
+      .selectFrom('access_grants')
+      .select(itsActions.as('actions'))
+      .where('to_user_id', '=', wanted.to_user_id)
+      .where('taxpayer_id', 'is not distinct from', wanted.taxpayer_id)
+      .where('household_id', 'is not distinct from', wanted.household_id)
+      .where('record_kind', 'is not distinct from', wanted.record_kind)
+      .where('record_id', 'is not distinct from', wanted.record_id)
+      .where('given_by', '=', wanted.given_by)
+      .where(endsOnText, 'is not distinct from', wanted.ends_on)
+      .where(isLive)
+      .execute()
+    // A second equal grant would stay in force when the first is taken back.
+    const asked = [...actions].sort().join()
+    if (alike.some((grant) => [...grant.actions].sort().join() === asked)) return
     const grant = await trx
       .insertInto('access_grants')
-      .values({
-        to_user_id: holder.id,
-        ...(typeof of === 'string' ? { taxpayer_id: of } : { household_id: of.household }),
-        record_kind: record?.kind,
-        record_id: record?.id,
-        record_label: record?.label,
-        given_by: giver.id,
-        ends_on,
-      })
+      .values({ ...wanted, record_label: record?.label })
       .returning(['id', 'taxpayer_id', 'household_id', 'record_kind', 'record_id'])
       .executeTakeFirstOrThrow()
     await trx
