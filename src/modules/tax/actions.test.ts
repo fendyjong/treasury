@@ -89,10 +89,15 @@ test('a choice that is not allowed stores nothing, not even the ones beside it',
     expect([bad, await send([good, bad])]).toEqual([bad, denied])
 
   // A line without its account, or the other way round.
-  const form = new FormData()
-  form.set('taxpayer', taxpayer)
-  form.append('account', good[0])
-  expect(await setTaxLines(null, form)).toEqual(denied)
+  for (const [name, value] of [
+    ['account', good[0]],
+    ['line', good[1]],
+  ]) {
+    const form = new FormData()
+    form.set('taxpayer', taxpayer)
+    form.append(name, value)
+    expect(await setTaxLines(null, form)).toEqual(denied)
+  }
   expect(await stored()).toEqual([])
   expect(refresh).not.toHaveBeenCalled()
 })

@@ -19,6 +19,23 @@ test('each type of account has its lines, and a cash account only the one that l
   expect(keysFor('asset', true)).toEqual(['notForTax'])
 })
 
+test('each line names its part of the form, in the words of the form', () => {
+  expect(Object.fromEntries(lines.map(({ key, form }) => [key, form]))).toEqual({
+    employment: 'Lampiran 1: Penghasilan neto dalam negeri dari pekerjaan',
+    turnover: 'Lampiran 3B: Rekapitulasi peredaran bruto (PPh final)',
+    otherIncome: 'Lampiran 3A-4: Penghasilan neto dalam negeri lainnya',
+    finalIncome: 'Lampiran 2: Penghasilan yang dikenakan PPh bersifat final',
+    exemptIncome: 'Lampiran 2: Penghasilan yang tidak termasuk objek pajak',
+    foreignIncome: 'Lampiran 2: Penghasilan neto luar negeri',
+    wages: 'SPT Masa PPh Pasal 21/26: penghasilan bruto',
+    businessCost: null,
+    deduction: 'Lampiran 5: Pengurang penghasilan neto',
+    taxCredit: 'Lampiran 1: Daftar bukti pemotongan/pemungutan PPh',
+    withheld: 'SPT Masa PPh Pasal 21/26: PPh yang dipotong',
+    notForTax: null,
+  })
+})
+
 test('a stored line that does not fit the account counts as none', () => {
   const line = (type: (typeof types)[number], tax_line: string | null, is_cash = false) =>
     lineOf(lines, { type, tax_line, is_cash })
