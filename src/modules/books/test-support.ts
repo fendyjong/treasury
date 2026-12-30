@@ -8,18 +8,22 @@ import { openBooks } from './ledger'
 // For `vi.mock('next-intl/server', …)`.
 export { getLocale, getTranslations } from '@/i18n/test-support'
 
-/** A household with a keeper, who is signed in, two more users, and a taxpayer with open books in rupiah. */
+/**
+ * A household with a keeper, who is signed in, and a taxpayer with open books in rupiah; and two users of another
+ * household, who have only what is given to them.
+ */
 export async function openBooksOfKeeper() {
   await resetDatabase()
   newBrowser()
   const household = await addHousehold()
   const keeper = await addUser(household, { username: 'budi', display_name: 'Budi Contoh' })
-  const owner = await addUser(household, { username: 'siti', display_name: 'Siti Contoh' })
-  const other = await addUser(household, { username: 'wati', display_name: 'Wati Contoh' })
+  const elsewhere = await addHousehold()
+  const owner = await addUser(elsewhere, { username: 'siti', display_name: 'Siti Contoh' })
+  const other = await addUser(elsewhere, { username: 'wati', display_name: 'Wati Contoh' })
   const taxpayer = await addTaxpayerOf(keeper, household, 'Toko Contoh')
   await signInAs(keeper)
   await openBooks(taxpayer, 'IDR')
-  return { household, keeper, owner, other, taxpayer }
+  return { household, elsewhere, keeper, owner, other, taxpayer }
 }
 
 /** The id of an account by its code. */

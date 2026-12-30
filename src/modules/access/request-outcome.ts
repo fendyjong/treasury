@@ -1,7 +1,7 @@
 /** How a request that waits for approval stands. A rule without a database: `requests.ts` reads what it needs. */
 export type Outcome = 'done' | 'refused' | 'objected' | 'withdrawn' | 'lapsed'
 
-/** One of the people asked. `able`: switched on, with a password, now. */
+/** One of the people asked. `able`: switched on, with a password, now, and for a join still of the household joined. */
 export type Asked = { answer: 'approve' | 'refuse' | null; able: boolean }
 
 export type RequestState = {

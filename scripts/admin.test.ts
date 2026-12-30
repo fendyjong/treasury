@@ -32,7 +32,12 @@ test('init creates the first household and its user, prints a setup code, and wo
   const [household] = await db.selectFrom('households').selectAll().execute()
   expect(household).toMatchObject({ name: 'Rumah Contoh', country: 'ID', parent_id: null })
   const [user] = await users()
-  expect(user).toMatchObject({ username: 'budi', display_name: 'Budi Contoh', household_id: household.id })
+  expect(user).toMatchObject({
+    username: 'budi',
+    display_name: 'Budi Contoh',
+    household_id: household.id,
+    role: 'admin',
+  })
   expect(user.password_hash).toBeNull()
 
   const [code] = stdout.match(/\w{4}-\w{4}-\w{4}/)!

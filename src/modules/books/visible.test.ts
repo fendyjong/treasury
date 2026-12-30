@@ -24,13 +24,14 @@ const EVERYTHING = [
   'books.report.view',
 ]
 
+let household: string
 let keeper: string
 let owner: string
 let other: string
 let taxpayer: string
 
 beforeEach(async () => {
-  ;({ keeper, owner, other, taxpayer } = await openBooksOfKeeper())
+  ;({ household, keeper, owner, other, taxpayer } = await openBooksOfKeeper())
   await addPrivateCash(taxpayer, owner)
   for (const user of [owner, other])
     await addGrant({ to_user_id: user, given_by: keeper, taxpayer_id: taxpayer }, EVERYTHING)
@@ -247,6 +248,8 @@ test('a private account passes to the successor of its owner, who finds the book
   await signInAs(other)
   expect(await viewable()).toContain(account)
 
+  // Somebody of the same household may propose to switch the owner off.
+  await db.updateTable('users').set({ household_id: household }).where('id', '=', owner).execute()
   const heir = await addAbleUser(await addHousehold())
   await db.updateTable('users').set({ password_hash: 'set' }).where('id', 'in', [keeper, owner]).execute()
   await db.updateTable('users').set({ successor_user_id: heir }).where('id', '=', owner).execute()

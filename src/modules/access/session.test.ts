@@ -14,7 +14,7 @@ beforeEach(async () => {
   await resetDatabase()
   newBrowser()
   household = await addHousehold()
-  user = await addUser(household, { username: 'budi', display_name: 'Budi Contoh', locale: 'en' })
+  user = await addUser(household, { username: 'budi', display_name: 'Budi Contoh', role: 'manager', locale: 'en' })
 })
 
 const sessions = () => db.selectFrom('sessions').selectAll().execute()
@@ -33,6 +33,7 @@ test('finds the user by the cookie, whose token is stored only as its hash', asy
     username: 'budi',
     displayName: 'Budi Contoh',
     householdId: household,
+    role: 'manager',
     locale: 'en',
   })
   const [session] = await sessions()

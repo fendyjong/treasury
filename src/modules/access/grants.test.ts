@@ -38,7 +38,7 @@ afterAll(async () => {
 })
 
 let household: string
-let users: Record<'keeper' | 'owner' | 'member' | 'stranger', string>
+let users: Record<'keeper' | 'admin' | 'owner' | 'member' | 'stranger', string>
 let taxpayer: string
 
 beforeEach(async () => {
@@ -46,9 +46,11 @@ beforeEach(async () => {
   newBrowser()
   household = await addHousehold()
   users = {
-    keeper: await addUser(household, { username: 'budi', display_name: 'Budi Contoh' }),
-    owner: await addUser(household, { username: 'siti', display_name: 'Siti Contoh' }),
-    member: await addUser(household, { username: 'wati', display_name: 'Wati Contoh' }),
+    // The keeper only reads by their role, so what they may give comes from keeping.
+    keeper: await addUser(household, { username: 'budi', display_name: 'Budi Contoh', role: 'reader' }),
+    admin: await addUser(household, { username: 'rini', display_name: 'Rini Contoh', role: 'admin' }),
+    owner: await addUser(household, { username: 'siti', display_name: 'Siti Contoh', role: 'manager' }),
+    member: await addUser(household, { username: 'wati', display_name: 'Wati Contoh', role: 'manager' }),
     stranger: await addUser(await addHousehold(), { username: 'joko', display_name: 'Joko Contoh' }),
   }
   taxpayer = await addTaxpayerOf(users.keeper, household, 'Toko Contoh')
@@ -84,23 +86,26 @@ const actionsOf = async (grant: string) => {
   return rows.map(({ action }) => action).sort()
 }
 
-test('who may give: the keeper, and for a private record its owner alone', async () => {
+test('who may give: the keeper and an admin, for a private record its owner alone, for a personal document the keeper', async () => {
   const answers = async (record?: RecordRef) => {
     const may = []
-    for (const who of ['keeper', 'owner', 'member', 'stranger'] as const) {
+    for (const who of ['keeper', 'admin', 'owner', 'member', 'stranger'] as const) {
       await as(who)
       if (await mayGive(taxpayer, record)) may.push(who)
     }
     return may
   }
-  expect(await answers()).toEqual(['keeper'])
-  expect(await answers(account())).toEqual(['keeper'])
+  expect(await answers()).toEqual(['keeper', 'admin'])
+  expect(await answers(account())).toEqual(['keeper', 'admin'])
+  expect(await answers(account({ kind: 'documents.personal', owner: undefined }))).toEqual(['keeper'])
   expect(await answers(account({ private: true }))).toEqual(['owner'])
   // Without an owner nobody keeps it private.
-  expect(await answers(account({ private: true, owner: undefined }))).toEqual(['keeper'])
+  expect(await answers(account({ private: true, owner: undefined }))).toEqual(['keeper', 'admin'])
 })
 
 test('nobody may give access to what is no taxpayer', async () => {
+  await as('admin')
+  expect(await mayGive(taxpayer.toUpperCase())).toBe(true)
   await as('keeper')
   expect(await mayGive(taxpayer.toUpperCase())).toBe(true)
   for (const id of ['', 'x', `${taxpayer}x`, randomUUID()]) {
@@ -113,9 +118,13 @@ test('nobody may give access to what is no taxpayer', async () => {
 test('offers the taxpayer actions, and for a record those of its kind that need no new record, of either scope', async () => {
   await as('member')
   // Other parts declare their own beside these.
-  const offered = (await offeredActions()).filter((name) => /^(access|test)\./.test(name))
+  const offered = (await offeredActions(taxpayer)).filter((name) => /^(access|test)\./.test(name))
   expect(offered).toEqual([EDIT, VIEW, ...invented])
-  expect(await offeredActions(account())).toEqual(['test.account.close', 'test.account.post', 'test.account.view'])
+  expect(await offeredActions(taxpayer, account())).toEqual([
+    'test.account.close',
+    'test.account.post',
+    'test.account.view',
+  ])
 })
 
 test('gives access: the grant, its actions and the event', async () => {
@@ -375,6 +384,7 @@ test('lists live grants only, newest first, to whoever may give them and to thei
     actions: [EDIT, VIEW],
     endsOn: utcDay(0),
     givenAt: expect.any(Date),
+    mayTakeBack: true,
   })
   expect(ids(await grantsOf(taxpayer, record))).toEqual([onRecord])
   expect(await grantsOf(taxpayer, account())).toEqual([])
@@ -441,7 +451,7 @@ test('removing grants waits for no second connection', async () => {
 test('nobody signed in is sent to the sign-in page', async () => {
   for (const ask of [
     () => mayGive(taxpayer),
-    () => offeredActions(),
+    () => offeredActions(taxpayer),
     () => giveAccess({ toUsername: 'joko', taxpayer, actions: [VIEW] }),
     () => takeBack(randomUUID()),
     () => grantsOf(taxpayer),
@@ -450,23 +460,80 @@ test('nobody signed in is sent to the sign-in page', async () => {
     await expect(ask()).rejects.toThrow('redirect to /sign-in')
 })
 
+describe('an admin who is not the keeper', () => {
+  const SEE = 'documents.personal.view'
+  const personal = () => ({ kind: 'documents.personal', id: randomUUID(), label: 'Paspor' })
+  const kept = (actions: string[], more: object = {}) =>
+    addGrant({ to_user_id: users.stranger, given_by: users.keeper, taxpayer_id: taxpayer, ...more }, actions)
+
+  test('gives access to a taxpayer of the household and takes it back', async () => {
+    await as('admin')
+    expect(await giveAccess({ toUsername: 'joko', taxpayer, actions: [VIEW] })).toEqual(done)
+    const [grant] = await grantsOf(taxpayer)
+    expect(grant).toMatchObject({ giver: { username: 'rini' }, actions: [VIEW], mayTakeBack: true })
+    expect(await takeBack(grant.id)).toEqual(done)
+    // Also what the keeper gave.
+    expect(await takeBack(await kept([VIEW]))).toEqual(done)
+    expect(await grantsOf(taxpayer)).toEqual([])
+  })
+
+  test('is not offered the actions of personal documents and cannot give one', async () => {
+    const offered = async () =>
+      (await offeredActions(taxpayer)).filter((name) => name.startsWith('documents.personal.'))
+    await as('admin')
+    expect(await offered()).toEqual([])
+    const give = (more: object) => giveAccess({ toUsername: 'joko', taxpayer, actions: [VIEW, SEE], ...more })
+    expect(await give({})).toEqual(refused('denied'))
+    expect(await give({ record: personal(), actions: [SEE] })).toEqual(refused('denied'))
+    expect(await stored()).toEqual([])
+    await as('keeper')
+    expect(await offered()).toHaveLength(4)
+    expect(await give({})).toEqual(done)
+    expect(await give({ record: personal(), actions: [SEE] })).toEqual(done)
+  })
+
+  test('sees and cannot take back a grant that opens personal documents', async () => {
+    const document = personal()
+    const whole = await kept([VIEW, SEE])
+    const one = await kept([SEE], { record_kind: document.kind, record_id: document.id })
+    await as('admin')
+    expect(await grantsOf(taxpayer)).toMatchObject([{ id: whole, mayTakeBack: false }])
+    expect(await grantsOf(taxpayer, document)).toEqual([])
+    expect(await takeBack(whole)).toEqual(refused('denied'))
+    expect(await takeBack(one, document)).toEqual(refused('denied'))
+    await as('keeper')
+    expect(await grantsOf(taxpayer)).toMatchObject([{ id: whole, mayTakeBack: true }])
+    expect(await takeBack(whole)).toEqual(done)
+    expect(await takeBack(one, document)).toEqual(done)
+  })
+
+  test('has no say over a taxpayer of another household', async () => {
+    const elsewhere = await addTaxpayerOf(users.stranger, await addHousehold())
+    await as('admin')
+    expect(await mayGive(elsewhere)).toBe(false)
+    expect(await giveAccess({ toUsername: 'wati', taxpayer: elsewhere, actions: [VIEW] })).toEqual(refused('denied'))
+  })
+})
+
 describe('a record of a household', () => {
   const VIEW_DOCUMENT = 'documents.household.view'
   const document = () => ({ kind: 'documents.household', id: randomUUID(), label: 'Household register' })
   const of = () => ({ household })
 
-  test('each user of the household gives access, for one record only', async () => {
+  test('an admin of the household gives access, for one record only', async () => {
     const record = document()
-    for (const who of ['keeper', 'owner', 'member'] as const) {
+    for (const who of ['keeper', 'member', 'stranger'] as const) {
       await as(who)
-      expect(await mayGive(of(), record)).toBe(true)
-      expect(await mayGive({ household: household.toUpperCase() }, record)).toBe(true)
-      expect(await mayGive(of())).toBe(false)
-      expect(await grantsOf(of())).toEqual([])
+      expect(await mayGive(of(), record)).toBe(false)
+      expect(await giveAccess({ toUsername: 'siti', taxpayer: of(), record, actions: [VIEW_DOCUMENT] })).toEqual(
+        refused('denied')
+      )
     }
-    await as('stranger')
-    expect(await mayGive(of(), record)).toBe(false)
-    await as('member')
+    await as('admin')
+    expect(await mayGive(of(), record)).toBe(true)
+    expect(await mayGive({ household: household.toUpperCase() }, record)).toBe(true)
+    expect(await mayGive(of())).toBe(false)
+    expect(await grantsOf(of())).toEqual([])
     expect(await mayGive({ household: 'x' }, record)).toBe(false)
     expect(await giveAccess({ toUsername: 'joko', taxpayer: of(), actions: [VIEW_DOCUMENT] })).toEqual(
       refused('denied')
@@ -476,13 +543,13 @@ describe('a record of a household', () => {
 
   test('gives access and takes it back, and the events name the household', async () => {
     const record = document()
-    await as('member')
+    await as('admin')
     const given = { toUsername: 'joko', taxpayer: of(), record, actions: [VIEW_DOCUMENT] }
     expect(await giveAccess(given)).toEqual(done)
     const [grant] = await grantsOf(of(), record)
     expect(grant).toMatchObject({
       holder: { username: 'joko' },
-      giver: { username: 'wati' },
+      giver: { username: 'rini' },
       taxpayer: null,
       household: { id: household, name: 'Rumah Contoh' },
       record,
@@ -491,11 +558,14 @@ describe('a record of a household', () => {
     expect(await grantsOf(of(), document())).toEqual([])
 
     await as('stranger')
-    expect(await grantsToMe()).toEqual([grant])
+    expect(await grantsToMe()).toEqual([{ ...grant, mayTakeBack: false }])
     expect(await can(VIEW_DOCUMENT, { household, id: record.id })).toBe(true)
     expect(await takeBack(grant.id, record)).toEqual(refused('denied'))
     expect(await grantsOf(of(), record)).toEqual([])
-    // Another user of the household than the one who gave it.
+    await as('member')
+    expect(await takeBack(grant.id, record)).toEqual(refused('denied'))
+    // Another admin of the household than the one who gave it.
+    await db.updateTable('users').set({ role: 'admin' }).where('id', '=', users.owner).execute()
     await as('owner')
     expect(await takeBack(grant.id)).toEqual(refused('denied'))
     expect(await takeBack(grant.id, document())).toEqual(refused('denied'))
@@ -505,7 +575,7 @@ describe('a record of a household', () => {
     expect(await events()).toEqual([
       {
         kind: 'grant_given',
-        actor: users.member,
+        actor: users.admin,
         subject: users.stranger,
         detail: { ...detail, actions: [VIEW_DOCUMENT] },
       },
@@ -520,11 +590,11 @@ describe('a record of a household', () => {
 
   test('the same access given twice is one grant, and one of another household or kind is not the same', async () => {
     const record = document()
-    const near = { to_user_id: users.stranger, given_by: users.member, record_id: record.id }
+    const near = { to_user_id: users.stranger, given_by: users.admin, record_id: record.id }
     await addGrant({ ...near, household_id: await addHousehold(), record_kind: record.kind }, [VIEW_DOCUMENT])
     await addGrant({ ...near, household_id: household, record_kind: 'documents.personal' }, [VIEW_DOCUMENT])
 
-    await as('member')
+    await as('admin')
     const given = { toUsername: 'joko', taxpayer: of(), record, actions: [VIEW_DOCUMENT] }
     expect(await giveAccess(given)).toEqual(done)
     expect(await stored()).toHaveLength(3)
@@ -533,14 +603,28 @@ describe('a record of a household', () => {
     expect(await events()).toHaveLength(1)
   })
 
-  test('refuses a user of the same household, who has every right already, and any other action', async () => {
-    await as('member')
-    const give = (toUsername: string, action: string) =>
-      giveAccess({ toUsername, taxpayer: of(), record: document(), actions: [action] })
-    expect(await give('siti', VIEW_DOCUMENT)).toEqual(refused('grants.hasAlready'))
-    expect(await give('wati', VIEW_DOCUMENT)).toEqual(refused('grants.self'))
+  test('refuses a user of the same household whose role gives all of it already, and any other action', async () => {
+    await as('admin')
+    const give = (toUsername: string, ...actions: string[]) =>
+      giveAccess({ toUsername, taxpayer: of(), record: document(), actions })
+    const EDIT_DOCUMENT = 'documents.household.edit'
+    expect(await give('siti', VIEW_DOCUMENT, EDIT_DOCUMENT)).toEqual(refused('grants.hasAlready'))
+    // The keeper only reads.
+    expect(await give('budi', VIEW_DOCUMENT)).toEqual(refused('grants.hasAlready'))
+    expect(await give('rini', VIEW_DOCUMENT)).toEqual(refused('grants.self'))
     for (const action of ['documents.household.create', 'documents.personal.view', 'access.household.view', VIEW])
       expect(await give('joko', action)).toEqual(refused('denied'))
     expect(await stored()).toEqual([])
+  })
+
+  test('a user who only reads can be given the right to change one record', async () => {
+    const record = document()
+    const change = 'documents.household.edit'
+    await as('admin')
+    const actions = [VIEW_DOCUMENT, change]
+    expect(await giveAccess({ toUsername: 'budi', taxpayer: of(), record, actions })).toEqual(done)
+    await as('keeper')
+    expect(await can(change, { household, id: record.id })).toBe(true)
+    expect(await can(change, { household, id: randomUUID() })).toBe(false)
   })
 })

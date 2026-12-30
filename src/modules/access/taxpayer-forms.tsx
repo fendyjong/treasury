@@ -18,7 +18,10 @@ function Refusal({ answer }: { answer: TaxpayerAnswer }) {
   return <FormError text={answer.error === 'denied' ? t('denied') : t('taxpayers.nameLength')} />
 }
 
-export function AddTaxpayerForm({ action, offerSelf }: { action: Action; offerSelf: boolean }) {
+type AddProps = { action: Action; offerSelf: boolean; onlySelf: boolean }
+
+/** `onlySelf`: the user adds the record that is themselves and no other, so the form asks for the name alone. */
+export function AddTaxpayerForm({ action, offerSelf, onlySelf }: AddProps) {
   const t = useTranslations('access.taxpayers')
   const [answer, submit, pending] = useActionState(action, null)
 
@@ -28,18 +31,27 @@ export function AddTaxpayerForm({ action, offerSelf }: { action: Action; offerSe
         <Label>{t('name')}</Label>
         <Input name="name" required />
       </Field>
-      <Field>
-        <Label>{t('kind')}</Label>
-        <Select name="kind">
-          <option value="person">{t('person')}</option>
-          <option value="business">{t('business')}</option>
-        </Select>
-      </Field>
-      {offerSelf && (
-        <CheckboxField>
-          <Checkbox name="isSelf" />
-          <Label>{t('isSelf')}</Label>
-        </CheckboxField>
+      {onlySelf ? (
+        <>
+          <input type="hidden" name="kind" value="person" />
+          <input type="hidden" name="isSelf" value="on" />
+        </>
+      ) : (
+        <>
+          <Field>
+            <Label>{t('kind')}</Label>
+            <Select name="kind">
+              <option value="person">{t('person')}</option>
+              <option value="business">{t('business')}</option>
+            </Select>
+          </Field>
+          {offerSelf && (
+            <CheckboxField>
+              <Checkbox name="isSelf" />
+              <Label>{t('isSelf')}</Label>
+            </CheckboxField>
+          )}
+        </>
       )}
       <Refusal answer={answer} />
       <PendingButton pending={pending}>{t('add')}</PendingButton>

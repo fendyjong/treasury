@@ -17,7 +17,7 @@ export default async function TaxpayerAccessPage({ params }: { params: Promise<{
 
   const t = await getTranslations('access')
   const grants = await grantsOf(id)
-  const { users, groups } = await grantFormData()
+  const { users, groups } = await grantFormData(id)
 
   return (
     <>

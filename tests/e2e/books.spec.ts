@@ -174,7 +174,8 @@ test('a user who may only add accounts gets an empty form after each, and may ow
   browser,
 }) => {
   const keeper = await createUser()
-  const friend = await createUser({ household: keeper.household })
+  // Of another household: a member of this one would see every account.
+  const friend = await createUser()
   const other = await browser.newContext()
   const theirs = await other.newPage()
   await setUpAndSignIn(page, keeper)
