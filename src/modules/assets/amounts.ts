@@ -10,6 +10,8 @@ import 'server-only'
 
 export type AssetLine = {
   asset: string
+  /** The id of the account the line is on. */
+  account: string
   entry: string
   number: number
   date: string
@@ -32,7 +34,7 @@ export async function assetLines(taxpayer: string): Promise<AssetLine[] | null> 
   if (!(await can('assets.asset.view', { taxpayer }))) return null
   if (!(await can('books.report.view', { taxpayer })) && !(await can('books.entry.view', { taxpayer }))) return null
   return (await visibleLines(taxpayer))
-    .select(['e.id as entry', 'e.number', 'v.description', 'l.memo'])
+    .select(['e.id as entry', 'e.number', 'v.description', 'l.memo', 'a.id as account'])
     .select([
       sql<string>`l.asset_id`.as('asset'),
       sql<string>`v.entry_date::text`.as('date'),
