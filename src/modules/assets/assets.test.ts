@@ -1,5 +1,5 @@
 import { db } from '@/db/client'
-import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
+import { addGrant, addTaxpayerOf, connectionsWait, signInAs } from '@/modules/access/test-support'
 import { openBooksOfKeeper } from '@/modules/books/test-support'
 import { today } from '@/modules/books/today'
 import { sql } from 'kysely'
@@ -163,7 +163,15 @@ test('a stale save and one with a wrong field store nothing', async () => {
 })
 
 test('two saves at once: the second is stale', async () => {
-  const answers = await Promise.all([save(1, { notes: 'b' }), save(1, { notes: 'c' })])
+  // Holds both up, or the first is stored before the second begins.
+  const saving = await db.transaction().execute(async (trx) => {
+    await trx.selectFrom('assets').select('id').where('id', '=', asset).forUpdate().execute()
+    const both = Promise.allSettled([save(1, { notes: 'b' }), save(1, { notes: 'c' })])
+    await connectionsWait(2)
+    // In an object, or the transaction would wait for the answers that wait for the transaction.
+    return { both }
+  })
+  const answers = (await saving.both).map((one) => (one.status === 'fulfilled' ? one.value : one.reason))
   expect(answers).toContainEqual({ ok: true })
   expect(answers).toContainEqual({ ok: false, error: 'asset.stale' })
   expect(await checkChain(asset)).toBeNull()
