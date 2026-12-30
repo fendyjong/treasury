@@ -72,8 +72,8 @@ type Tool = {
   description: string
   needs: Name[]
   may: Name[]
-  /** Null when there is nothing that the user may see. */
-  run: (input: Input) => Promise<Found | null>
+  /** Null when there is nothing that the user may see, and false for an input that only the tool can tell is wrong. */
+  run: (input: Input) => Promise<Found | null | false>
 }
 
 /** Ties the input of `run` to the names in `needs` and `may`, which `inputOf` checks. */
@@ -81,7 +81,7 @@ const tool = <Needs extends Name = never, May extends Name = never>(made: {
   description: string
   needs?: Needs[]
   may?: May[]
-  run: (input: Pick<Values, Needs> & Partial<Pick<Values, May>>) => Promise<Found | null>
+  run: (input: Pick<Values, Needs> & Partial<Pick<Values, May>>) => Promise<Found | null | false>
 }): Tool => ({ needs: [], may: [], ...made, run: made.run as Tool['run'] })
 
 /** The books of a taxpayer that the signed-in user may enter and that are open, or null. */
@@ -241,10 +241,12 @@ const tools = {
   }),
   report: tool({
     description:
-      'Gives a balance sheet, whose total of equity includes resultSoFar, a profit and loss statement or a cash-flow report of one taxpayer, with how many entries are hidden from the user; the input is the taxpayer, the report and, when wanted, the day of a balance sheet, today without it, or the first and last day of the others, this year without them.',
+      'Gives a balance sheet, whose total of equity includes resultSoFar, a profit and loss statement or a cash-flow report of one taxpayer, with how many entries are hidden from the user; the input is the taxpayer, the report and, when wanted, the day of a balance sheet, today without it, or both the first and the last day of the others, this year without them.',
     needs: ['taxpayer', 'report'],
     may: ['asOf', 'from', 'to'],
     run: async ({ taxpayer, report, ...asked }) => {
+      // The other day would come from this year, and with it a period that nobody asked for.
+      if (!asked.from !== !asked.to) return false
       const books = await openBooksOf(taxpayer)
       if (!books) return null
       const dates = reportDates(asked, books.zone)
@@ -254,16 +256,18 @@ const tools = {
   }),
   asset_list: tool({
     description:
-      'Lists what one taxpayer owned at the end of a year, with the cost and the amount of each asset when the user may see figures, and the names of its other assets; the input is the taxpayer and the year.',
+      'Lists what one taxpayer owned at the end of a year, with the cost and the amount of each asset when the user may see figures, and the names of its other assets; the input is the taxpayer and the year, from 1900 to this one.',
     needs: ['taxpayer', 'year'],
     run: async ({ taxpayer, year: asked }) => {
       if (!(await openBooksOf(taxpayer))) return null
       const owner = await ownerOf(taxpayer)
       if (!owner) return null
       const year = listYear(asked, today(owner.zone))
+      // The page takes another year in place of one that it does not know.
+      if (year !== asked) return false
       const { amounts, others: rest } = await assetList(taxpayer, year)
       const others = rest.map(nameOf)
-      if (!amounts) return { sent: { year, amounts, others }, used: { year } }
+      if (!amounts) return { sent: { year, amounts, others } }
       return {
         sent: {
           year,
@@ -280,7 +284,6 @@ const tools = {
           hidden: amounts.hidden,
           others,
         },
-        used: { year },
       }
     },
   }),
@@ -339,9 +342,11 @@ export type Read = { tool: ToolName; input: Input }
  * something was read: not for a wrong input, and not where there is nothing that the user may see.
  */
 export async function callTool(name: unknown, written: unknown): Promise<{ sent: object; read?: Read }> {
+  const wrong = { sent: { error: 'wrong input' } }
   const input = isTool(name) ? inputOf(tools[name], written) : null
-  if (!isTool(name) || !input) return { sent: { error: 'wrong input' } }
+  if (!isTool(name) || !input) return wrong
   const found = await tools[name].run(input)
+  if (found === false) return wrong
   // The same for what is not allowed and for what is not there.
   if (!found) return { sent: { error: 'nothing to see' } }
   return { sent: found.sent, read: { tool: name, input: { ...input, ...found.used } } }
