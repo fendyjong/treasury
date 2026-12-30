@@ -9,12 +9,12 @@
 
 **Tech Stack:** Next.js 16.5.3, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/90#issuecomment-8223995249 (version 3, with Amendment 1)
+**Spec:** https://github.com/fendyjong/treasury/issues/90#issuecomment-8223995249 (version 4, with Amendments 1 and 2)
 
 ## Global Constraints
 
 - Spec check: 1 mismatches the code settles, 0 decisions, at 222a9dd
-- Spec mismatch: the spec says that the browser is signed out with `clearCookies()`; the code has a proxy that sends the session cookie again with every GET answer, so one still on its way puts it back (src/proxy.ts:12); the plan follows the code and opens a browser context that never had a cookie.
+- Spec mismatch: the spec says that the browser is signed out with `clearCookies()`; the code has a proxy that sends the session cookie again with every GET answer, so one still on its way puts it back (src/proxy.ts:12); the plan follows the code and opens a page of its own with `browser.newPage()`, which never had a cookie (Amendment 2).
 - `AppLayout` returns the page alone right after `const user = await currentUser()` when `user` is null: no menu, no backup line, no notices. The comment above gains the reason: the answer to a redirect carries what the layout rendered.
 - `account={user && …}` becomes `account={<SignedInAs … />}`.
 - This adds nothing to what protects a page: every page under the sidebar still calls `requireUser` first.
@@ -47,7 +47,7 @@ Append to the end of `tests/e2e/shell.spec.ts`, after an empty line:
 ```ts
 test('somebody signed out is sent nothing of the menu', async ({ browser, request }) => {
   // `clearCookies` is not enough: an answer still on its way brings the session cookie back.
-  const page = await (await browser.newContext()).newPage()
+  const page = await browser.newPage()
   for (const address of ['/', '/books', '/nothing-here']) {
     const answer = await request.get(address, { maxRedirects: 0 })
     expect.soft(await answer.text()).not.toContain('/households')
