@@ -205,8 +205,8 @@ test('assets of each kind, and debts', async () => {
     assets: {
       rows: [
         { of: 'cash', account: account('1000', 'Kas', 'asset'), cost: '7.00', amount: '7.00' },
-        { of: 'asset', id: 'a', record, cost: '100.00', amount: '0.00', sold: '2026' },
-        { of: 'asset', id: 'b', record: null, cost: '3.00', amount: '3.00' },
+        { of: 'asset', id: 'a', record, passes: [], cost: '100.00', amount: '0.00', sold: '2026' },
+        { of: 'asset', id: 'b', record: null, passes: [], cost: '3.00', amount: '3.00' },
         { of: 'rest', account: account('1200', 'Piutang', 'asset'), cost: '4.00', amount: '4.00' },
       ],
       total: '14.00',

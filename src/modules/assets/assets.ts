@@ -111,10 +111,25 @@ function parsed(data: string) {
   }
 }
 
-/** The record of a stored version, or null when it is not one that a save could have written. */
+/** An asset that went from the books of one taxpayer into those of another; `on` is its first day in the new ones. */
+export type Pass = { from: string; to: string; on: string }
+
+function readPass(raw: Record<string, unknown> | null): Pass | null {
+  if (!isObject(raw?.passed)) return null
+  const { from, to, on } = raw.passed
+  if (typeof from !== 'string' || typeof to !== 'string' || !isId(from) || !isId(to) || !isDay(on)) return null
+  return { from, to, on }
+}
+
+/** The pass that a stored version is, or null. */
+const passOf = (data: string) => readPass(parsed(data))
+const passesIn = (versions: { data: string }[]) => versions.flatMap(({ data }) => passOf(data) ?? [])
+
+/** The record of a stored version, or null when it is not one that a save or a pass could have written. */
 function recordOf(data: string): AssetRecord | null {
   const raw = parsed(data)
   if (!raw || (raw.broken !== undefined && !isVersion(raw.broken))) return null
+  if (raw.passed !== undefined && !readPass(raw)) return null
   const read = readRecord(raw)
   return read.ok ? read.record : null
 }
@@ -127,6 +142,8 @@ type Version = {
   saved_by: string
   saved_at: Date
   previous: Buffer | null
+  /** Whose books the asset left with this version; null when it is no pass. */
+  passed_from: string | null
   fingerprint: Buffer
 }
 type Asset = { id: string; taxpayer_id: string; current_version: number; seal: Buffer }
@@ -134,6 +151,7 @@ type Asset = { id: string; taxpayer_id: string; current_version: number; seal: B
 const hmac = (...lines: (string | number)[]) =>
   createHmac('sha256', keyFor('asset-history')).update(lines.join('\n')).digest()
 
+// `passed_from` is not in it, because `data` says the same: `faultOf` compares the two.
 const fingerprintOf = (asset: string, { previous, version, saved_by, saved_at, data }: Omit<Version, 'fingerprint'>) =>
   hmac(previous?.toString('hex') ?? '', asset, version, saved_by, saved_at.toISOString(), data)
 
@@ -148,6 +166,7 @@ async function stored(on: Pick<Transaction<DB>, 'selectFrom'>, id: string) {
     .leftJoin('users', 'users.id', 'saved_by')
     .select(['assets.id', 'taxpayer_id', 'current_version', 'seal'])
     .select(['version', 'data', 'saved_by', 'saved_at', 'previous', 'fingerprint', 'display_name as savedBy'])
+    .select('passed_from')
     .where('assets.id', '=', id)
     .orderBy('version')
     .execute()
@@ -168,6 +187,7 @@ function faultOf({ asset, versions }: { asset: Asset; versions: Version[] }): nu
       row.version === next &&
       next <= asset.current_version &&
       (last ? row.previous?.equals(last) : row.previous === null) &&
+      row.passed_from === (passOf(row.data)?.from ?? null) &&
       row.fingerprint.equals(fingerprintOf(asset.id, row))
     if (!fits) break
     last = row.fingerprint
@@ -194,7 +214,11 @@ async function addVersion(trx: Transaction<DB>, asset: Omit<Asset, 'seal'>, row:
   await trx
     .insertInto('assets')
     .values({ ...asset, seal })
-    .onConflict((conflict) => conflict.column('id').doUpdateSet({ current_version: asset.current_version, seal }))
+    .onConflict((conflict) =>
+      conflict
+        .column('id')
+        .doUpdateSet({ taxpayer_id: asset.taxpayer_id, current_version: asset.current_version, seal })
+    )
     .execute()
   await trx
     .insertInto('asset_versions')
@@ -202,12 +226,65 @@ async function addVersion(trx: Transaction<DB>, asset: Omit<Asset, 'seal'>, row:
     .execute()
 }
 
+type Found = NonNullable<Awaited<ReturnType<typeof stored>>>
+
+/** Waits until nobody else changes the asset, and keeps others waiting until the transaction ends. */
+async function lockAsset(trx: Transaction<DB>, id: string) {
+  await trx.selectFrom('assets').select('id').where('id', '=', id).forUpdate().execute()
+  return stored(trx, id)
+}
+
+/** Adds the version after the last one, to an asset that is locked. With a pass the asset goes into its new books. */
+async function addNext(
+  trx: Transaction<DB>,
+  found: Found,
+  saved_by: string,
+  record: AssetRecord | null,
+  passed?: Pass
+) {
+  const { asset, versions } = found
+  const last = versions.at(-1)
+  const version = Math.max(asset.current_version, last?.version ?? 0) + 1
+  // Neither a save nor a pass may cover up what does not fit.
+  const broken = faultOf(found)
+  const data = JSON.stringify({ ...record, ...(passed && { passed }), ...(broken !== null && { broken }) })
+  await addVersion(
+    trx,
+    { id: asset.id, taxpayer_id: passed?.to ?? asset.taxpayer_id, current_version: version },
+    {
+      version,
+      data,
+      saved_by,
+      saved_at: new Date(),
+      previous: last?.fingerprint ?? null,
+      passed_from: passed?.from ?? null,
+    }
+  )
+}
+
 /** Makes an asset inside the transaction of the entry that names it. The caller has asked for `assets.asset.create`. */
 export async function addAsset(trx: Transaction<DB>, taxpayer_id: string, saved_by: string, record: AssetRecord) {
   const id = randomUUID()
-  const row = { version: 1, data: JSON.stringify(record), saved_by, saved_at: new Date(), previous: null }
+  const data = JSON.stringify(record)
+  const row = { version: 1, data, saved_by, saved_at: new Date(), previous: null, passed_from: null }
   await addVersion(trx, { id, taxpayer_id, current_version: 1 }, row)
   return id
+}
+
+/**
+ * Passes an asset with its history and its files into the books of another taxpayer. It asks for no permission: the
+ * caller has asked, and in the same transaction books the lines that move the cost, dated `on` in both books and each
+ * naming the asset.
+ */
+export async function passAsset(trx: Transaction<DB>, id: string, { by, ...passed }: Pass & { by: string }) {
+  const found = await lockAsset(trx, id)
+  if (found?.asset.taxpayer_id !== passed.from) throw new Error('the asset is not in these books')
+  if (passed.to === passed.from) throw new Error('the asset is in these books already')
+  if (!isDay(passed.on)) throw new Error('no day')
+  // Otherwise two books could each hold the asset at the end of one year, or neither.
+  const last = passesIn(found.versions).at(-1)
+  if (last && passed.on < last.on) throw new Error('the asset came into these books later')
+  await addNext(trx, found, by, newest(found.versions), passed)
 }
 
 export type AssetAnswer =
@@ -221,9 +298,10 @@ export async function saveAsset(id: string, basedOn: number, fields: Record<stri
   const day = today((await householdOf(taxpayer)).zone)
 
   return db.transaction().execute(async (trx) => {
-    await trx.selectFrom('assets').select('id').where('id', '=', id).forUpdate().execute()
-    const found = (await stored(trx, id))!
+    const found = (await lockAsset(trx, id))!
     const { asset, versions } = found
+    // It passed into other books meanwhile, and nobody asked whether the user may change it there.
+    if (asset.taxpayer_id !== taxpayer) return { ok: false, error: 'denied' }
     const shown = newest(versions)
     if (!shown) return { ok: false, error: 'denied' }
     if (asset.current_version !== basedOn) return { ok: false, error: 'asset.stale' }
@@ -231,13 +309,7 @@ export async function saveAsset(id: string, basedOn: number, fields: Record<stri
     if (!read.ok) return { ok: false, error: 'asset.invalid', field: read.field }
     if (JSON.stringify(read.record) === JSON.stringify(shown)) return { ok: true }
 
-    const last = versions.at(-1)!
-    const version = Math.max(asset.current_version, last.version) + 1
-    // A save must not cover up what does not fit.
-    const broken = faultOf(found)
-    const data = JSON.stringify({ ...read.record, ...(broken !== null && { broken }) })
-    const row = { version, data, saved_by: user.id, saved_at: new Date(), previous: last.fingerprint }
-    await addVersion(trx, { id, taxpayer_id: asset.taxpayer_id, current_version: version }, row)
+    await addNext(trx, found, user.id, read.record)
     return { ok: true }
   })
 }
@@ -273,53 +345,112 @@ export async function ownersToView() {
   return owners.flatMap(({ id, owner }) => (owner ? [{ id, ...owner }] : []))
 }
 
-export type NamedAsset = { id: string; record: AssetRecord | null }
+/** `passes` are those the asset made, oldest first, up to and with the last one out of the books it is asked for. */
+export type NamedAsset = { id: string; record: AssetRecord | null; passes: Pass[] }
 
-/** The assets of a taxpayer by name and year, those that cannot be read last; none for a user who may not view them. */
+/**
+ * What the books of a taxpayer have of an asset: every version while it is in them, and else the versions before its last
+ * pass out of them, with that pass as `out`. Null when it never was in them.
+ */
+function partOf<V extends Pick<Version, 'data' | 'passed_from'>>(taxpayer: string, holder: string, versions: V[]) {
+  if (holder === taxpayer) return { own: versions, out: null }
+  const last = versions.findLastIndex(
+    ({ data, passed_from }) => passed_from === taxpayer && passOf(data)?.from === taxpayer
+  )
+  return last < 0 ? null : { own: versions.slice(0, last), out: versions[last] }
+}
+
+/** Whether an asset was in the books of a taxpayer at the end of a day. The asset comes from `assetsOf` of that one. */
+export function isHeldAt({ passes }: Pick<NamedAsset, 'passes'>, taxpayer: string, day: string) {
+  if (passes.length === 0) return true
+  return (passes.findLast(({ on }) => on <= day)?.to ?? passes[0].from) === taxpayer
+}
+
+/**
+ * The assets that are or were in the books of a taxpayer by name and year, those that cannot be read last; none for a
+ * user who may not view them. One that left is as these books last had it.
+ */
 export async function assetsOf(taxpayer: string): Promise<NamedAsset[]> {
   if (!(await mayView(taxpayer))) return []
   const rows = await db
     .selectFrom('assets')
     .leftJoin('asset_versions', 'asset_id', 'assets.id')
-    .select(['assets.id', 'data'])
-    .where('taxpayer_id', '=', taxpayer)
+    .select(['assets.id', 'taxpayer_id', 'data', 'passed_from'])
+    .where((where) =>
+      where.or([
+        where('taxpayer_id', '=', taxpayer),
+        where(
+          'assets.id',
+          'in',
+          where.selectFrom('asset_versions').select('asset_id').where('passed_from', '=', taxpayer)
+        ),
+      ])
+    )
     .orderBy('version')
     .execute()
   return [...Map.groupBy(rows, ({ id }) => id)]
-    .map(([id, own]) => ({ id, record: newest(own.flatMap(({ data }) => (data === null ? [] : [{ data }]))) }))
+    .flatMap(([id, all]) => {
+      const versions = all.flatMap(({ data, passed_from }) => (data === null ? [] : [{ data, passed_from }]))
+      const part = partOf(taxpayer, all[0].taxpayer_id, versions)
+      if (!part) return []
+      const { own, out } = part
+      return [{ id, record: newest(own), passes: passesIn(out ? [...own, out] : own) }]
+    })
     .sort(({ id, record }, { id: otherId, record: other }) => {
       if (!record || !other) return Number(!record) - Number(!other) || id.localeCompare(otherId)
       return record.name.localeCompare(other.name) || record.year.localeCompare(other.year) || id.localeCompare(otherId)
     })
 }
 
-/** An asset with its history, newest version first; null when it is not this taxpayer's or the user may not view it. */
+/**
+ * An asset with its history, newest version first; null when it never was in this taxpayer's books or the user may not
+ * view them. Of one that left, these books have what was there before, and nothing says what came after.
+ */
 export async function assetOf(taxpayer: string, id: string) {
   if (!isId(id) || !(await mayView(taxpayer))) return null
   const found = await stored(db, id)
-  if (!found || found.asset.taxpayer_id !== taxpayer) return null
-  const { asset, versions } = found
-  const records = new Map(versions.map(({ version, data }) => [version, recordOf(data)]))
+  const part = found && partOf(taxpayer, found.asset.taxpayer_id, found.versions)
+  if (!part) return null
+  const { own, out } = part
+  const records = new Map(own.map(({ version, data }) => [version, recordOf(data)]))
+  const nameOf = await namesOf(passesIn(out ? [...own, out] : own).flatMap(({ from, to }) => [from, to]))
+  const shown = (pass: Pass | null) => pass && { from: nameOf(pass.from), to: nameOf(pass.to), on: pass.on }
+  const fault = faultOf(found)
   return {
     id,
-    version: asset.current_version,
-    record: newest(versions),
+    version: out ? (own.at(-1)?.version ?? out.version - 1) : found.asset.current_version,
+    record: newest(own),
     /** The first version that does not fit, or null. */
-    broken: faultOf(found),
-    versions: versions
-      .map(({ version, savedBy, saved_at }) => ({
+    broken: fault !== null && out && fault > out.version ? null : fault,
+    /** Into whose books it went and when; null while it is in these. */
+    passed: out && shown(passOf(out.data)),
+    versions: own
+      .map(({ version, savedBy, saved_at, data }) => ({
         version,
         savedBy,
         at: saved_at,
         record: records.get(version) ?? null,
         before: records.get(version - 1) ?? null,
+        passed: shown(passOf(data)),
       }))
       .reverse(),
   }
 }
 
+/** What gives a taxpayer by its id with its name, which is the id where there is no such taxpayer. */
+async function namesOf(ids: string[]) {
+  const found = ids.length
+    ? await db.selectFrom('taxpayers').select(['id', 'name']).where('id', 'in', ids).execute()
+    : []
+  const names = new Map(found.map(({ id, name }) => [id, name]))
+  return (id: string) => ({ id, name: names.get(id) ?? id })
+}
+
 /** How an asset is named where nothing else tells it from another one. `t` is the screen text `assets`. */
-export function labelOf({ id, record }: NamedAsset, t: (key: 'unreadable', values: { id: string }) => string) {
+export function labelOf(
+  { id, record }: Pick<NamedAsset, 'id' | 'record'>,
+  t: (key: 'unreadable', values: { id: string }) => string
+) {
   if (!record) return t('unreadable', { id })
   return `${record.name} (${[record.year, record.documentNumber].filter(Boolean).join(', ')})`
 }

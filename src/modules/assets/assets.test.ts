@@ -7,38 +7,45 @@ import {
   connectionsWait,
   signInAs,
 } from '@/modules/access/test-support'
+import { openBooks } from '@/modules/books/ledger'
 import { openBooksOfKeeper } from '@/modules/books/test-support'
 import { today } from '@/modules/books/today'
 import { sql } from 'kysely'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { assetList } from './asset-list'
 import {
   assetOf,
   assetsOf,
   checkChain,
+  isHeldAt,
   labelOf,
   numberFormat,
   ownerOf,
   ownersToView,
+  passAsset,
   readRecord,
   saveAsset,
   textFields,
 } from './assets'
-import { makeAsset, tamper } from './test-support'
+import { assetFiles } from './files-owner'
+import { makeAsset, pass, tamper } from './test-support'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
 vi.mock('next-intl/server', () => import('@/i18n/test-support'))
 
 let household: string
+let elsewhere: string
 let keeper: string
+let owner: string
 let other: string
 let taxpayer: string
 let asset: string
 
 beforeEach(async () => {
   vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
-  ;({ household, keeper, other, taxpayer } = await openBooksOfKeeper())
+  ;({ household, elsewhere, keeper, owner, other, taxpayer } = await openBooksOfKeeper())
   asset = await makeAsset(taxpayer, keeper)
 })
 afterEach(() => {
@@ -300,8 +307,8 @@ test('an asset without a version that can be read is shown last, by its id, and 
   const good = await makeAsset(taxpayer, keeper, { name: 'Zebra' })
   await tamper(sql`update asset_versions set data = 'x' where ${of(1)}`)
   expect(await assetsOf(taxpayer)).toEqual([
-    { id: good, record: expect.objectContaining({ name: 'Zebra' }) as object },
-    { id: asset, record: null },
+    { id: good, record: expect.objectContaining({ name: 'Zebra' }) as object, passes: [] },
+    { id: asset, record: null, passes: [] },
   ])
   expect(await save(1, { notes: 'b' })).toEqual(denied)
   await tamper(sql`delete from asset_versions where ${of(1)}`)
@@ -365,4 +372,262 @@ test('a stored number is written as it can be typed', () => {
   expect(numberFormat('en')('1500000.50')).toBe('1500000.50')
   expect(numberFormat('zh')('1.5')).toBe('1.5')
   expect(numberFormat('id')('')).toBe('')
+})
+
+const ON = '2025-01-01'
+/** The books of a taxpayer in another household, whose keeper is `owner`. */
+const newBooks = (name = 'Warung Contoh') => addTaxpayerOf(owner, elsewhere, name)
+/** Signs in a user of a third household who has only these rights on these taxpayers. */
+async function signInWith(taxpayers: string[], ...actions: string[]) {
+  const user = await addUser(await addHousehold())
+  for (const taxpayer_id of taxpayers) await addGrant({ to_user_id: user, given_by: keeper, taxpayer_id }, actions)
+  await signInAs(user)
+  return user
+}
+/** What the signed-in user gets of the asset in the books of a taxpayer: its versions and their notes, newest first. */
+async function seenIn(of: string) {
+  const found = await assetOf(of, asset)
+  return found && found.versions.map(({ version, record, passed }) => [version, record?.notes, passed && 'pass'])
+}
+
+test('a pass is a version that repeats the record, and the history goes along whole', async () => {
+  await saveThree()
+  const to = await newBooks()
+  await pass(asset, taxpayer, to, ON, keeper)
+  const stored = await rows()
+  const { data, ...last } = stored[3]
+  expect(JSON.parse(data)).toEqual({
+    ...(JSON.parse(stored[2].data) as object),
+    passed: { from: taxpayer, to, on: ON },
+  })
+  expect(last).toMatchObject({ saved_by: keeper, previous: stored[2].fingerprint, passed_from: taxpayer })
+  expect(stored.slice(0, 3).map(({ passed_from }) => passed_from)).toEqual([null, null, null])
+  expect(await checkChain(asset)).toBeNull()
+
+  await signInWith([taxpayer, to], 'assets.asset.view', 'assets.asset.edit')
+  expect(await save(4, { notes: 'd' })).toEqual({ ok: true })
+  expect(await checkChain(asset)).toBeNull()
+  const [from, into] = [
+    { id: taxpayer, name: 'Toko Contoh' },
+    { id: to, name: 'Warung Contoh' },
+  ]
+  const live = (await assetOf(to, asset))!
+  expect(live).toMatchObject({ version: 5, broken: null, passed: null, record: { notes: 'd' } })
+  expect(live.versions[1].passed).toEqual({ from, to: into, on: ON })
+  expect(await seenIn(to)).toEqual([[5, 'd', null], [4, 'c', 'pass'], [3, 'c', null], [2, 'b', null], [1, 'a', null]]) // prettier-ignore
+
+  // The old books have what was there before, and do not tell of the version after the pass.
+  const left = (await assetOf(taxpayer, asset))!
+  expect(left).toMatchObject({ version: 3, broken: null, record: { notes: 'c' } })
+  expect(left.passed).toEqual({ from, to: into, on: ON })
+  expect(await seenIn(taxpayer)).toEqual([[3, 'c', null], [2, 'b', null], [1, 'a', null]]) // prettier-ignore
+  const passes = [{ from: taxpayer, to, on: ON }]
+  const listedThere = (await assetsOf(taxpayer)).find(({ id }) => id === asset)
+  expect(listedThere).toMatchObject({ record: { notes: 'c' }, passes })
+  expect(await assetsOf(to)).toMatchObject([{ id: asset, record: { notes: 'd' }, passes }])
+})
+
+test('of the old books, the new ones, both and none, each user sees and changes only their part', async () => {
+  await saveThree()
+  const to = await newBooks()
+  await openBooks(to, 'IDR')
+  await pass(asset, taxpayer, to, ON, keeper)
+  await signInAs(owner)
+  expect(await save(4, { name: 'Rahasia', notes: 'd' })).toEqual({ ok: true })
+  // A fault that comes after the pass is not told to the old books either.
+  await tamper(sql`update asset_versions set saved_by = ${other} where ${of(5)}`)
+  expect(await checkChain(asset)).toBe(5)
+
+  const all = ['assets.asset.view', 'assets.asset.edit', 'books.report.view', 'books.entry.view']
+  const seen = async () => ({
+    old: await seenIn(taxpayer),
+    new: (await seenIn(to))?.length ?? null,
+    listed: [await assetsOf(taxpayer), await assetsOf(to)].map((some) => some.some(({ id }) => id === asset)),
+    files: [await assetFiles.mayView(asset), await assetFiles.mayChange(asset)],
+  })
+  const before = [[3, 'c', null], [2, 'b', null], [1, 'a', null]] // prettier-ignore
+
+  await signInWith([], ...all)
+  expect(await seen()).toEqual({ old: null, new: null, listed: [false, false], files: [false, false] })
+  expect(await save(5, { notes: 'x' })).toEqual(denied)
+
+  await signInWith([taxpayer], ...all)
+  expect(await seen()).toEqual({ old: before, new: null, listed: [true, false], files: [false, false] })
+  for (const version of [3, 4, 5]) expect(await save(version, { notes: 'x' })).toEqual(denied)
+  const years = ['2024', '2025'].map((year) => assetList(taxpayer, year))
+  const told = JSON.stringify([await assetOf(taxpayer, asset), await assetsOf(taxpayer), await Promise.all(years)])
+  expect(told).toContain('"notes":"c"')
+  for (const secret of ['Rahasia', '"notes":"d"', '"version":4', '"version":5', '"broken":5'])
+    expect(told).not.toContain(secret)
+
+  await signInWith([to], ...all)
+  expect(await seen()).toEqual({ old: null, new: 5, listed: [false, true], files: [true, true] })
+  expect(await assetOf(to, asset)).toMatchObject({ broken: 5, record: { name: 'Rahasia' } })
+  expect(await save(5, { notes: 'e' })).toEqual({ ok: true })
+
+  await signInWith([taxpayer, to], ...all)
+  expect(await seen()).toEqual({ old: before, new: 6, listed: [true, true], files: [true, true] })
+})
+
+test('the right to change the old books alone saves before the pass and not after it', async () => {
+  const to = await newBooks()
+  const user = await signInWith([taxpayer], 'assets.asset.view', 'assets.asset.edit')
+  expect(await save(1, { notes: 'b' })).toEqual({ ok: true })
+  await pass(asset, taxpayer, to, ON, user)
+  expect(await save(2, { notes: 'c' })).toEqual(denied)
+  expect(await save(3, { notes: 'c' })).toEqual(denied)
+  expect(await rows()).toHaveLength(3)
+})
+
+test('a save that waited while the asset passed is denied, also to who may change both books', async () => {
+  const to = await newBooks()
+  await signInWith([taxpayer, to], 'assets.asset.view', 'assets.asset.edit')
+  const saving = await db.transaction().execute(async (trx) => {
+    await passAsset(trx, asset, { from: taxpayer, to, on: ON, by: keeper })
+    // Based on the version the pass makes, so that it is not merely stale.
+    const late = save(2, { notes: 'late' })
+    await connectionsWait(1)
+    return { late }
+  })
+  expect(await saving.late).toEqual(denied)
+  expect(await rows()).toHaveLength(2)
+  expect(await save(2, { notes: 'later' })).toEqual({ ok: true })
+})
+
+test('an asset that passes on, and one that comes back', async () => {
+  const [second, third] = [await newBooks(), await newBooks('Kios Contoh')]
+  await signInWith([taxpayer, second, third], 'assets.asset.view', 'assets.asset.edit')
+  await pass(asset, taxpayer, second, '2025-01-01', keeper)
+  await save(2, { notes: 'second' })
+  await pass(asset, second, third, '2026-01-01', owner)
+  await save(4, { notes: 'third' })
+  const goesTo = async (of: string) => (await assetOf(of, asset))!.passed?.to.name
+  expect(await Promise.all([taxpayer, second, third].map(goesTo))).toEqual(['Warung Contoh', 'Kios Contoh', undefined])
+  expect(await seenIn(taxpayer)).toEqual([[1, null, null]])
+  expect(await seenIn(second)).toEqual([[3, 'second', null], [2, null, 'pass'], [1, null, null]]) // prettier-ignore
+  expect(await seenIn(third)).toHaveLength(5)
+
+  await pass(asset, third, taxpayer, '2027-01-01', owner)
+  await save(6, { notes: 'back' })
+  expect(await checkChain(asset)).toBeNull()
+  expect(await assetOf(taxpayer, asset)).toMatchObject({ version: 7, passed: null, record: { notes: 'back' } })
+  expect(await seenIn(taxpayer)).toHaveLength(7)
+  // The others learn nothing of the way back.
+  expect(await seenIn(second)).toHaveLength(3)
+  expect(await seenIn(third)).toHaveLength(5)
+  const passesOf = async (of: string) => (await assetsOf(of)).map(({ passes }) => passes.map(({ on }) => on))
+  expect(await passesOf(taxpayer)).toEqual([['2025-01-01', '2026-01-01', '2027-01-01']])
+  expect(await passesOf(second)).toEqual([['2025-01-01', '2026-01-01']])
+  expect(await passesOf(third)).toEqual([['2025-01-01', '2026-01-01', '2027-01-01']])
+
+  // Away once more: these books keep what they had until the last time.
+  await pass(asset, taxpayer, second, '2028-01-01', keeper)
+  expect(await assetOf(taxpayer, asset)).toMatchObject({ version: 7, passed: { on: '2028-01-01' } })
+})
+
+test('an asset does not pass from books it is not in, into its own, on no day, or before it came', async () => {
+  const [second, third] = [await newBooks(), await newBooks('Kios Contoh')]
+  const refused = async (...[from, to, on]: string[]) => expect(pass(asset, from, to, on, keeper)).rejects.toThrow()
+  await refused(second, third, ON)
+  await refused(taxpayer, taxpayer, ON)
+  await refused(taxpayer, second, '2025-02-30')
+  await expect(pass(randomUUID(), taxpayer, second, ON, keeper)).rejects.toThrow('not in these books')
+  await pass(asset, taxpayer, second, ON, keeper)
+  await refused(taxpayer, second, ON)
+  await refused(second, third, '2024-12-31')
+  expect(await rows()).toHaveLength(2)
+  await pass(asset, second, third, ON, owner)
+  expect(await rows()).toHaveLength(3)
+})
+
+test('an unreadable record and an asset without a version pass too, and stay unreadable', async () => {
+  const to = await newBooks()
+  await signInWith([taxpayer, to], 'assets.asset.view', 'assets.asset.edit')
+  await tamper(sql`update asset_versions set data = 'x' where ${of(1)}`)
+  await pass(asset, taxpayer, to, ON, keeper)
+  const passed = { from: taxpayer, to, on: ON }
+  expect(JSON.parse((await rows())[1].data)).toEqual({ passed, broken: 1 })
+  expect(await assetOf(to, asset)).toMatchObject({ version: 2, record: null, broken: 1, passed: null })
+  expect(await assetOf(taxpayer, asset)).toMatchObject({ version: 1, record: null, broken: 1, passed: { on: ON } })
+
+  asset = await makeAsset(taxpayer, keeper)
+  await tamper(sql`delete from asset_versions where ${of(1)}`)
+  await pass(asset, taxpayer, to, ON, keeper)
+  const stored = await rows()
+  expect(stored).toMatchObject([{ version: 2, previous: null, passed_from: taxpayer }])
+  expect(JSON.parse(stored[0].data)).toEqual({ passed, broken: 1 })
+  expect(await assetOf(to, asset)).toMatchObject({ version: 2, record: null, broken: 1, versions: [{ version: 2 }] })
+  expect(await assetOf(taxpayer, asset)).toMatchObject({ version: 1, record: null, broken: 1, versions: [] })
+})
+
+test.each(faults)('after %s a pass goes on and does not cover it up', async (_, statements, fault) => {
+  taxpayerOfOther = await addTaxpayerOf(keeper, household, 'Kios Contoh')
+  await saveThree()
+  await tamper(...statements())
+  const { taxpayer_id } = await db.selectFrom('assets').selectAll().where('id', '=', asset).executeTakeFirstOrThrow()
+  const to = await newBooks()
+  await pass(asset, taxpayer_id, to, ON, keeper)
+  expect(await checkChain(asset)).toBe(fault)
+  await signInWith([taxpayer_id, to], 'assets.asset.view')
+  expect(await assetOf(taxpayer_id, asset)).toMatchObject({ broken: fault })
+  expect(await assetOf(to, asset)).toMatchObject({ broken: fault })
+})
+
+test('a pass that is taken out or changed in the database shows as a fault, and the old books do not list it', async () => {
+  const [to, third] = [await newBooks(), await newBooks('Kios Contoh')]
+  await signInWith([taxpayer, to, third], 'assets.asset.view')
+  // Whether the old books still list it: only the last one leaves their pass as it was.
+  const changes: [() => ReturnType<typeof sql>, number, boolean][] = [
+    [() => sql`update asset_versions set passed_from = null where ${of(2)}`, 2, false],
+    [() => sql`update asset_versions set passed_from = ${third} where ${of(2)}`, 2, false],
+    [() => sql`update asset_versions set data = replace(data, ${taxpayer}, ${third}) where ${of(2)}`, 2, false],
+    [() => sql`delete from asset_versions where ${of(2)}`, 2, false],
+    [() => sql`update asset_versions set passed_from = ${third} where ${of(1)}`, 1, true],
+  ]
+  for (const [statement, fault, isListed] of changes) {
+    asset = await makeAsset(taxpayer, keeper)
+    await pass(asset, taxpayer, to, ON, keeper)
+    expect(await assetOf(taxpayer, asset)).not.toBeNull()
+    await tamper(statement())
+    expect(await assetOf(to, asset)).toMatchObject({ broken: fault })
+    expect((await assetOf(taxpayer, asset)) !== null).toBe(isListed)
+    expect((await assetsOf(taxpayer)).some(({ id }) => id === asset)).toBe(isListed)
+    expect(await assetOf(third, asset)).toBeNull()
+    expect(await assetsOf(third)).toEqual([])
+  }
+})
+
+test('a stored pass that is not two ids and a day is no record', async () => {
+  await saveThree()
+  for (const passed of ['x', {}, { from: taxpayer, to: 'x', on: ON }, { from: taxpayer, to: taxpayer, on: 'x' }]) {
+    await tamper(sql`update asset_versions set data = ${JSON.stringify({ ...base, passed })} where ${of(3)}`)
+    expect(await assetOf(taxpayer, asset)).toMatchObject({ broken: 3, record: { notes: 'b' } })
+  }
+})
+
+test.each([
+  ['a', '2024-12-31', true],
+  ['a', '2025-01-01', false],
+  ['a', '2025-01-02', false],
+  ['b', '2024-12-31', false],
+  ['b', '2025-01-01', true],
+  ['b', '2026-05-31', true],
+  ['b', '2026-06-01', false],
+  ['a', '2026-06-01', true],
+  ['c', '2025-01-01', false],
+])('the books %s at the end of %s held an asset that went from a to b and back: %s', (books, at, isHeld) => {
+  const passes = [
+    { from: 'a', to: 'b', on: '2025-01-01' },
+    { from: 'b', to: 'a', on: '2026-06-01' },
+  ]
+  expect(isHeldAt({ passes }, books, at)).toBe(isHeld)
+})
+
+test('of two passes on one day the later one counts, and without a pass the asset was always there', () => {
+  const passes = [
+    { from: 'a', to: 'b', on: ON },
+    { from: 'b', to: 'c', on: ON },
+  ]
+  expect(['a', 'b', 'c'].map((books) => isHeldAt({ passes }, books, ON))).toEqual([false, false, true])
+  expect(isHeldAt({ passes: [] }, 'a', '1900-12-31')).toBe(true)
 })

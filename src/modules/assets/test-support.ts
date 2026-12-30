@@ -1,7 +1,7 @@
 // Only for tests, beside the ones of `access` and `books`.
 import { db } from '@/db/client'
 import { sql } from 'kysely'
-import { addAsset, readRecord } from './assets'
+import { addAsset, passAsset, readRecord } from './assets'
 
 /** Stores an asset without asking and without an entry. */
 export async function makeAsset(taxpayer: string, user: string, more: Record<string, unknown> = {}) {
@@ -9,6 +9,10 @@ export async function makeAsset(taxpayer: string, user: string, more: Record<str
   if (!read.ok) throw new Error(`invalid: ${read.field}`)
   return db.transaction().execute((trx) => addAsset(trx, taxpayer, user, read.record))
 }
+
+/** Passes an asset without asking and without an entry. */
+export const pass = (asset: string, from: string, to: string, on: string, by: string) =>
+  db.transaction().execute((trx) => passAsset(trx, asset, { from, to, on, by }))
 
 /** Runs statements on the history as somebody could who has the database: the trigger is off meanwhile. */
 export async function tamper(...statements: ReturnType<typeof sql>[]) {
