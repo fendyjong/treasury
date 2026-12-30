@@ -115,3 +115,17 @@ one, run `npm run db:types` and commit the result. When two branches both change
 This repository is public. No real name, figure, scan or backup goes into it: examples are invented.
 `scripts/check-real-data.mjs` fails when git tracks a path that looks like real data, but it cannot read inside a file.
 Excluding a finding of a security check, or lowering its level, is the owner's decision.
+
+## The weekly run
+
+The dependency audit and the code scan also run on `main` every Monday, from `.github/workflows/weekly.yml`, without a
+push.
+
+- GitHub mails a failure to the account that last changed the `cron` line, if that account has mail for failed Actions
+  runs switched on in its notification settings. Once somebody switched the workflow on again, the mail goes to the
+  account that did so.
+- GitHub switches this workflow off when the repository had no activity for 60 days. "Enable workflow" on the workflow's
+  page under Actions switches it on again.
+- `gh workflow run weekly.yml` starts it by hand.
+- An alert of the code scan which the weekly run opened closes only when that run passes again, so start it by hand after
+  the fix is merged.
