@@ -17,7 +17,7 @@
 - Spec mismatch: the spec says that the browser is signed out with `clearCookies()`; the code has a proxy that sends the session cookie again with every GET answer, so one still on its way puts it back (src/proxy.ts:12); the plan follows the code and opens a page of its own with `browser.newPage()`, which never had a cookie (Amendment 2).
 - `AppLayout` returns the page alone right after `const user = await currentUser()` when `user` is null: no menu, no backup line, no notices. The comment above gains the reason: the answer to a redirect carries what the layout rendered.
 - `account={user && …}` becomes `account={<SignedInAs … />}`.
-- From Task 2 on (Amendment 3) the two lines above are replaced: `AppLayout` calls `const user = await requireUser()` in place of `currentUser()` and has no early return, so it redirects before it renders anything.
+- From Task 2 on (Amendment 3) the line on the early return is replaced: `AppLayout` calls `const user = await requireUser()` in place of `currentUser()` and has no early return, so it redirects before it renders anything.
 - This adds nothing to what protects a page: every page under the sidebar still calls `requireUser` first.
 - The new test asks for `/`, `/books` and an address that no page answers, with the `request` fixture, which has no cookies, and without following the redirect: each once plainly and once as `<address>?_rsc` with the header `RSC: 1`, where the body is not empty. No body holds `/households`. In a browser context that never had a cookie, each address lands on the sign-in page.
 - The screen texts, the labels among them, still go to everybody. The layout of the sign-in pages is not in this issue.
