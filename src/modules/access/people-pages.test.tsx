@@ -1,0 +1,281 @@
+import { Notices } from '@/app/(app)/@notices/notices'
+import NewHouseholdPage from '@/app/(app)/households/new/page'
+import PeoplePage from '@/app/(app)/households/people/page'
+import RequestsPage from '@/app/(app)/households/requests/page'
+import TaxpayerKeeperPage from '@/app/(app)/households/taxpayers/[id]/keeper/page'
+import { db } from '@/db/client'
+import { resetDatabase } from '@/db/test-reset'
+import { loadMessages } from '@/i18n/messages'
+import { createTranslator, NextIntlClientProvider } from 'next-intl'
+import { randomUUID } from 'node:crypto'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, expect, test, vi } from 'vitest'
+import { proposeDeletion, proposeJoin, proposeSwitch, proposeUser, startHousehold } from './request-kinds'
+import { answer, object } from './requests'
+import { handOver, nameSuccessor } from './succession'
+import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, passDays, signInAs } from './test-support'
+
+vi.mock('next/headers', () => import('./test-support'))
+vi.mock('next/navigation', () => import('./test-support'))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+// Outside a server component next-intl exports stand-ins that throw.
+vi.mock('next-intl/server', () => ({
+  getLocale: async () => 'en',
+  getTranslations: async (namespace: string) =>
+    createTranslator({ locale: 'en', messages: await loadMessages('en'), namespace }),
+}))
+
+let household: string
+let elsewhere: string
+let budi: string
+let siti: string
+let jauh: string
+
+beforeEach(async () => {
+  await resetDatabase()
+  newBrowser()
+  household = await addHousehold()
+  elsewhere = await addHousehold()
+  await db.updateTable('households').set({ name: 'Rumah Jauh' }).where('id', '=', elsewhere).execute()
+  budi = await addAbleUser(household, { username: 'budi', display_name: 'Budi Contoh' })
+  siti = await addAbleUser(household, { username: 'siti', display_name: 'Siti Contoh' })
+  jauh = await addAbleUser(elsewhere, { username: 'jauh', display_name: 'Orang Jauh' })
+  await signInAs(budi)
+})
+
+async function html(content: React.ReactNode | Promise<React.ReactNode>) {
+  const page = await content
+  const text = renderToStaticMarkup(
+    <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
+      {page}
+    </NextIntlClientProvider>
+  )
+  return text.replaceAll('&#x27;', "'").replaceAll('<!-- -->', '')
+}
+const keeperPage = (id: string) => html(TaxpayerKeeperPage({ params: Promise.resolve({ id }) }))
+const requestsAs = async (user: string) => {
+  await signInAs(user)
+  return html(RequestsPage())
+}
+/** The part of the page under one of its lists. */
+function listed(page: string, name: string) {
+  const label = `aria-label="${name}"`
+  expect(page).toContain(label)
+  return page.split(label)[1].split('</section>')[0]
+}
+const DAY = 24 * 60 * 60 * 1000
+const dayIn = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10)
+
+test('the people page shows the household, what the user keeps anywhere, and both sides of succession', async () => {
+  await addUser(household, { username: 'pergi', display_name: 'Tidak Aktif', switched_off_at: new Date() })
+  const shop = await addTaxpayerOf(budi, elsewhere, 'Toko Contoh')
+  await addTaxpayerOf(siti, household, 'Rahasia Contoh')
+  await db.updateTable('users').set({ successor_user_id: budi }).where('id', '=', jauh).execute()
+
+  const before = await html(PeoplePage())
+  expect(before).toContain('None named')
+  expect(before).toContain('You are the successor of')
+  expect(before).toContain('Orang Jauh')
+  expect(before).toContain('<option value="siti">Siti Contoh</option>')
+  expect(before).toContain('Switched off')
+  expect(before).toContain('Tidak Aktif (pergi)')
+  expect(before).not.toContain('Rahasia Contoh')
+  expect(before).not.toContain('Empty households')
+  const kept = listed(before, 'Taxpayers you keep')
+  expect(kept).toContain('Toko Contoh</strong> · Rumah Jauh')
+  expect(kept).toContain('aria-label="Toko Contoh"')
+  for (const page of ['access', 'keeper']) expect(kept).toContain(`href="/households/taxpayers/${shop}/${page}"`)
+
+  await nameSuccessor('siti')
+  expect(await html(PeoplePage())).not.toContain('None named')
+})
+
+test('after a move, the own record and the one left behind are both listed with their households', async () => {
+  const self = await addTaxpayerOf(budi, household, 'Budi Contoh')
+  await db.updateTable('taxpayers').set({ is_self: true }).where('id', '=', self).execute()
+  await addTaxpayerOf(budi, household, 'Toko Contoh')
+  await startHousehold('Rumah Baru', 'ID')
+  const kept = listed(await html(PeoplePage()), 'Taxpayers you keep')
+  expect(kept).toContain('Budi Contoh</strong> · Rumah Baru')
+  expect(kept).toContain('Toko Contoh</strong> · Rumah Contoh')
+})
+
+test('an empty household is listed by its day and not by its name, for the people related to it', async () => {
+  const empty = await addHousehold(household)
+  await db
+    .updateTable('households')
+    .set({ name: 'Rumah Kosong', created_at: '2026-03-04T23:30:00Z' })
+    .where('id', '=', empty)
+    .execute()
+  const page = await html(PeoplePage())
+  expect(page).toContain('Started on 2026-03-04')
+  expect(page).toContain(`name="household" value="${empty}"`)
+  expect(page).not.toContain('Rumah Kosong')
+  expect(page.match(/name="household"/g)).toHaveLength(1)
+  await signInAs(jauh)
+  expect(await html(PeoplePage())).not.toContain('Started on')
+
+  await addUser(empty)
+  await signInAs(budi)
+  expect(await html(PeoplePage())).not.toContain('Empty households')
+})
+
+test('switching somebody off, as the proposer, the person and the people asked read it', async () => {
+  await addAbleUser(household, { username: 'joko', display_name: 'Joko Contoh' })
+  await proposeSwitch('siti', 'off')
+  const joko = (await db.selectFrom('users').select('id').where('username', '=', 'joko').executeTakeFirstOrThrow()).id
+
+  const own = await requestsAs(budi)
+  expect(own).toContain('Budi Contoh wants to switch off Siti Contoh (siti).')
+  expect(own).toContain('Withdraw')
+  expect(own).not.toContain('Rumah Contoh')
+
+  const theirs = await requestsAs(siti)
+  expect(listed(theirs, 'About you')).toContain('Budi Contoh wants to switch off Siti Contoh (siti) of Rumah Contoh.')
+  expect(theirs).toContain('Your objection is shown to the people who can approve.')
+  expect(theirs).toContain('I object')
+
+  const asked = listed(await requestsAs(joko), 'Waiting for your answer')
+  expect(asked).toContain('Budi Contoh wants to switch off Siti Contoh (siti) of Rumah Contoh.')
+  expect(asked).toContain(`0 of 1 approvals · Until ${dayIn(14)}`)
+  expect(asked).toContain('Approve')
+  expect(asked).not.toContain('objects')
+
+  const { id } = await db.selectFrom('access_requests').select('id').executeTakeFirstOrThrow()
+  await signInAs(siti)
+  await object(id)
+  expect(await html(RequestsPage())).not.toContain('I object<')
+  expect(await requestsAs(joko)).toContain('Siti Contoh objects.')
+  expect(await requestsAs(budi)).not.toContain('objects')
+})
+
+test('without anybody to ask, and after 14 days of silence, it tells the 60th day', async () => {
+  await proposeSwitch('siti', 'off')
+  const alone = await requestsAs(siti)
+  expect(alone).toContain('There is nobody else who can approve. Your objection stops this request at once.')
+  expect(alone).toContain(`There is nobody else who can approve. It takes effect on ${dayIn(60)} unless`)
+
+  await db.deleteFrom('access_requests').execute()
+  const joko = await addAbleUser(household)
+  await signInAs(budi)
+  await proposeSwitch('siti', 'off')
+  await passDays(20)
+  expect(await requestsAs(joko)).toContain(`Nobody has answered. It takes effect on ${dayIn(40)} at the latest`)
+})
+
+test('a request that time will not carry out promises no day when nobody is left to answer', async () => {
+  await proposeUser('Ari Contoh', 'ari')
+  await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
+  const page = await html(RequestsPage())
+  expect(page).toContain('wants to add Ari Contoh')
+  expect(page).not.toMatch(/takes effect|Until/)
+})
+
+test('who asks to join reads the name they typed, and the people asked read the household', async () => {
+  await proposeJoin('jauh')
+  const own = await html(RequestsPage())
+  expect(own).toContain('You want to move into the household of jauh.')
+  expect(own).not.toContain('Rumah Jauh')
+  expect(await requestsAs(jauh)).toContain('Budi Contoh wants to move into Rumah Jauh.')
+})
+
+test('deleting an empty household names it for the people asked only', async () => {
+  const empty = await addHousehold(household)
+  await db.updateTable('households').set({ name: 'Rumah Kosong' }).where('id', '=', empty).execute()
+  await proposeDeletion(empty)
+  const own = await html(RequestsPage())
+  expect(own).toContain('Budi Contoh wants to delete an empty household.')
+  expect(own).not.toContain('Rumah Kosong')
+  expect(await requestsAs(siti)).toContain('Budi Contoh wants to delete the household Rumah Kosong.')
+})
+
+test('a hand-over names who gives and who receives, never the taxpayer', async () => {
+  const shop = await addTaxpayerOf(budi, household, 'Toko Contoh')
+  await handOver(shop, 'jauh', false)
+  const text = 'Budi Contoh wants to hand books they keep over to Orang Jauh (jauh) in'
+  expect(await requestsAs(budi)).toContain(`${text} another household.`)
+  const asked = await requestsAs(siti)
+  expect(asked).toContain(`${text} the household Rumah Jauh.`)
+  expect(asked).not.toContain('Toko Contoh')
+  const receiver = listed(await requestsAs(jauh), 'About you')
+  expect(receiver).toContain(`${text} the household Rumah Jauh.`)
+  expect(receiver).not.toContain('<button')
+})
+
+test('switching on again names the household for the people asked', async () => {
+  await addAbleUser(household, { username: 'pergi', display_name: 'Tidak Aktif', switched_off_at: new Date() })
+  await proposeSwitch('pergi', 'on')
+  expect(await html(RequestsPage())).toContain('Budi Contoh wants to switch Tidak Aktif (pergi) on again.')
+  expect(await requestsAs(siti)).toContain('wants to switch Tidak Aktif (pergi) of Rumah Contoh on again.')
+})
+
+test('an answered request leaves the list and the count, and a new user gets a button for the code', async () => {
+  await proposeUser('Ari Contoh', 'ari')
+  const asked = await requestsAs(siti)
+  expect(asked).toContain('Budi Contoh wants to add Ari Contoh (ari) to Rumah Contoh.')
+  expect(await html(Notices())).toContain('1 request waits for your answer.')
+  await answer((await db.selectFrom('access_requests').select('id').executeTakeFirstOrThrow()).id, 'approve')
+  expect(listed(await html(RequestsPage()), 'Waiting for your answer')).toContain('No requests.')
+  expect(await html(Notices())).not.toContain('for your answer')
+
+  const own = await requestsAs(budi)
+  expect(own).toContain('Ari Contoh</strong> (ari)')
+  expect(own).toContain('Make a setup code')
+})
+
+test('the bars: each when it has something to say, the one about being switched off first and in red', async () => {
+  expect(await html(Notices())).toContain('You have no successor. Name one now.')
+  await nameSuccessor('siti')
+  expect(await html(Notices())).toBe('')
+  // A successor who is not able does not count as one.
+  await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
+  expect(await html(Notices())).toContain('You have no successor.')
+  await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', siti).execute()
+
+  await signInAs(siti)
+  await proposeSwitch('budi', 'off')
+  await proposeUser('Ari Contoh', 'ari')
+  await proposeUser('Tuti Contoh', 'tuti')
+  await signInAs(budi)
+  const bars = await html(Notices())
+  expect(bars.match(/<a /g)).toHaveLength(2)
+  expect(bars.indexOf('Somebody has asked to switch your account off.')).toBeLessThan(
+    bars.indexOf('2 requests wait for your answer.')
+  )
+  expect(bars.match(/bg-red-500/g)).toHaveLength(2)
+})
+
+test('the page to start or join a household offers the countries by name', async () => {
+  const page = await html(NewHouseholdPage())
+  expect(page).toContain('<option value="AU">Australia</option>')
+  expect(page.match(/my own taxpayer record and its books move with me/g)).toHaveLength(2)
+})
+
+test('the hand-over page is for the keeper, and says so while a request is open', async () => {
+  const shop = await addTaxpayerOf(budi, household, 'Toko Contoh')
+  const page = await keeperPage(shop)
+  expect(page).toContain('Hand the taxpayer over: Toko Contoh')
+  expect(page).toContain("This is that person's own record")
+  expect(page).toContain('To somebody of your household this takes effect at once.')
+
+  await handOver(shop, 'jauh', false)
+  const waiting = await keeperPage(shop)
+  expect(waiting).toContain('This request waits for approval.')
+  expect(waiting).not.toContain('<form')
+  for (const id of ['x', randomUUID(), await addTaxpayerOf(siti, household)])
+    expect(await keeperPage(id)).toContain('You do not have access.')
+
+  await db.updateTable('taxpayers').set({ kind: 'business', keeper_user_id: siti }).execute()
+  await signInAs(siti)
+  // The former keeper's request does not stand in the way of the present one.
+  const business = await keeperPage(shop)
+  expect(business).toContain('<form')
+  expect(business).not.toContain('own record')
+})
+
+test('nobody signed in is sent to the sign-in page', async () => {
+  newBrowser()
+  for (const page of [PeoplePage, RequestsPage, NewHouseholdPage, Notices])
+    await expect(page()).rejects.toThrow('redirect to /sign-in')
+  await expect(keeperPage(household)).rejects.toThrow('redirect to /sign-in')
+})

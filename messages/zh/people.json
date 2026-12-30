@@ -1,0 +1,92 @@
+{
+  "title": "成员与变更",
+  "users": {
+    "add": "添加用户",
+    "displayName": "姓名",
+    "username": "用户名",
+    "usernameInvalid": "用户名须为 3 至 32 个字符：a-z、0-9、点、下划线或连字符。",
+    "usernameTaken": "该用户名已被使用。",
+    "propose": "提议",
+    "offOn": "停用或启用用户",
+    "off": "停用",
+    "on": "启用",
+    "switchedOff": "已停用",
+    "notFound": "找不到该用户。",
+    "alreadySo": "该用户已处于此状态。",
+    "self": "不能选择自己。",
+    "alreadyOpen": "相同的请求仍在进行中。",
+    "kept": "您管理的纳税人",
+    "access": "访问权限",
+    "makeCode": "生成设置代码",
+    "codeOnce": "{name} 的代码：{code}。仅显示一次，有效期 7 天。请当面告知本人。"
+  },
+  "successor": {
+    "title": "您的继任者",
+    "hint": "当您被停用时，继任者将接管您管理的账簿和您拥有的账户。",
+    "of": "您是以下用户的继任者",
+    "none": "尚未指定",
+    "save": "保存",
+    "reminder": "您尚未指定继任者。请立即指定。"
+  },
+  "requests": {
+    "title": "请求",
+    "waiting": "等待您的答复",
+    "aboutYou": "关于您",
+    "yours": "您的请求",
+    "none": "没有请求。",
+    "approve": "同意",
+    "refuse": "拒绝",
+    "withdraw": "撤回",
+    "object": "我反对",
+    "objectHint": "您的反对会显示给有权同意的人。如果无人答复，您的反对将终止此请求。",
+    "objectAlone": "没有其他人可以批准。您的反对将立即终止此请求。",
+    "objected": "{name} 表示反对。",
+    "count": "已同意 {approved} / 需 {needed}",
+    "until": "截至 {date}",
+    "unanswered": "尚无人答复。最迟于 {date} 生效，若有人同意则提前生效；有人拒绝或本人反对则不生效。",
+    "nobodyAsked": "没有其他人可以批准。将于 {date} 生效，除非本人反对。",
+    "closed": "该请求已结束。",
+    "failed": "出现错误，未保存任何内容。请重试。",
+    "done": "已生效。",
+    "sent": "请求已提交，可在“请求”页面查看进展。",
+    "nobody": "目前没有人可以批准此事。",
+    "notice": "有 {count} 个请求等待您的答复。",
+    "offNotice": "有人请求停用您的账户。"
+  },
+  "kinds": {
+    "user_add": "{proposer} 想将 {person}（{username}）加入 {household}。",
+    "user_off": "{proposer} 想停用{shown, select, yes { {household} 的} other {}} {person}（{username}）。",
+    "user_on": "{proposer} 想重新启用{shown, select, yes { {household} 的} other {}} {person}（{username}）。",
+    "household_join": "{proposer} 想迁入 {household}。",
+    "household_join_own": "您想迁入 {username} 的家庭。",
+    "household_delete": "{proposer} 想删除{shown, select, yes {家庭 {household}} other {一个空的家庭}}。",
+    "taxpayer_hand_over": "{proposer} 想将其管理的账簿移交给{shown, select, yes { {household} } other {其他家庭}}的 {person}（{username}）。"
+  },
+  "move": {
+    "title": "更换家庭",
+    "start": "建立自己的家庭",
+    "name": "家庭名称",
+    "join": "申请加入其他家庭",
+    "joinWho": "该家庭中某人的用户名",
+    "alone": "您已经拥有自己的家庭。",
+    "sameHousehold": "此人已在您的家庭中。",
+    "confirm": "我明白：我本人的纳税人记录及其账簿随我迁移，其余保留在原家庭。",
+    "confirmNeeded": "请先勾选。",
+    "empty": "空家庭",
+    "emptyOne": "建立于 {date}",
+    "delete": "提议删除"
+  },
+  "households": {
+    "inUse": "该家庭名下仍有保存的内容，暂时无法删除。"
+  },
+  "handOver": {
+    "title": "移交纳税人",
+    "to": "移交给（用户名）",
+    "own": "这是对方本人的记录",
+    "confirm": "我明白：此后由新的管理者决定谁可以查看此账簿，我本人将无法再查看。我拥有的账户仍归我所有。",
+    "hint": "移交给本家庭成员立即生效；移交给其他家庭的人须先经相关人员同意。",
+    "waits": "该请求正在等待同意。",
+    "hasOwn": "此人已有本人的记录。",
+    "submit": "移交"
+  }
+}
