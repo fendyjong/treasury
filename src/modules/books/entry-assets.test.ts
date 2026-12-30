@@ -2,11 +2,12 @@ import { db } from '@/db/client'
 import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
 import { assetsOf, saveAsset } from '@/modules/assets/assets'
 import { makeAsset } from '@/modules/assets/test-support'
+import { getTranslations } from 'next-intl/server'
 import { refresh } from 'next/cache'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as actions from './actions'
-import { cancelEntry, entryOf, saveEntry, type EntryFields } from './entries'
+import { assetChoice, cancelEntry, entryOf, saveEntry, type EntryFields } from './entries'
 import { accountId, enterWith, fieldsWith, openBooksOfKeeper, type Lines } from './test-support'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
@@ -98,6 +99,8 @@ test('the same new asset on two lines is made once, and another one beside it', 
 
 test('an entry that is refused makes no asset', async () => {
   expect(await save([['1500', 5, fresh], ['1000', -4]])).toEqual(refused('entry.unbalanced')) // prettier-ignore
+  // What is wrong with the entry itself is said before what is wrong with an asset.
+  expect(await save([['1500', 5, { ...fresh, name: ' ' }], ['1000', -4]])).toEqual(refused('entry.unbalanced')) // prettier-ignore
   expect(await names()).toEqual(['Tanah Contoh'])
 })
 
@@ -193,6 +196,30 @@ test('whoever may view assets but not make them names one and makes none', async
   expect(await save(purchase(asset))).toMatchObject({ ok: true })
   expect(await save(purchase(fresh))).toEqual(denied)
   expect(await saveAsset(asset, 1, fresh)).toEqual(denied)
+})
+
+test('the form is given the assets and the accounts that take one, and nothing without the right to view', async () => {
+  const entry = await enterWith(taxpayer, '2026-03-01', purchase(asset))
+  const choice = async () => assetChoice(taxpayer, await getTranslations('assets'))
+  const [fixed, expense, cash, debt] = await Promise.all(
+    ['1500', '5000', '1000', '2000'].map((code) => accountId(taxpayer, code))
+  )
+  const given = (await choice())!
+  expect(given).toMatchObject({
+    assets: [{ id: asset, label: 'Tanah Contoh (2020)', readable: true }],
+    mayCreate: true,
+    country: 'ID',
+  })
+  expect(given.accounts).toEqual(expect.arrayContaining([fixed, expense]))
+  for (const none of [cash, debt]) expect(given.accounts).not.toContain(none)
+  const lines = (await entryOf(taxpayer, entry))!.versions[0].content!.lines
+  expect(lines.map((line) => [line.position, line.asset])).toEqual([[0, asset], [1, null]]) // prettier-ignore
+
+  await give(...BOOKKEEPER, 'assets.asset.create')
+  await signInAs(other)
+  expect(await choice()).toBeUndefined()
+  await give('assets.asset.view')
+  expect(await choice()).toMatchObject({ mayCreate: true })
 })
 
 test('the form of the browser says it with one field for each line', async () => {
