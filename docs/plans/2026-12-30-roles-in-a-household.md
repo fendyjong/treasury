@@ -3755,6 +3755,7 @@ What review #1 found and amendment 5 of the spec settles. The patches were run o
 - Modify: `docs/circuit/sectors/access.md`
 - Test: `src/modules/access/request-kinds.test.ts`
 - Modify: `src/modules/access/request-kinds.ts`
+- Modify: `src/modules/access/request-outcome.ts`
 - Modify: `src/modules/access/requests.ts`
 
 **Interfaces:**
@@ -3794,7 +3795,7 @@ Patch `src/modules/access/request-kinds.test.ts`:
 
 ```diff
 diff --git a/src/modules/access/request-kinds.test.ts b/src/modules/access/request-kinds.test.ts
-index 6a9963a..4f177c6 100644
+index 6a9963a..8591eaf 100644
 --- a/src/modules/access/request-kinds.test.ts
 +++ b/src/modules/access/request-kinds.test.ts
 @@ -13,7 +13,7 @@ import {
@@ -3835,7 +3836,7 @@ index 6a9963a..4f177c6 100644
  
    await everybodyApproves()
    expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
-@@ -386,6 +386,27 @@ test('an admin stays when the other one gives up the role at the moment of the m
+@@ -386,6 +386,35 @@ test('an admin stays when the other one gives up the role at the moment of the m
    expect(await user(budi)).toMatchObject({ household_id: household, role: 'admin' })
  })
  
@@ -3852,11 +3853,19 @@ index 6a9963a..4f177c6 100644
 +  const [{ id }] = await requests()
 +  await signInAs(tono)
 +  await answer(id, 'approve')
-+  expect((await requests())[0].outcome).toBeNull()
-+
 +  await signInAs(tuti)
 +  expect((await openRequests())[0].approvals).toEqual({ approved: 0, needed: 1 })
-+  await answer(id, 'approve')
++
++  // Nobody of the household has answered in time, so the approval of somebody who left it lets nobody in.
++  await passDays(14)
++  await settle()
++  expect((await requests())[0].outcome).toBe('lapsed')
++  expect((await user(budi))!.household_id).toBe(household)
++
++  await signInAs(budi)
++  await proposeJoin('tuti')
++  await signInAs(tuti)
++  await answer((await requests())[1].id, 'approve')
 +  expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
 +})
 +
@@ -3882,6 +3891,24 @@ index 7382f31..e498437 100644
      const about = { household: there.household_id, detail, once: proposer }
      return propose({ kind: 'household_join', proposer, ...about, asked }, trx)
    })
+```
+
+Patch `src/modules/access/request-outcome.ts`:
+
+```diff
+diff --git a/src/modules/access/request-outcome.ts b/src/modules/access/request-outcome.ts
+index 510c2cd..053e0ca 100644
+--- a/src/modules/access/request-outcome.ts
++++ b/src/modules/access/request-outcome.ts
+@@ -1,7 +1,7 @@
+ /** How a request that waits for approval stands. A rule without a database: `requests.ts` reads what it needs. */
+ export type Outcome = 'done' | 'refused' | 'objected' | 'withdrawn' | 'lapsed'
+ 
+-/** One of the people asked. `able`: switched on, with a password, now. */
++/** One of the people asked. `able`: switched on, with a password, now, and for a join still of the household joined. */
+ export type Asked = { answer: 'approve' | 'refuse' | null; able: boolean }
+ 
+ export type RequestState = {
 ```
 
 Patch `src/modules/access/requests.ts`:
@@ -3927,7 +3954,7 @@ index e64d260..2ef4f79 100644
 - [ ] **Step 2: Run the checks**
 
 ```bash
-bash scripts/with-env.sh npx vitest run src/modules/access/request-kinds.test.ts src/modules/access/requests.test.ts src/modules/access/people-pages.test.tsx
+bash scripts/with-env.sh npx vitest run src/modules/access/request-kinds.test.ts src/modules/access/requests.test.ts src/modules/access/request-outcome.test.ts src/modules/access/people-pages.test.tsx src/modules/access/reset.test.ts src/modules/access/succession.test.ts
 npm run typecheck
 npm run lint
 python3 <the circuit.py the dispatch names> check   # and: cites '#63' prints 11 lines of the circuit
@@ -3940,9 +3967,9 @@ Expected: every test passes, and the compiler and the linter print no error.
 Make each break by itself, see the named test fail, and put the code back:
 
 - `request-kinds.ts`, `proposeJoin`: ask `householdApproversOf(trx, there.household_id)` again (request-kinds, "joining asks the users of the other household and nobody related to it"); this is the check that fails today
-- `requests.ts`, `decide`: `isAble` in place of `counts` (request-kinds, "whoever moved away from the household joined"); this too
+- `requests.ts`, `decide`: `isAble` in place of `counts` (request-kinds, "whoever moved away from the household joined": `done` in place of `lapsed`); this too
 - `requests.ts`, `openRequests`: `isAble` in place of `counts` (the same test)
-- `requests.ts`: leave out `access_requests.kind <> 'household_join' or` (other tests of request-kinds or requests, where a related household approves)
+- `requests.ts`: leave out `access_requests.kind <> 'household_join' or` (request-kinds, "switching off asks everybody related to the person" and "an empty household is deleted when the others related to it approve")
 
 `git status --short` afterwards shows only the files of this task.
 
@@ -3970,7 +3997,7 @@ git commit -m "fix: only the users of a household let somebody join it (#63)" -m
 - Consumes: `RoleForm` and the texts of Task 6; `households.test.tsx` as Task 5 leaves it.
 - Produces: nothing another task uses.
 
-Items 6 to 11 of review #1, as amendment 5 of the spec settles them: the choice in `RoleForm` follows the stored role; `move.confirm` says who reads the books that move along; the Indonesian `handOver.confirm` names the household of the taxpayer; an admin with a record of their own still sees the choice of kind; an admin who gave up the role sees no form; and a test title is made true. `move.confirm` says "the new household" where amendment 5 says "that household", because the sentence before it ends with the old one.
+Items 6 to 11 of review #1, as amendment 5 of the spec settles them: the choice in `RoleForm` follows the stored role; `move.confirm` says who reads the books that move along; the Indonesian `handOver.confirm` names the household of the taxpayer; an admin with a record of their own still sees the choice of kind; an admin who gave up the role sees no form; and a test title is made true. The English sentence says "with me", as the sentence before it does, where amendment 5 says "with you". No test compares the Indonesian and the Chinese sentences: compare them with the patch by eye.
 
 - [ ] **Step 1: Take the tests over and see them fail**
 
@@ -3980,7 +4007,7 @@ Patch `messages/en/people.json`:
 
 ```diff
 diff --git a/messages/en/people.json b/messages/en/people.json
-index 93d6b5e..6f53281 100644
+index 93d6b5e..114a332 100644
 --- a/messages/en/people.json
 +++ b/messages/en/people.json
 @@ -79,7 +79,7 @@
@@ -3988,7 +4015,7 @@ index 93d6b5e..6f53281 100644
      "alone": "You already have a household of your own.",
      "sameHousehold": "This person is already in your household.",
 -    "confirm": "I understand: my own taxpayer record and its books move with me, everything else stays in the old household.",
-+    "confirm": "I understand: my own taxpayer record and its books move with me, everything else stays in the old household. Everybody in the new household will be able to read the books that move with you.",
++    "confirm": "I understand: my own taxpayer record and its books move with me, everything else stays in the old household. Everybody in the new household will be able to read the books that move with me.",
      "confirmNeeded": "Tick the box first.",
      "empty": "Empty households",
      "emptyOne": "Started on {date}",
@@ -4090,7 +4117,7 @@ Patch `src/modules/access/people-pages.test.tsx`:
 
 ```diff
 diff --git a/src/modules/access/people-pages.test.tsx b/src/modules/access/people-pages.test.tsx
-index 42ff29e..5faba43 100644
+index 42ff29e..d8a8320 100644
 --- a/src/modules/access/people-pages.test.tsx
 +++ b/src/modules/access/people-pages.test.tsx
 @@ -12,6 +12,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
@@ -4118,7 +4145,7 @@ index 42ff29e..5faba43 100644
    expect(page).toContain('<option value="AU">Australia</option>')
    expect(page.match(/my own taxpayer record and its books move with me/g)).toHaveLength(2)
 +  expect(
-+    page.match(/Everybody in the new household will be able to read the books that move with you\./g)
++    page.match(/Everybody in the new household will be able to read the books that move with me\./g)
 +  ).toHaveLength(2)
  })
  
@@ -4165,7 +4192,7 @@ Make each break by itself, see the named test fail, and put the code back:
 
 - `people-forms.tsx`: leave out `key={role}` (the browser test "an admin makes a member one who manages"); this is the check that fails today
 - `households/page.tsx`: show the form of an admin only while they have no record of their own, or with `onlySelf={household.hasSelf}` (households, "without a taxpayer it says so"); each by itself
-- `people-data.ts`: `maySetRole: true` (people-pages, "the people page shows the role")
+- `people-pages.test.tsx`: leave out `await setRole(budi, 'reader')` (the new lines after it fail, so they do look at who may set a role)
 - `messages/en/people.json`: leave out the new sentence (people-pages, "the page to start or join a household")
 
 `git status --short` afterwards shows only the files of this task.
