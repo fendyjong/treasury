@@ -2424,7 +2424,7 @@ index cb9217d..712c84b 100644
 
 - [ ] **Step 2: See the tests fail without the code**
 
-Put the files of the code back for a moment (`git diff -- src/modules/assistant/openrouter.ts src/modules/assistant/actions.ts > /tmp/t7.patch && git checkout -- src/modules/assistant/openrouter.ts src/modules/assistant/actions.ts`), run the unit tests, and then apply the patch again (`git apply /tmp/t7.patch`).
+Put the files of the code back for a moment (`git diff -- src/modules/assistant/openrouter.ts src/modules/assistant/actions.ts > /tmp/t7.patch && git checkout -- src/modules/assistant/openrouter.ts src/modules/assistant/actions.ts`), run the unit tests (the first command of Step 3), and then apply the patch again (`git apply /tmp/t7.patch`).
 
 Expected: In `openrouter.test.ts` "the list is what OpenRouter answers, …", "a question goes to the fitting endpoints only, …" and the rows `[]`, `"x"` and `5` of "a question that is answered with …" fail; in `settings.test.ts` "a key that is empty, not accepted or not checked …" fails.
 
@@ -2484,7 +2484,7 @@ Patch `src/app/(app)/assistant/assistant.test.tsx`:
 
 ````diff
 diff --git a/src/app/(app)/assistant/assistant.test.tsx b/src/app/(app)/assistant/assistant.test.tsx
-index 88d1604..543d9a1 100644
+index 88d1604..097f4cd 100644
 --- a/src/app/(app)/assistant/assistant.test.tsx
 +++ b/src/app/(app)/assistant/assistant.test.tsx
 @@ -6,6 +6,7 @@ import { addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/te
@@ -2532,7 +2532,7 @@ index 88d1604..543d9a1 100644
    expect(buttons(html)).toEqual(['Save the key'])
    expect(html).not.toContain(PICK)
    expect(modelsFor).not.toHaveBeenCalled()
-@@ -98,6 +101,21 @@ test('with a key there is its end, who set it and the day, and the models to pic
+@@ -98,6 +101,25 @@ test('with a key there is its end, who set it and the day, and the models to pic
    expect(modelsFor).toHaveBeenCalledWith(KEY)
  })
  
@@ -2542,7 +2542,11 @@ index 88d1604..543d9a1 100644
 +  vi.mocked(modelsFor).mockReturnValue(promise)
 +  const parts = (await renderToReadableStream(await page())).pipeThrough(new TextDecoderStream()).getReader()
 +  let first = ''
-+  while (!first.includes('Nothing was spent yet.')) first += (await parts.read()).value
++  while (!first.includes('Nothing was spent yet.')) {
++    const { done, value } = await parts.read()
++    expect(done).toBe(false)
++    first += value
++  }
 +  expect(buttons(first)).toEqual(['Replace the key', 'Remove the key'])
 +
 +  resolve([jambu])
@@ -2759,9 +2763,9 @@ index 9e25a7d..ed1862d 100644
 
 - [ ] **Step 2: See the tests fail without the code**
 
-Put the files of the code back for a moment (`git diff -- src/modules/assistant/components/key-form.tsx src/modules/assistant/components/model-form.tsx 'src/app/(app)/assistant/page.tsx' messages/en/common.json messages/id/common.json messages/zh/common.json > /tmp/t8.patch && git checkout -- src/modules/assistant/components/key-form.tsx src/modules/assistant/components/model-form.tsx 'src/app/(app)/assistant/page.tsx' messages/en/common.json messages/id/common.json messages/zh/common.json`), run the unit tests, and then apply the patch again (`git apply /tmp/t8.patch`).
+Put the files of the code back for a moment (`git diff -- src/modules/assistant/components/key-form.tsx src/modules/assistant/components/model-form.tsx 'src/app/(app)/assistant/page.tsx' messages/en/common.json messages/id/common.json messages/zh/common.json > /tmp/t8.patch && git checkout -- src/modules/assistant/components/key-form.tsx src/modules/assistant/components/model-form.tsx 'src/app/(app)/assistant/page.tsx' messages/en/common.json messages/id/common.json messages/zh/common.json`), run the unit tests (the first command of Step 3), and then apply the patch again (`git apply /tmp/t8.patch`).
 
-Expected: In `assistant.test.tsx` "without a key there is the form for one, …" fails on `new-password`, and "the key and what was spent are there before OpenRouter answers" runs out of time, because the page waits. The code scan's finding has no local check: CI's job `codeql` is its test.
+Expected: In `assistant.test.tsx` "without a key there is the form for one, …" fails on `new-password`, and "the key and what was spent are there before OpenRouter answers" runs out of time after a minute, because the page waits. The code scan's finding has no local check: CI's job `codeql` is its test.
 
 - [ ] **Step 3: Run the checks**
 
