@@ -147,3 +147,44 @@ test('whoever was given a look at one document sees its files and cannot change 
   await expect(theirs.getByText('Anda tidak memiliki akses.')).toBeVisible()
   await other.close()
 })
+
+test('a refusal of the removal goes with Cancel and is not shown again before anything was sent anew', async ({
+  page,
+  browser,
+}) => {
+  const [user, friend] = [await createUser(), await createUser()]
+  await setUpAndSignIn(page, user)
+  await addToHousehold(page, '88')
+  const form = page.getByRole('form', { name: 'Beri akses' })
+  await form.getByRole('button', { name: 'Semua' }).click()
+  await form.getByLabel('Nama pengguna').fill(friend.username)
+  await form.getByRole('button', { name: 'Simpan' }).click()
+  const takeBack = page.getByRole('button', { name: `Cabut: ${friend.username}` })
+  await expect(takeBack).toBeVisible()
+
+  const other = await browser.newContext()
+  const theirs = await other.newPage()
+  await setUpAndSignIn(theirs, friend)
+  await theirs.goto(new URL(page.url()).pathname)
+  const remove = theirs.getByRole('button', { name: 'Hapus dokumen' })
+  const question = theirs.getByText('Ini tidak dapat dibatalkan.')
+  const refusal = theirs.getByText('Anda tidak memiliki akses.')
+  await expect(remove).toBeVisible()
+  await takeBack.click()
+  await expect(takeBack).toHaveCount(0)
+
+  await remove.click()
+  await expect(question).toBeVisible()
+  await expect(refusal).toHaveCount(0)
+  await remove.click()
+  await expect(refusal).toBeVisible()
+  await theirs.getByRole('button', { name: 'Batal' }).click()
+  await expect(question).toHaveCount(0)
+  await expect(remove).toBeFocused()
+  await remove.click()
+  await expect(question).toBeVisible()
+  await expect(refusal).toHaveCount(0)
+  await remove.click()
+  await expect(refusal).toBeVisible()
+  await other.close()
+})
