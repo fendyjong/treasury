@@ -90,6 +90,7 @@ const isForAssets = sql<boolean>`a.type = 'asset' and a.flow = 'investing' and n
 
 /** For each account that is there for assets, what no line gave to one at the end of a day, by code; not zero ones. */
 export async function unnamedAt(taxpayer: string, day: string) {
+  if (!(await can('assets.asset.view', { taxpayer }))) return []
   if (!(await can('books.report.view', { taxpayer }))) return []
   return (await visibleLines(taxpayer))
     .select(['a.id', 'a.code', 'a.name', sql<string>`sum(l.debit - l.credit)`.as('amount')])

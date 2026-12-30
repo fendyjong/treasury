@@ -86,3 +86,16 @@ test('without the right to reports there are no amounts, only the assets; withou
   await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, ['books.report.view'])
   expect(await assetList(taxpayer, '2022')).toMatchObject({ amounts: { rows: [], hidden: 1 }, others: [{ id: asset }] })
 })
+
+test('the right to reports without the one to assets shows nothing, not even what no line gave to one', async () => {
+  await enter(taxpayer, '2022-06-01', [['1600', 5], ['1000', -5]]) // prettier-ignore
+  await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, [
+    'books.report.view',
+    'books.account.view',
+  ])
+  await signInAs(other)
+  expect(await assetList(taxpayer, '2022')).toEqual({
+    amounts: { rows: [], unnamed: [], total: { cost: '0.00', amount: '0.00' }, hidden: 0 },
+    others: [],
+  })
+})

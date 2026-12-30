@@ -218,6 +218,7 @@ test('nothing leaves for a user without the rights', async () => {
   await signInAs(owner)
   await give(owner, 'books.account.view')
   await give(owner, 'books.report.view')
+  expect(await unnamedAt(taxpayer, day)).toEqual([])
   expect(await assetLines(taxpayer)).toBeNull()
   await give(owner, 'assets.asset.view')
   expect(await assetLines(taxpayer)).toHaveLength(1)

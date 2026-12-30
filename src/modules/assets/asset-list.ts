@@ -18,11 +18,9 @@ export type ListRow = NamedAsset & {
   sold?: string
 }
 
-/** Without a group last, and what cannot be read after all others. The assets come by name already. */
+/** Without a group last. The assets come by name already, and those that cannot be read, which have no group, last. */
 const byGroup = ({ record }: ListRow, { record: other }: ListRow) =>
-  Number(!record) - Number(!other) ||
-  Number(!record?.group) - Number(!other?.group) ||
-  (record?.group ?? '').localeCompare(other?.group ?? '')
+  Number(!record?.group) - Number(!other?.group) || (record?.group ?? '').localeCompare(other?.group ?? '')
 
 /**
  * The assets of a taxpayer at the end of a year. `amounts` is null for a user who may not see figures; then every asset
