@@ -13,11 +13,12 @@
 
 ## Global Constraints
 
-- Spec check: 0 mismatches the code settles, 0 decisions, at 222a9dd
+- Spec check: 1 mismatches the code settles, 0 decisions, at 222a9dd
+- Spec mismatch: the spec says that the browser is signed out with `clearCookies()`; the code has a proxy that sends the session cookie again with every GET answer, so one still on its way puts it back (src/proxy.ts:12); the plan follows the code and opens a browser context that never had a cookie.
 - `AppLayout` returns the page alone right after `const user = await currentUser()` when `user` is null: no menu, no backup line, no notices. The comment above gains the reason: the answer to a redirect carries what the layout rendered.
 - `account={user && …}` becomes `account={<SignedInAs … />}`.
 - This adds nothing to what protects a page: every page under the sidebar still calls `requireUser` first.
-- The new test asks for `/`, `/books` and an address that no page answers, with the `request` fixture, which has no cookies, and without following the redirect: each once plainly and once as `<address>?_rsc` with the header `RSC: 1`, where the body is not empty. No body holds `/households`. In the browser, after `clearCookies()`, each address lands on the sign-in page.
+- The new test asks for `/`, `/books` and an address that no page answers, with the `request` fixture, which has no cookies, and without following the redirect: each once plainly and once as `<address>?_rsc` with the header `RSC: 1`, where the body is not empty. No body holds `/households`. In a browser context that never had a cookie, each address lands on the sign-in page.
 - The screen texts, the labels among them, still go to everybody. The layout of the sign-in pages is not in this issue.
 - The line in `docs/circuit/sectors/platform.md` is already on the branch.
 - The lap starts once #84 is in `main` and merged into this branch: its `src/app/(app)/default.tsx` redirects at an unknown address.
@@ -37,15 +38,16 @@
 - Consumes: `currentUser()` from `@/modules/access/check`, as it is.
 - Produces: nothing another file uses.
 
-`src/app/(app)/default.tsx` must exist (from #84); without it, stop and report NEEDS_CONTEXT. This code was run before the plan was written: the test failed without the change, at all six bodies, and passed with it. Commands run from the worktree's root; the development database is running.
+`src/app/(app)/default.tsx` must exist (from #84); without it, stop and report NEEDS_CONTEXT. This code was run before the plan was written: the test failed without the change, at all six bodies, and passed with it; only the way the browser is signed out was changed since. Commands run from the worktree's root; the development database is running.
 
 - [ ] **Step 1: Write the failing test**
 
 Append to the end of `tests/e2e/shell.spec.ts`, after an empty line:
 
 ```ts
-test('somebody signed out is sent nothing of the menu', async ({ page, request }) => {
-  await page.context().clearCookies()
+test('somebody signed out is sent nothing of the menu', async ({ browser, request }) => {
+  // `clearCookies` is not enough: an answer still on its way brings the session cookie back.
+  const page = await (await browser.newContext()).newPage()
   for (const address of ['/', '/books', '/nothing-here']) {
     const answer = await request.get(address, { maxRedirects: 0 })
     expect.soft(await answer.text()).not.toContain('/households')
