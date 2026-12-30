@@ -26,6 +26,8 @@ const MODEL = 'contoh/jambu'
 type Sent = { role: string; content: string; tool_calls?: unknown; tool_call_id?: string }
 
 let household: string
+/** The household of `other`, which has the same key. */
+let elsewhere: string
 let keeper: string
 let other: string
 let taxpayer: string
@@ -35,17 +37,19 @@ let logs: MockInstance[]
 
 beforeEach(async () => {
   vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
-  ;({ household, keeper, other, taxpayer } = await openBooksOfKeeper())
+  ;({ household, elsewhere, keeper, other, taxpayer } = await openBooksOfKeeper())
   await db
     .insertInto('assistant_settings')
-    .values({
-      household_id: household,
-      key_sealed: seal(Buffer.from(KEY)),
-      key_end: 'Budi',
-      key_set_by: keeper,
-      key_set_at: new Date(),
-      model: MODEL,
-    })
+    .values(
+      [household, elsewhere].map((household_id) => ({
+        household_id,
+        key_sealed: seal(Buffer.from(KEY)),
+        key_end: 'Budi',
+        key_set_by: keeper,
+        key_set_at: new Date(),
+        model: MODEL,
+      }))
+    )
     .execute()
   requests = []
   vi.mocked(refresh).mockClear()
@@ -232,6 +236,23 @@ test('eight rounds of tools are answered, and a ninth ends the question', async 
   expect(requests).toHaveLength(9)
   await nothingStored()
   expect(await costs()).toHaveLength(18)
+})
+
+test('eight tools of one answer run, and of nine none does', async () => {
+  const run = vi.spyOn(ledger, 'booksToEnter')
+  const many = (count: number) => calls(...Array(count).fill(['list_taxpayers', {}]))
+  script(many(8), says('Selesai.'))
+  await askWell(null, 'Banyak?')
+  expect([results().length, run.mock.calls.length]).toEqual([8, 8])
+  await deleteAll()
+
+  run.mockClear()
+  requests = []
+  script(many(9), says('Selesai.'))
+  expect(await askAssistant(null, 'Banyak?')).toEqual({ ok: false, error: 'ask.tooManySteps' })
+  expect([requests.length, run.mock.calls.length]).toEqual([1, 0])
+  await nothingStored()
+  expect(await costs()).toHaveLength(3)
 })
 
 const deleteAll = () => db.deleteFrom('assistant_conversations').execute()
