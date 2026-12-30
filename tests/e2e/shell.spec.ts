@@ -34,10 +34,10 @@ test('starts in Indonesian and follows the language a member picks', async ({ pa
 })
 
 test('a placeholder page says it is not available yet and marks its entry', async ({ page }) => {
-  await page.goto('/assistant')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Asisten')
+  await page.goto('/tax')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pajak')
   await expect(page.getByText('Belum tersedia')).toBeVisible()
-  await expect(page.locator('nav [aria-current=page]')).toHaveText('Asisten')
+  await expect(page.locator('nav [aria-current=page]')).toHaveText('Pajak')
 })
 
 test('on a phone the menu button opens the navigation', async ({ page }) => {

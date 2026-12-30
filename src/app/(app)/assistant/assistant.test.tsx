@@ -1,0 +1,163 @@
+import { db } from '@/db/client'
+import { resetDatabase } from '@/db/test-reset'
+import { loadMessages } from '@/i18n/messages'
+import { seal } from '@/modules/access/secret-box'
+import { addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
+import { modelsFor, type Model } from '@/modules/assistant/models'
+import { NextIntlClientProvider } from 'next-intl'
+import { randomBytes } from 'node:crypto'
+import { prerenderToNodeStream } from 'react-dom/static'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import AssistantPage from './page'
+
+vi.mock('next/headers', () => import('@/modules/access/test-support'))
+vi.mock('next/navigation', () => import('@/modules/access/test-support'))
+vi.mock('next/cache', () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }))
+vi.mock('next-intl/server', () => import('@/i18n/test-support'))
+vi.mock('@/modules/assistant/models', () => ({ modelsFor: vi.fn() }))
+
+const KEY = 'kunci contoh milik Budi'
+const NO_KEY = 'This household has no assistant yet.'
+const UNREADABLE = 'The stored key can no longer be read.'
+const PICK = 'Pick a model to use the assistant.'
+const LIST_FAILED = 'The list of models could not be fetched from OpenRouter.'
+const jambu: Model = {
+  id: 'contoh/jambu',
+  name: 'Jambu',
+  tags: ['satu'],
+  prompt: '0.0000015',
+  completion: '0.00001',
+}
+
+let household: string
+let budi: string
+
+beforeEach(async () => {
+  await resetDatabase()
+  newBrowser()
+  vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
+  // Already 2027 in Jakarta, and still 2026 in UTC.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T18:00:00Z') })
+  household = await addHousehold()
+  budi = await addUser(household, { display_name: 'Budi Contoh' })
+  vi.mocked(modelsFor).mockReset().mockResolvedValue([jambu])
+  await signInAs(budi)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
+
+async function render() {
+  const { prelude } = await prerenderToNodeStream(
+    <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
+      {await AssistantPage()}
+    </NextIntlClientProvider>
+  )
+  let html = ''
+  for await (const chunk of prelude) html += chunk
+  expect(html).not.toContain(KEY)
+  return html.replaceAll('<!-- -->', '')
+}
+
+const store = (model: string | null = null) =>
+  db
+    .insertInto('assistant_settings')
+    .values({
+      household_id: household,
+      key_sealed: seal(Buffer.from(KEY)),
+      key_end: 'Budi',
+      key_set_by: budi,
+      // The day after, where the household is.
+      key_set_at: new Date('2026-12-30T20:00:00Z'),
+      model,
+    })
+    .execute()
+const buttons = (html: string) =>
+  [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)]
+    .map(([, inside]) => inside.replace(/<[^>]*>/g, ''))
+    .filter(Boolean)
+
+test('without a key there is the form for one, and nothing about a model', async () => {
+  const html = await render()
+  for (const text of [NO_KEY, 'Only providers that keep nothing', 'Nothing was spent yet.', 'type="password"'])
+    expect(html).toContain(text)
+  expect(html).toMatch(/<input[^>]*autoComplete="off"/i)
+  expect(buttons(html)).toEqual(['Save the key'])
+  expect(html).not.toContain(PICK)
+  expect(modelsFor).not.toHaveBeenCalled()
+})
+
+test('with a key there is its end, who set it and the day, and the models to pick from', async () => {
+  await store()
+  const html = await render()
+  expect(html).toContain('A key ending in Budi was set by Budi Contoh on Dec 31, 2026.')
+  expect(html).toContain(PICK)
+  expect(buttons(html)).toEqual(['Replace the key', 'Remove the key', 'Save the model'])
+  expect(html).not.toContain(NO_KEY)
+  expect(modelsFor).toHaveBeenCalledWith(KEY)
+})
+
+test('the stored model is picked, or is said to be gone', async () => {
+  await store(jambu.id)
+  const html = await render()
+  expect(html).toContain('<input type="hidden" name="model" value="contoh/jambu"/>')
+  for (const text of [PICK, 'no longer offered']) expect(html).not.toContain(text)
+
+  vi.mocked(modelsFor).mockResolvedValue([])
+  const later = await render()
+  expect(later).toContain('The model contoh/jambu is no longer offered by a provider that keeps nothing.')
+  expect(later).toContain('<input type="hidden" name="model" value=""/>')
+})
+
+test('without the list the stored model is named, and none can be picked', async () => {
+  await store(jambu.id)
+  vi.mocked(modelsFor).mockResolvedValue(null)
+  const html = await render()
+  for (const text of [LIST_FAILED, jambu.id]) expect(html).toContain(text)
+  expect(buttons(html)).toEqual(['Replace the key', 'Remove the key'])
+})
+
+test('a key that cannot be opened is entered again or removed, and no model is shown', async () => {
+  await store(jambu.id)
+  vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
+  const html = await render()
+  expect(html).toContain(UNREADABLE)
+  expect(buttons(html)).toEqual(['Save the key', 'Remove the key'])
+  expect(html).not.toContain(jambu.id)
+  expect(modelsFor).not.toHaveBeenCalled()
+})
+
+test('what was spent is added up by user and month, where the household is', async () => {
+  const elsewhere = await addHousehold()
+  const ari = await addUser(elsewhere, { display_name: 'Ari Contoh' })
+  const cici = await addUser(household, { display_name: 'Cici Contoh' })
+  const spend = (user_id: string, at: string, cost: string, household_id = household) =>
+    db
+      .insertInto('assistant_usage')
+      .values({ household_id, user_id, at: new Date(at), cost, model: jambu.id })
+      .execute()
+  await spend(budi, '2026-11-30T16:59:59Z', '1.25')
+  // December in Jakarta.
+  await spend(budi, '2026-11-30T23:30:00Z', '0.004')
+  await spend(budi, '2026-12-10T00:00:00Z', '1000.004')
+  // Ari has moved away, and spends there now.
+  await spend(ari, '2026-12-31T17:30:00Z', '3')
+  await spend(ari, '2026-12-31T17:30:00Z', '77', elsewhere)
+  // The first moment of the twelve months, and the last one before them, which is Cici's only one.
+  await spend(budi, '2026-01-31T17:00:00Z', '2')
+  await spend(cici, '2026-01-31T16:59:59Z', '55')
+
+  const html = await render()
+  const table = [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map(([, row]) =>
+    [...row.matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/g)].map(([, cell]) => cell)
+  )
+  const none = (count: number) => Array.from({ length: count }, () => '')
+  const months = ['Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  expect(table).toEqual([
+    ['', ...months.map((month) => `${month} 2026`), 'Jan 2027', 'Total'],
+    ['Ari Contoh', ...none(11), '$3.00', '$3.00'],
+    ['Budi Contoh', '$2.00', ...none(8), '$1.25', '$1,000.01', '', '$1,003.26'],
+    ['Total', '$2.00', ...none(8), '$1.25', '$1,000.01', '$3.00', '$1,006.26'],
+  ])
+})
