@@ -46,6 +46,7 @@
 | 2 | 2 | the three modules import each other, so they come together |
 | 3 | 3 | the data and the actions use the functions of Task 2 |
 | 4 | 4 | the pages join everything; the browser test needs all of it |
+| 5 | 5 | the sweep after review #1: one task, because its small changes share their test files |
 
 
 ### Task 1: The tables, the texts, the rule and the setup
@@ -4579,3 +4580,199 @@ test('whoever is due to be switched off opens the sign-in page, with nothing of 
   await others.close()
 })
 ```
+
+## Sweep
+
+What review #1 found and amendment 4 of the spec (v14) takes up.
+
+### Task 5: The sweep of review #1
+
+**Files:**
+- Modify: `src/modules/access/people-actions.ts`
+- Modify: `src/modules/access/succession.ts`
+- Modify: `src/app/(app)/households/people/people-forms.tsx`
+- Modify: `src/modules/access/test-support.ts`
+- Test: `src/modules/access/people-actions.test.ts`
+- Test: `src/modules/access/request-outcome.test.ts`
+- Test: `src/modules/access/people-pages.test.tsx`
+- Test: `src/modules/access/request-kinds.test.ts`
+- Test: `src/modules/access/requests.test.ts`
+- Test: `src/modules/access/succession.test.ts`
+- Test: `tests/e2e/people.spec.ts`
+
+**Interfaces:**
+- Depends: 1, 2, 3, 4
+- Model: standard
+- Consumes: from Task 1 `addAbleUser` and the test helpers; from Task 3 `acted`; from Task 4 `SwitchUserForm` and the page tests.
+- Produces: `connectionsWait(count: number)` exported from `test-support.ts`.
+
+This task gives its changes as code to write by hand, not as `File` and `Patch` blocks, so `take.py` is not used.
+
+- [ ] **Step 1: Write the tests that fail today**
+
+In `people-actions.test.ts`, at the end:
+
+```ts
+test('an answer to a request that is closed already is refused, and the pages are made anew without it', async () => {
+  await addUser(null, formOf({ displayName: 'Ari Contoh', username: 'ari' }))
+  const request = await newest()
+  await signInAs(siti)
+  await answerRequest(null, formOf({ request, answer: 'refuse' }))
+  vi.mocked(revalidatePath).mockClear()
+  expect(await answerRequest(null, formOf({ request, answer: 'approve' }))).toEqual(refused('requests.closed'))
+  expect(vi.mocked(revalidatePath).mock.calls).toEqual([['/', 'layout']])
+})
+```
+
+In `tests/e2e/people.spec.ts`, after the function `proposeOff`:
+
+```ts
+test('Enter in the field of the form that switches users off or on sends nothing', async ({ page }) => {
+  await setUpAndSignIn(page, await createUser())
+  await page.goto('/households/people')
+  const form = page.getByRole('form', { name: 'Nonaktifkan atau aktifkan pengguna' })
+  await form.evaluate((element) => element.addEventListener('submit', () => element.setAttribute('data-sent', 'yes')))
+  await form.getByLabel('Nama pengguna').fill('tidak-ada')
+  await form.getByLabel('Nama pengguna').press('Enter')
+  await expect(form).not.toHaveAttribute('data-sent')
+  // The buttons still send, so the listener above would have seen it.
+  await form.getByRole('button', { name: 'Nonaktifkan', exact: true }).click()
+  await expect(form).toHaveAttribute('data-sent', 'yes')
+  await expect(form.getByText('Pengguna tidak ditemukan.')).toBeVisible()
+})
+```
+
+- [ ] **Step 2: See both fail**
+
+At the same time, each with its own log:
+
+```bash
+npm test -- src/modules/access/people-actions.test.ts
+npm run test:e2e -- people.spec.ts
+```
+
+Expected: the first new test fails because `revalidatePath` was not called (`[]` against `[['/', 'layout']]`); the second because the form has `data-sent`.
+
+- [ ] **Step 3: The changes that make them pass**
+
+In `people-actions.ts`, the `catch` of `acted`, and the comment above the function:
+
+```ts
+/**
+ * Runs the body, gives a refusal its answer, and makes the pages and the bars above them anew after a change. Also when
+ * the request was closed already: the page that was answered from still shows it.
+ */
+```
+
+```ts
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error
+      if (error.key === 'requests.closed') revalidatePath('/', 'layout')
+      return { ok: false, error: error.key }
+    }
+```
+
+In `people-forms.tsx`, as the first thing inside the `<form>` of `SwitchUserForm`:
+
+```tsx
+      {/* Enter presses a form's first submit button. This one does nothing, so nobody is switched off by it. */}
+      <button type="submit" hidden disabled />
+```
+
+Run the two commands of Step 2 again. Expected: every test passes.
+
+- [ ] **Step 4: The comment of `whyNot`**
+
+In `succession.ts`, the comment above `whyNot` becomes:
+
+```ts
+/**
+ * Why the taxpayer cannot be handed over, or null. It locks both rows, so the keeper and whether the new keeper is able
+ * hold until the commit. A record of their own that the new keeper adds meanwhile is not held off.
+ */
+```
+
+- [ ] **Step 5: One helper for the lock tests**
+
+In `test-support.ts`, with `import { expect, vi } from 'vitest'` among the imports, after `passDays`:
+
+```ts
+/** Waits until that many other connections wait for a lock. */
+export const connectionsWait = (count: number) =>
+  vi.waitFor(async () => {
+    const { rows } = await sql`select from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'`.execute(db)
+    expect(rows).toHaveLength(count)
+  })
+```
+
+Delete `connectionsWait` from `request-kinds.test.ts` and `requests.test.ts` and `somebodyWaits` from `succession.test.ts`, each with its comment, and import `connectionsWait` from `./test-support` there. In `succession.test.ts` the two calls `somebodyWaits()` become `connectionsWait(1)`. `sql` stays imported in all three: they still use it.
+
+- [ ] **Step 6: The tests that did not discriminate**
+
+In `request-outcome.test.ts`, as the last line of the test "for %s an approval by somebody who is switched off since does not count":
+
+```ts
+  // Alone it carries nothing: a switch-off goes on waiting for its 60th day.
+  expect(decided(kind, [gone(yes)])).toBe(kind === 'user_off' ? 'open' : 'lapsed')
+```
+
+In `people-actions.test.ts`, after the test of Step 1:
+
+```ts
+test('an answer that is neither yes nor no is refused, and the request stays unanswered', async () => {
+  await addUser(null, formOf({ displayName: 'Ari Contoh', username: 'ari' }))
+  const request = await newest()
+  await signInAs(siti)
+  expect(await answerRequest(null, formOf({ request, answer: 'maybe' }))).toEqual(refused('denied'))
+  const asked = await db.selectFrom('access_request_people').select('answer').execute()
+  expect(asked).toEqual([{ answer: null }])
+})
+```
+
+In `people-pages.test.tsx`, `listed` becomes:
+
+```tsx
+/** The part of the page under one of its lists. */
+function listed(page: string, name: string) {
+  const label = `aria-label="${name}"`
+  expect(page).toContain(label)
+  return page.split(label)[1].split('</section>')[0]
+}
+```
+
+and the last line of the test "switching somebody off, as the proposer, the person and the people asked read it" is followed by:
+
+```tsx
+  expect(await requestsAs(budi)).not.toContain('objects')
+```
+
+- [ ] **Step 7: Run what changed, lint and commit**
+
+At the same time, each with its own log:
+
+```bash
+npm test -- src/modules/access
+npm run test:e2e -- people.spec.ts
+npm run lint
+npm run typecheck
+```
+
+Expected: every test passes, lint and types are clean.
+
+```bash
+git add src/modules/access/people-actions.ts src/modules/access/succession.ts 'src/app/(app)/households/people/people-forms.tsx' src/modules/access/test-support.ts src/modules/access/people-actions.test.ts src/modules/access/request-outcome.test.ts src/modules/access/people-pages.test.tsx src/modules/access/request-kinds.test.ts src/modules/access/requests.test.ts src/modules/access/succession.test.ts tests/e2e/people.spec.ts
+git commit -m "fix: what review #1 of approvals found (#17)"
+```
+
+- [ ] **Step 8: Prove the tests of Step 6**
+
+One break at a time, as the Global Constraints say:
+
+| Break | Test file | The test that must fail |
+|---|---|---|
+| `request-outcome.ts`: `tally` counts every approval, also by somebody not able | `request-outcome.test.ts` | an approval by somebody who is switched off since does not count |
+| `people-actions.ts`: `answerRequest` without its check of `answer`, and always approving | `people-actions.test.ts` | an answer that is neither yes nor no is refused |
+| `requests/page.tsx`: `role !== 'proposer'` is dropped | `people-pages.test.tsx` | switching somebody off, as the proposer |
+| `people-data.ts`: `kept` is narrowed to the user's own household | `people-pages.test.tsx` | the people page shows the household, now on the assertion in `listed` and not with a TypeError |
+| `people-actions.ts`: the pages are made anew after every refusal | `people-actions.test.ts` | a form with nothing in it is refused by every action |
