@@ -430,9 +430,10 @@ npm run db:types && git status --short src/db/types.ts
 bash scripts/with-env.sh npx vitest run src/modules/access/action-text.test.ts src/components/ui/grant-presets.test.ts src/i18n
 bash scripts/with-env.sh npx vitest run src/modules/access/schema.test.ts src/modules/access/grants.test.ts src/modules/access/grant-form-data.test.ts
 npm run typecheck
+npm run lint
 ```
 
-Expected: every test passes, the compiler and the linter say nothing, and git shows `src/db/types.ts` as changed only by the patch.
+Expected: every test passes, the compiler and the linter print no error, and git shows `src/db/types.ts` as changed only by the patch.
 
 - [ ] **Step 3: Prove the tests**
 
@@ -1349,9 +1350,10 @@ npm run db:types && git status --short src/db/types.ts
 bash scripts/with-env.sh npx vitest run src/modules/access/check.test.ts src/modules/access/decide.test.ts src/modules/access/decide-cache.test.ts src/modules/access/schema.test.ts src/modules/access/households.test.tsx
 bash scripts/with-env.sh npx vitest run src/modules/access/grants.test.ts src/modules/access/grant-form-data.test.ts src/modules/access/action-text.test.ts src/modules/books/ledger.test.ts "src/app/(app)/households"
 npm run typecheck
+npm run lint
 ```
 
-Expected: every test passes, the compiler and the linter say nothing, and git shows `src/db/types.ts` as changed only by the patch.
+Expected: every test passes, the compiler and the linter print no error, and git shows `src/db/types.ts` as changed only by the patch.
 
 - [ ] **Step 3: Prove the tests**
 
@@ -1529,9 +1531,10 @@ index 4cc1468..6721858 100644
 ```bash
 bash scripts/with-env.sh npx vitest run src/modules/files
 npm run typecheck
+npm run lint
 ```
 
-Expected: every test passes, the compiler and the linter say nothing.
+Expected: every test passes, the compiler and the linter print no error.
 
 - [ ] **Step 3: Prove the tests**
 
@@ -2747,9 +2750,10 @@ index 2dd1b4d..0643e26 100644
 bash scripts/with-env.sh npx vitest run src/modules/documents/documents.test.ts
 bash scripts/with-env.sh npx vitest run src/modules/documents/actions.test.ts src/modules/files
 npm run typecheck
+npm run lint
 ```
 
-Expected: every test passes, the compiler and the linter say nothing.
+Expected: every test passes, the compiler and the linter print no error.
 
 - [ ] **Step 3: Prove the tests**
 
@@ -2795,9 +2799,9 @@ git commit -m "feat: documents of people and households (#20)" -m "Co-Authored-B
 - Test: `tests/e2e/shell.spec.ts`
 
 **Interfaces:**
-- Depends: 4
+- Depends: 1, 2, 4
 - Model: standard
-- Consumes: everything Task 4 produces.
+- Consumes: everything Task 4 produces; `mayGive(of, record)`, `grantsOf(of, record)` and `grantFormData(record)` as Task 2 left them; the namespace `documents` of the screen text from Task 1.
 - Produces: `/documents`, `/documents/new`, `/documents/[document]`, the entry in the sidebar and the bar.
 
 The document is removed after a question on the page itself and not in a dialog: a dialog gives the focus back to the button that opened it, and that one is gone with the page, so the focus would be lost. `PendingButton` passes it to the heading of the list instead (#31). Task 6 tests it in a browser.
@@ -3542,7 +3546,7 @@ npm run lint
 npm run test:e2e -- shell.spec.ts
 ```
 
-Expected: every test passes, the compiler and the linter say nothing.
+Expected: every test passes, the compiler and the linter print no error.
 
 - [ ] **Step 3: Prove the tests**
 
@@ -3831,9 +3835,10 @@ index bfb9579..42267d4 100644
 ```bash
 npm run test:e2e -- documents.spec.ts
 npm run lint
+npm run typecheck
 ```
 
-Expected: every test passes, the compiler and the linter say nothing.
+Expected: every test passes, the compiler and the linter print no error.
 
 - [ ] **Step 3: Prove the tests**
 
