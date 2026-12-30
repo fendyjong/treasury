@@ -66,6 +66,29 @@ export async function journalTotals(taxpayer: string, period: Period) {
     .executeTakeFirstOrThrow()
 }
 
+type Booked = { date: string; account: string; debit: string; credit: string }
+
+/**
+ * The first visible entry that counts, on that day, with a line of these amounts on the account; null when there is none,
+ * and for a user who may not see entries. An empty amount is 0, as a line stores it.
+ */
+export async function bookedAlready(taxpayer: string, { date, account, debit, credit }: Booked) {
+  if (!(await can('books.entry.view', { taxpayer }))) return null
+  const found = await entriesIn(taxpayer, await viewableAccounts(taxpayer), { from: date, to: date })
+    .select(['e.id', 'e.number'])
+    .where('v.cancelled', '=', false)
+    .where(
+      sql<boolean>`exists (
+        select from books_lines where version_id = v.id
+          and account_id = ${account} and debit = ${debit || '0'} and credit = ${credit || '0'}
+      )`
+    )
+    .orderBy('e.number')
+    .limit(1)
+    .executeTakeFirst()
+  return found ?? null
+}
+
 const mayPost = (accounts: Account[]) => filterAllowed('books.account.post', accounts, resourceOf)
 
 /** The accounts the signed-in user may put on an entry, archived ones included. */
