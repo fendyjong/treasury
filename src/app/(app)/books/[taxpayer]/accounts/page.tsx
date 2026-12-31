@@ -3,7 +3,7 @@ import { Subheading } from '@/components/catalyst/heading'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/catalyst/table'
 import { TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
-import { NotOpened } from '@/components/ui/notes'
+import { ClosedInto, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
 import { can, requireUser } from '@/modules/access/check'
 import { addAccount } from '@/modules/books/actions'
@@ -19,7 +19,7 @@ export default async function AccountsPage({ params }: { params: Promise<{ taxpa
   if (!books) return <Denied />
   if (!books.currency) return <NotOpened />
   const accounts = await viewableAccounts(taxpayer)
-  const mayAdd = await can('books.account.create', { taxpayer })
+  const mayAdd = !books.closed && (await can('books.account.create', { taxpayer }))
   if (accounts.length === 0 && !mayAdd) return <Denied />
 
   const t = await getTranslations('books')
@@ -33,6 +33,7 @@ export default async function AccountsPage({ params }: { params: Promise<{ taxpa
     <>
       <PageHeader title={`${t('accounts.title')}: ${books.name}`} />
       <div className="mt-8 space-y-10">
+        <ClosedInto closed={books.closed} />
         {accounts.length > 0 && (
           <Table>
             <TableHead>

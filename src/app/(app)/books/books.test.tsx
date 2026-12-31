@@ -5,12 +5,13 @@ import { makeAsset } from '@/modules/assets/test-support'
 import { append, type Message } from '@/modules/assistant/conversations'
 import type { Proposal } from '@/modules/assistant/proposals'
 import { putFileRow, setUpAssistant } from '@/modules/assistant/test-support'
-import { removeAccount } from '@/modules/books/accounts'
+import { removeAccount, setPrivate } from '@/modules/books/accounts'
 import { cancelEntry, saveEntry } from '@/modules/books/entries'
 import { openBooks } from '@/modules/books/ledger'
 import {
   accountId,
   addPrivateCash,
+  closeIntoOther,
   enter,
   enterWith,
   fieldsOf,
@@ -736,4 +737,57 @@ test('an address fills nothing in by itself, for other books or for somebody els
   expect(theirs).not.toContain(NOTICE)
   await signInAs(other)
   expect(await newEntry(taxpayer, { proposal })).toContain(DENIED)
+})
+
+test('closed books say into whose they went, and have no form and no link to book', async () => {
+  await sale('2025-03-01')
+  const bank = await accountId(taxpayer, '1100')
+  await setPrivate(taxpayer, bank, true)
+  const into = await closeIntoOther(taxpayer, household, keeper)
+  const line = `These books closed on 2025-12-31 and were carried into the books of <a`
+  const cash = await accountId(taxpayer, '1000')
+  const pages = {
+    books: await books(),
+    accounts: await accounts(),
+    cash: await account(cash),
+    bank: await account(bank),
+    newEntry: await newEntry(),
+    sheet: await report('balance-sheet', YEAR),
+    result: await report('profit-loss', YEAR),
+    flow: await report('cash-flow', YEAR),
+  }
+  for (const page of Object.values(pages)) {
+    expect(page).toContain(line)
+    expect(page).toMatch(new RegExp(`href="/books/${into}"[^>]*>Warung Contoh</a>`))
+  }
+  expect(pages.books).not.toContain('/entries/new')
+  expect(pages.books).toContain(`href="/books/${taxpayer}/accounts"`)
+  expect(pages.newEntry).not.toContain('name="description"')
+  expect(pages.accounts).not.toContain('Add account')
+  for (const page of [pages.cash, pages.bank]) {
+    for (const gone of ['name="code"', '>Remove<', '>Use again<']) expect(page).not.toContain(gone)
+    // Who may use the account is still decided.
+    expect(page).toContain('name="toUsername"')
+  }
+  // The form that opens a private account is left, and only there.
+  expect(pages.cash).not.toContain('aria-label="Private"')
+  expect(pages.bank).toContain('aria-label="Private"')
+
+  // The books they went into are open and say nothing of it.
+  const open = await books(into)
+  expect(open).toContain('/entries/new')
+  expect(open).not.toContain('These books closed')
+})
+
+test('the other name is plain text for whoever may not open those books', async () => {
+  await sale('2025-03-01')
+  const cash = await accountId(taxpayer, '1000')
+  await give(other, ['books.account.view'], cash)
+  const into = await closeIntoOther(taxpayer, household, keeper)
+  await signInAs(other)
+  for (const page of [await books(), await account(cash)]) {
+    expect(page).toContain('were carried into the books of Warung Contoh.')
+    expect(page).not.toContain(into)
+  }
+  expect(await books(into)).toContain(DENIED)
 })
