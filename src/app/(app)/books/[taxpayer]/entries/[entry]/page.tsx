@@ -7,6 +7,7 @@ import { FileList } from '@/components/ui/file-list'
 import { NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireUser } from '@/modules/access/check'
+import { canAsk } from '@/modules/assistant/settings'
 import { cancelEntry, saveEntry } from '@/modules/books/actions'
 import { CancelEntryForm } from '@/modules/books/components/cancel-entry-form'
 import { EntryForm } from '@/modules/books/components/entry-form'
@@ -73,7 +74,7 @@ async function Version({ version, currency, taxpayer, assets }: VersionProps) {
 }
 
 export default async function EntryPage({ params }: { params: Promise<{ taxpayer: string; entry: string }> }) {
-  await requireUser()
+  const user = await requireUser()
   const { taxpayer, entry: id } = await params
   const books = await booksOf(taxpayer)
   if (!books) return <Denied />
@@ -147,6 +148,7 @@ export default async function EntryPage({ params }: { params: Promise<{ taxpayer
           kind="books.entry"
           record={id}
           timeZone={zone}
+          ask={await canAsk(user)}
           {...((mayEdit || mayCancel) && { upload: uploadFile, remove: deleteFile })}
         />
       </div>

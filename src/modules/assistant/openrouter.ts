@@ -1,5 +1,5 @@
 import 'server-only'
-import { fitting } from './models'
+import { modelOf } from './models'
 
 // The only file that calls OpenRouter.
 
@@ -16,7 +16,7 @@ export type Endpoint = {
   safety_retention: boolean
 }
 
-export type AskError = 'keyInvalid' | 'noCredits' | 'busy' | 'noProvider' | 'failed'
+export type AskError = 'keyInvalid' | 'noCredits' | 'busy' | 'noProvider' | 'cannotRead' | 'failed'
 
 const errorOf: Record<number, AskError> = {
   401: 'keyInvalid',
@@ -74,33 +74,76 @@ export async function zdrEndpoints(key: string): Promise<Endpoint[] | null> {
 }
 
 /**
+ * What each model takes, by its id, such as `text`, `image` and `file`; a model without such a list is left out. Null when
+ * no answer of the known form comes: then nobody can tell.
+ */
+export async function modalities(key: string): Promise<Map<string, string[]> | null> {
+  const got = await call(key, '/models', 10_000)
+  const data = got?.status === 200 && (got.answer as { data?: unknown } | null)?.data
+  if (!Array.isArray(data)) return null
+  return new Map(
+    data.flatMap((item): [string, string[]][] => {
+      const takes = item?.architecture?.input_modalities
+      const isKnown = isFilled(item?.id) && Array.isArray(takes) && takes.every((one) => typeof one === 'string')
+      return isKnown ? [[item.id, takes]] : []
+    })
+  )
+}
+
+/** The file that the user picked for a question. The type is told by its bytes, and the name is one for showing. */
+export type PickedFile = { name: string; type: string; bytes: Buffer }
+
+const PDF = 'application/pdf'
+/** Left out, OpenRouter gives a PDF to a reading service that may keep it. */
+const readPdfItself = [{ id: 'file-parser', pdf: { engine: 'native' } }]
+
+function partOf({ name, type, bytes }: PickedFile) {
+  const data = `data:${type};base64,${bytes.toString('base64')}`
+  return type === PDF
+    ? { type: 'file', file: { filename: name, file_data: data } }
+    : { type: 'image_url', image_url: { url: data } }
+}
+
+/**
  * What a caller may say in a chat request. Another field can send the content elsewhere, or say who is asking; so can a
  * tool of another type, which OpenRouter itself would run.
  */
-type Body = { messages: object[]; tools?: { type: 'function'; function: object }[]; tool_choice?: unknown }
+type Body = {
+  messages: { role?: unknown; content?: unknown }[]
+  tools?: { type: 'function'; function: object }[]
+  tool_choice?: unknown
+}
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * Sends a chat request, only to the endpoints of the model that keep nothing, and of the body only the fields of
- * `Body`. Without such an endpoint nothing is sent.
+ * `Body`. Without such an endpoint nothing is sent. The file goes with the last question, to a model that reads its kind
+ * itself; only this function makes a part of a message, so nothing is sent of messages that hold one already.
  */
 export async function ask(
   key: string,
   model: string,
   { messages, tools, tool_choice }: Body,
-  { timeoutMs = 120_000 } = {}
+  { timeoutMs = 120_000, file }: { timeoutMs?: number; file?: PickedFile } = {}
 ): Promise<{ ok: Record<string, unknown> } | { error: AskError }> {
-  const only = await fitting(key, model)
-  if (only.length === 0) return { error: 'noProvider' }
-  const provider = { only, zdr: true, data_collection: 'deny', allow_fallbacks: false }
+  const found = await modelOf(key, model)
+  if (!found) return { error: 'noProvider' }
+  const last = messages.findLastIndex(({ role }) => role === 'user')
+  if (last === -1 || messages.some(({ content }) => Array.isArray(content))) return { error: 'failed' }
+  if (file && !found.reads[file.type === PDF ? 'file' : 'image']) return { error: 'cannotRead' }
+
+  const question = messages[last]
+  const withFile = file && { ...question, content: [{ type: 'text', text: question.content }, partOf(file)] }
+  const provider = { only: found.tags, zdr: true, data_collection: 'deny', allow_fallbacks: false }
   const got = await call(key, '/chat/completions', timeoutMs, {
-    messages,
+    messages: withFile ? messages.with(last, withFile) : messages,
     tools,
     tool_choice,
     model,
     provider,
+    plugins: file?.type === PDF ? readPdfItself : undefined,
   })
   if (got?.status === 200 && isObject(got.answer) && !got.answer.error) return { ok: got.answer }
   return { error: errorOf[got?.status ?? 0] ?? 'failed' }

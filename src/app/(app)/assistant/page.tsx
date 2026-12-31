@@ -14,6 +14,7 @@ import { conversationsOf } from '@/modules/assistant/conversations'
 import type { Model } from '@/modules/assistant/models'
 import { householdModels, settingsOf, spentIn } from '@/modules/assistant/settings'
 import { ownZone } from '@/modules/books/reports'
+import { fileInfo } from '@/modules/files/files'
 import { getLocale, getTranslations } from 'next-intl/server'
 import { Suspense } from 'react'
 
@@ -34,7 +35,7 @@ async function ModelPart({ list, stored }: { list: Promise<Model[] | null>; stor
       {stored !== null && !models.some(({ id }) => id === stored) && <Text>{t('model.gone', { model: stored })}</Text>}
       <ModelForm
         action={saveModel}
-        rows={models.map(({ id, name, prompt, completion }) => ({ id, name, prompt, completion }))}
+        rows={models.map(({ id, name, prompt, completion, reads }) => ({ id, name, prompt, completion, reads }))}
         stored={stored}
       />
     </div>
@@ -113,7 +114,9 @@ async function Spent({ household, zone }: { household: string; zone: string }) {
   )
 }
 
-export default async function AssistantPage() {
+type Props = { searchParams?: Promise<Record<string, string | string[] | undefined>> }
+
+export default async function AssistantPage({ searchParams }: Props) {
   const user = await requireUser()
   const household = user.householdId
   const t = await getTranslations('assistant')
@@ -128,13 +131,17 @@ export default async function AssistantPage() {
   const settings = await settingsOf(household)
   const zone = await ownZone()
   const day = new Intl.DateTimeFormat(await getLocale(), { dateStyle: 'medium', timeZone: zone })
+  const file = (await searchParams)?.file
+  const kept = typeof file === 'string' ? await fileInfo(file) : null
 
   return (
     <>
       <PageHeader title={t('title')} />
       <div className="mt-8 space-y-10">
         <Text>{t('privacy')}</Text>
-        {settings.state === 'set' && settings.model !== null && <ChatForm action={askAction} />}
+        {settings.state === 'set' && settings.model !== null && (
+          <ChatForm action={askAction} kept={kept ? { id: String(file), name: kept.name } : undefined} />
+        )}
         <Conversations day={day} />
         <div className="space-y-6">
           {settings.state === 'noKey' && <Text>{t('noKey')}</Text>}

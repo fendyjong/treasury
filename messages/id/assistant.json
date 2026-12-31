@@ -1,6 +1,6 @@
 {
   "title": "Asisten",
-  "privacy": "Asisten memakai penyedia yang tidak menyimpan data dan tidak memakainya untuk mengembangkan model. Pertanyaan Anda dan catatan yang dibaca asisten untuk menjawabnya keluar dari server rumah; nomor dan catatan dokumen tidak pernah dikirim. Semua yang lain tetap di sini.",
+  "privacy": "Asisten memakai penyedia yang tidak menyimpan data dan tidak memakainya untuk mengembangkan model. Pertanyaan Anda dan catatan yang dibaca asisten untuk menjawabnya keluar dari server rumah; nomor dan catatan dokumen tidak pernah dikirim, kecuali jika tertulis dalam berkas yang Anda pilih. Berkas yang Anda pilih untuk sebuah pertanyaan ikut dikirim bersama pertanyaan itu. Semua yang lain tetap di sini.",
   "noKey": "Rumah tangga ini belum punya asisten. Masukkan kunci OpenRouter untuk menyalakannya.",
   "key": {
     "label": "Kunci OpenRouter",
@@ -21,6 +21,8 @@
     "loading": "Memuat daftar model…",
     "pick": "Pilih model untuk memakai asisten.",
     "price": "${prompt} masuk · ${completion} keluar, per sejuta token",
+    "readsImage": "membaca gambar",
+    "readsFile": "membaca PDF",
     "gone": "Model {model} tidak lagi tersedia dari penyedia yang tidak menyimpan data. Pilih yang lain.",
     "listFailed": "Daftar model tidak dapat diambil dari OpenRouter. Coba lagi nanti."
   },
@@ -43,6 +45,14 @@
     "full": "Percakapan ini sudah terlalu panjang. Mulai percakapan baru.",
     "changed": "Percakapan ini berubah di jendela lain. Muat ulang halaman, lalu tanyakan lagi.",
     "unreadable": "Percakapan ini tidak dapat dibuka lagi karena kunci server berganti. Anda dapat menghapusnya."
+  },
+  "file": {
+    "label": "Berkas (opsional)",
+    "notice": "Berkas yang Anda pilih dikirim ke model untuk satu pertanyaan ini saja. Asisten tidak menyimpannya.",
+    "kept": "Berkas: {name}",
+    "other": "Tanpa berkas ini",
+    "sent": "Dengan berkas: {name}",
+    "cannotRead": "Model yang dipilih tidak dapat membaca berkas jenis ini, atau saat ini tidak diketahui apa yang dapat dibacanya. Pilih model lain di halaman asisten, atau coba lagi nanti."
   },
   "chat": {
     "you": "Anda"
@@ -76,6 +86,8 @@
     "document": "Dokumen: {name}",
     "incomplete": "Beberapa isian dikosongkan.",
     "open": "Periksa dan simpan",
-    "notice": "Diisi oleh asisten. Periksa setiap isian sebelum menyimpan. Membuka tautan ini lagi akan mengisi formulir yang sama lagi."
+    "notice": "Diisi oleh asisten. Periksa setiap isian sebelum menyimpan. Membuka tautan ini lagi akan mengisi formulir yang sama lagi.",
+    "noticeFile": "Asisten tidak menyimpan berkasnya. Setelah menyimpan, tambahkan berkas itu di halaman yang terbuka.",
+    "booked": "Tampaknya sudah dicatat: jurnal {number}"
   }
 }
