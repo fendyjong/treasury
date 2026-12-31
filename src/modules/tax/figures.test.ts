@@ -4,7 +4,15 @@ import { makeAsset, pass, tamper } from '@/modules/assets/test-support'
 import { cancelEntry } from '@/modules/books/entries'
 import { openBooks } from '@/modules/books/ledger'
 import { balanceSheet } from '@/modules/books/reports'
-import { addPrivateCash, enter, enterWith, openBooksOfKeeper, type Lines } from '@/modules/books/test-support'
+import {
+  addPrivateCash,
+  carry,
+  enter,
+  enterWith,
+  openBooksOfKeeper,
+  openSecond,
+  type Lines,
+} from '@/modules/books/test-support'
 import { sql } from 'kysely'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -386,4 +394,66 @@ test('an asset that went into other books is in the file of who held it at the e
   expect(await inFile(taxpayer, '2027')).toEqual(held)
   expect(await inFile(to, '2026')).toEqual(held)
   expect(await inFile(to, '2027')).toEqual([])
+})
+
+test('what is carried over counts in the balances of one of the books, and in no month', async () => {
+  const into = await openSecond(keeper, household)
+  for (const books of [taxpayer, into]) {
+    await addAccountOf(books, '1210', 'asset')
+    await addAccountOf(books, '2100', 'liability')
+    await addAccountOf(books, '5200', 'expense')
+    await choose(books, keeper, { '1210': 'taxCredit', '2100': 'withheld', '4000': 'turnover', '5200': 'wages' })
+  }
+  await enter(taxpayer, '2025-11-01', [['1000', 1000], ['4000', -1000]]) // prettier-ignore
+  await enter(taxpayer, '2025-12-25', [['5200', 400], ['2100', -40], ['1000', -360]]) // prettier-ignore
+  await enter(taxpayer, '2025-12-26', [['1210', 12], ['1000', -12]]) // prettier-ignore
+  const old = await of('2025')
+  expect(costsOf(old)).toContainEqual(['taxCredit', [['1210', '12.00']], '12.00'])
+  expect(old.file.months[11]).toEqual(
+    month(12, { turnoverSoFar: '1000.00', wages: '400.00', withheld: '40.00', expenses: '400.00', result: '-400.00' })
+  )
+  expect(await carry(taxpayer, into, keeper)).toEqual({ ok: true })
+  // Paid over in January, from the new books.
+  await enter(into, '2026-01-10', [['2100', 40], ['1000', -40]]) // prettier-ignore
+
+  expect(await of('2025')).toEqual(old)
+  const nothing = [...Array.from({ length: 12 }, (_, index) => month(index + 1)), month(null)]
+  const empty = async (books: string, year: string) => {
+    const seen = (await figures(books, year))!
+    expect(seen.file.months).toEqual(nothing)
+    expect(costsOf(seen)).toEqual([])
+    expect(assetsOf(seen)).toEqual([])
+    expect([seen.file.assets.total, seen.file.debts]).toEqual(['0.00', { rows: [], total: '0.00' }])
+  }
+  // The old books in the new year, and the new books in the old one.
+  await empty(taxpayer, '2026')
+  await empty(into, '2025')
+
+  const seen = (await figures(into, '2026'))!
+  // The 40 carried over are not withheld in January; they are paid over there.
+  const [january, ...others] = nothing
+  expect(seen.file.months).toEqual([
+    { ...january, paidOver: '40.00' },
+    ...others.slice(0, -1),
+    { ...others.at(-1)!, paidOver: '40.00' },
+  ])
+  // The 12 paid in advance stand among the assets and are not paid again.
+  expect(costsOf(seen)).toEqual([])
+  // 1000 - 360 - 12 - 40
+  expect(assetsOf(seen)).toEqual([
+    ['cash 1000', '588.00', '588.00'],
+    ['rest 1210', '12.00', '12.00'],
+  ])
+  expect(seen.file.debts).toEqual({ rows: [], total: '0.00' })
+})
+
+test('an asset that went along is in the file of one of the books each year', async () => {
+  const into = await openSecond(keeper, household)
+  const land = await makeAsset(taxpayer, keeper)
+  await enterWith(taxpayer, '2025-05-01', [['1500', 300, land], ['3000', -300]]) // prettier-ignore
+  await carry(taxpayer, into, keeper)
+  const listed = async (books: string, year: string) => assetsOf((await figures(books, year))!)
+  const row = [['Tanah Contoh', '300.00', '300.00']]
+  expect([await listed(taxpayer, '2025'), await listed(into, '2025')]).toEqual([row, []])
+  expect([await listed(taxpayer, '2026'), await listed(into, '2026')]).toEqual([[], row])
 })
