@@ -3627,6 +3627,7 @@ git commit -m "fix: the assistant's tool for an entry tells the foreign amount o
 **Files:**
 - Modify: `src/app/(app)/books/[taxpayer]/accounts/[account]/page.tsx`
 - Modify: `src/app/(app)/page.tsx`
+- Modify: `src/modules/books/components/entry-form.tsx`
 - Test: `src/app/(app)/books/books.test.tsx`
 - Test: `src/app/(app)/home.test.tsx`
 - Test: `tests/e2e/foreign-money.spec.ts`
@@ -3701,6 +3702,8 @@ In `Held` the columns of the day and of the rate are not shown on a narrow scree
 ```
 
 The cell of the total in the foreign currency says what it is where the first column is gone, before its amount: `<div className="sm:hidden">{t('report.total')}</div>`.
+
+In `entry-form.tsx` the box `visiblePart` gets `whitespace-normal`: the table keeps its cells on one line, and the message about a rate would run out of sight on a phone. (Ruled during the task.)
 
 On the home page the foreign amount under the name gets `text-xs` in its classes, first.
 
