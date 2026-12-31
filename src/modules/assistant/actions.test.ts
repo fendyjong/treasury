@@ -1,6 +1,7 @@
-import { newBrowser, signInAs } from '@/modules/access/test-support'
+import { addGrant, addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
+import { makeAsset, pass } from '@/modules/assets/test-support'
 import { enter, openBooksOfKeeper } from '@/modules/books/test-support'
-import { addFile, filesOf, openFile } from '@/modules/files/files'
+import { addFile, fileInfo, filesOf, openFile } from '@/modules/files/files'
 import { refresh } from 'next/cache'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -27,6 +28,8 @@ const denied = { ok: false, error: 'denied' }
 let keeper: string
 let other: string
 let elsewhere: string
+let household: string
+let taxpayer: string
 let folder: string
 /** The id of a file of an entry that `other` may not see. */
 let kept: string
@@ -36,7 +39,7 @@ beforeEach(async () => {
   folder = await mkdtemp(path.join(tmpdir(), 'treasury-files-test-'))
   vi.stubEnv('FILES_DIR', folder)
   const made = await openBooksOfKeeper()
-  ;({ keeper, other, elsewhere } = made)
+  ;({ keeper, other, elsewhere, household, taxpayer } = made)
   await setUpAssistant(made.household, keeper)
   await setUpAssistant(elsewhere, keeper)
   const entry = await enter(made.taxpayer, '2026-03-01', [['1000', 5], ['4000', -5]]) // prettier-ignore
@@ -116,6 +119,22 @@ test('a kept file that the user may not see, or that is gone, does not leave the
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   expect(await asked({ kept })).toEqual(denied)
   log.mockRestore()
+  expect(ask).not.toHaveBeenCalled()
+})
+
+test('a file of an asset goes along when it passes into other books: who may see only the old ones sends it no more', async () => {
+  const asset = await makeAsset(taxpayer, keeper)
+  expect(await addFile('assets.asset', asset, new File([PDF], 'sertifikat.pdf'))).toEqual({ ok: true })
+  const [{ id }] = await filesOf('assets.asset', asset)
+  await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, ['assets.asset.view'])
+  await signInAs(other)
+  await expect(asked({ kept: id })).rejects.toThrow('redirect to /assistant/')
+  expect(fileSent()).toMatchObject({ name: 'sertifikat.pdf' })
+
+  vi.mocked(ask).mockClear()
+  await pass(asset, taxpayer, await addTaxpayerOf(keeper, household, 'Warung Contoh'), '2026-01-01', keeper)
+  expect(await asked({ kept: id })).toEqual(denied)
+  expect(await fileInfo(id)).toBeNull()
   expect(ask).not.toHaveBeenCalled()
 })
 
