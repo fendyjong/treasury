@@ -36,7 +36,7 @@ How to run treasury for real is in [operations.md](operations.md).
 | `npm run check` | Every check a change must pass, except `ops/test.sh`; CI runs both |
 | `bash ops/test.sh` | Tries installing, backups, restoring and updating in containers of its own; takes minutes |
 | `npm test` | Unit and database tests |
-| `npm run test:e2e` | Builds the app and runs the browser tests; arguments go to Playwright |
+| `npm run test:e2e` | Builds the app and runs the browser tests, in a network of their own where the computer allows it; arguments go to Playwright |
 | `npm run lint`, `npm run typecheck` | ESLint and Prettier; the TypeScript compiler |
 | `npx prettier --write .` | Formats what `npm run lint` complains about |
 | `npm run db:migrate` | Applies the migrations the development database does not have |

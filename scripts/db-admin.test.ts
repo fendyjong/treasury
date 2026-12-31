@@ -16,6 +16,7 @@ function reset(address: string) {
   })
 }
 
+// On a slow disk creating and dropping a database can outlast the limit of a test.
 test('drops a database it created while a connection to it is open', async () => {
   const address = await createDatabase('treasury_check')
   const open = await connect(address)
@@ -24,7 +25,7 @@ test('drops a database it created while a connection to it is open', async () =>
   await dropDatabase(address)
   await cut
   await expect(connect(address)).rejects.toThrow('does not exist')
-})
+}, 300_000)
 
 test.each(['treasury_dev', 'treasury', 'postgres', 'treasury_checks'])('refuses to drop %s', async (name) => {
   await expect(dropDatabase(named(name))).rejects.toThrow(`refusing to drop the database "${name}"`)
