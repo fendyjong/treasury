@@ -6,7 +6,7 @@ import { sql } from 'kysely'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { setPrivate } from './accounts'
-import { toCarry } from './closing'
+import { resultKind, takes, toCarry } from './closing'
 import { cancelEntry } from './entries'
 import { openBooks } from './ledger'
 import { balanceSheet, cashFlow, combined, hiddenFrom, profitLoss, type Report, type Section } from './reports'
@@ -20,6 +20,7 @@ import {
   openSecond,
   type Lines,
 } from './test-support'
+import { accountsOf } from './visible'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
@@ -515,4 +516,20 @@ test('an asset that came on the very day of the two entries goes along', async (
   await pass(asset, next, old, '2026-01-01', keeper)
   expect(await carry(old, next, keeper)).toEqual(ok)
   expect(await db.selectFrom('assets').select('taxpayer_id').execute()).toEqual([{ taxpayer_id: next }])
+})
+
+test('an account takes over one of its own kind and currency, and none that is archived or private', async () => {
+  const all = new Map((await accountsOf(next)).map((account) => [account.code, account]))
+  const [cash, bank, assets, loans, equity] = ['1000', '1100', '1500', '2500', '3000'].map((code) => all.get(code)!)
+  expect(takes(bank, cash)).toBe(true)
+  expect(takes(undefined, cash)).toBe(false)
+  expect(takes(assets, cash)).toBe(false)
+  expect(takes(cash, assets)).toBe(false)
+  expect(takes(loans, assets)).toBe(false)
+  expect(takes({ ...bank, currency: 'USD' }, cash)).toBe(false)
+  expect(takes({ ...bank, currency: 'USD' }, { ...cash, currency: 'USD' })).toBe(true)
+  expect(takes({ ...bank, archived_at: new Date() }, cash)).toBe(false)
+  expect(takes({ ...bank, private: true }, cash)).toBe(false)
+  expect(takes(equity, resultKind)).toBe(true)
+  expect(takes(loans, resultKind)).toBe(false)
 })

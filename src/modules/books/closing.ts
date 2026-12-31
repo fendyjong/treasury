@@ -104,6 +104,20 @@ export async function toCarry(on: Reader, taxpayer: string, day: string) {
   return holdingsOf(on, taxpayer, day)
 }
 
+type Kind = Pick<Account, 'type' | 'is_cash' | 'currency'>
+
+/** What the result of all years asks of the account that takes it. */
+export const resultKind: Kind = { type: 'equity', is_cash: false, currency: null }
+
+/** Whether an account of the new books can take over one of this kind. */
+export const takes = (account: Account | undefined, { type, is_cash, currency }: Kind): account is Account =>
+  account !== undefined &&
+  !account.archived_at &&
+  !account.private &&
+  account.type === type &&
+  account.is_cash === is_cash &&
+  account.currency === currency
+
 /** A line of an amount that is a debit, or a credit when it is below zero. */
 const lineOf = (
   account_id: string,
@@ -156,15 +170,9 @@ export async function carryOver(trx: Transaction<DB>, closing: Closing): Promise
 
   const theirs = new Map((await accountsOf(to, trx)).map((account) => [account.id, account]))
   /** The account picked, when it can take over one of this kind. */
-  const taking = (
-    picked: string | null | undefined,
-    { type, is_cash, currency }: Pick<Account, 'type' | 'is_cash' | 'currency'>
-  ) => {
+  const taking = (picked: string | null | undefined, old: Kind) => {
     const account = theirs.get(picked ?? '')
-    const isFit = account && !account.archived_at && !account.private
-    return isFit && account.type === type && account.is_cash === is_cash && account.currency === currency
-      ? account.id
-      : null
+    return takes(account, old) ? account.id : null
   }
   const taken = held.lines.flatMap((line) => {
     const into = taking(closing.accounts.get(line.account.id), line.account)
@@ -172,7 +180,7 @@ export async function carryOver(trx: Transaction<DB>, closing: Closing): Promise
   })
   if (taken.length < held.lines.length) return refused('closing.picked')
   const hasResult = !isZero(held.result)
-  const forResult = hasResult ? taking(closing.result, { type: 'equity', is_cash: false, currency: null }) : null
+  const forResult = hasResult ? taking(closing.result, resultKind) : null
   if (hasResult && !forResult) return refused('closing.picked')
 
   const on = dayAfter(day)
