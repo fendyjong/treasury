@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, Kysely, Postgres 19, next-intl, Vitest, Playwright.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/111#issuecomment-8244205957 (version 3)
+**Spec:** https://github.com/fendyjong/treasury/issues/111#issuecomment-8244205957 (version 4)
 
 ## Global Constraints
 
@@ -38,8 +38,8 @@
 - Spec mismatch: the spec says the expectations of three test files change; the code has more places that name the changed shapes: `addAccount` takes one more field in src/modules/books/accounts.test.ts:59, src/modules/books/ledger.test.ts:114 and src/modules/books/lock.test.ts:99, and the accounts of the form gain fields in src/modules/books/components/entry-form.test.tsx:8; the plan follows the code.
 - Spec mismatch: the spec shows the button only while a line is moved in or goes out; the code of `PendingButton` moves the focus to a heading when such a button leaves the page while the focus is in its form (src/components/ui/pending-button.tsx:31), which would take it from the field being changed; the plan keeps the button on the page and hides it with `hidden`, so what is seen is what the spec says.
 - Spec mismatch: the spec has the accounts read before the lock; the code lets `openBooks` correct the currency of the books, and so empty that of an account, before the lock is held (src/modules/books/ledger.ts:178); the plan reads the currency again under the lock and refuses a difference with `entry.foreignInvalid`, the spec's own answer for a line whose account and `foreign` do not fit.
-- Spec decision: §6 rule 1 says which line the button filled in when an entry is opened again, a single line on 4900 or 5900 or else a single expense; it does not say what holds when several lines stand on 4900 and 5900. The tasks mark none of them and no expense either, so a new line is added for the difference — decided: open
-- Spec decision: §8 lists purchases that came from entries the user may not open and leaves `stands` as it is, over the entries they may open. An archived account in another currency with only such entries is then in the tax file and not on the tax page (`src/app/(app)/tax/[taxpayer]/page.tsx:82`), so nobody can mark it as not for tax there. The tasks leave it so; the other way is that `stands` is also true for an account that gives a purchase — decided: open
+- Spec decision: §6 rule 1 does not say what holds when several lines stand on 4900 and 5900 in an entry that is opened again — decided: none of them counts as the button's and no expense either; the difference goes where rules 2 to 4 put it (brainstormer, from rule 1 itself; amendment 1, v4)
+- Spec decision: §8 lists purchases from entries the user may not open and leaves `stands` as it is, so an archived account with only those would be in the file and not on the tax page — decided: `stands` is also true for an account in another currency that gives a row of the file (brainstormer, from src/modules/tax/figures.ts:209; amendment 1, v4)
 
 Worked by hand, used in several tests:
 
@@ -945,6 +945,19 @@ test('an entry that is opened again: its one line for gain or loss, else its one
   ])
   const two = [out('20', '280000.00'), line('5000', '200000.00'), line('5100', '80000.00')]
   expect(opened(two, accounts)).toEqual(two)
+  // With several lines for gain and loss nobody knows which one the button added, so nothing is taken back.
+  const both = [
+    out('60', '840000.00'),
+    line('1100', '820000.00'),
+    line('5900', '30000.00'),
+    line('4900', '', '10000.00'),
+  ]
+  expect(opened(both, accounts)).toEqual(both)
+  expect(shown(press(opened(both, accounts), '900000.00'))).toEqual([
+    ['1010', '', '900000.00'],
+    ...shown(both).slice(1),
+    ['5900', '60000.00', ''],
+  ])
 })
 
 test('without an account for the gain the line has none, and an archived one or one of another type is not used', () => {
@@ -2459,6 +2472,7 @@ git commit -m "feat: show foreign amounts and what is still held (#111)"
 - Modify: `src/modules/tax/workbook.ts`
 - Test: `src/modules/tax/figures.test.ts`
 - Test: `src/modules/tax/workbook.test.ts`
+- Test: `src/app/(app)/tax/tax.test.tsx`
 
 **Interfaces:**
 - Depends: 1, 5
@@ -2520,6 +2534,31 @@ test('foreign money from a private account is listed with its day and rate, and 
 })
 ```
 
+Append to `src/app/(app)/tax/tax.test.tsx`:
+
+```ts
+test('an archived account whose foreign money came from an entry the user may not open is on the page', async () => {
+  await addForeignCash(taxpayer, owner, { code: '1900', name: 'Kas Siti', isPrivate: true })
+  await addForeignCash(taxpayer, keeper)
+  await give(owner, 'books.entry.create', 'books.entry.view', 'books.account.post', 'books.account.view')
+  await signInAs(owner)
+  await enterForeign(taxpayer, `${YEAR}-01-01`, [buy('1900', '100', '14000'), ['3000', -1400000]])
+  await enterForeign(taxpayer, `${YEAR}-01-01`, [out('1900', '40', '560000'), moved('1010', '40', '560000')])
+  await signInAs(keeper)
+  await archive(taxpayer, '1010')
+  const html = await page()
+  expect(accountsOn(html).map(([text]) => text)).toContainEqual(expect.stringContaining('1010 Kas USD'))
+  expect((await fileOn(html)).content).toContain('1010 Kas USD')
+
+  // Marked as not for tax it leaves the file, and stays on the page because of its line.
+  await choose(taxpayer, keeper, { '1010': 'notForTax' })
+  const marked = await page()
+  expect(accountsOn(marked).map(([text]) => text)).toContainEqual(expect.stringContaining('1010 Kas USD'))
+  expect((await fileOn(marked)).content).not.toContain('1010 Kas USD')
+  expect(textOf(marked)).not.toContain('Kas Siti')
+})
+```
+
 `src/modules/tax/workbook.test.ts`: the head of the sheet of assets has `'Bought on'` and `'Rate'` after `'Unit'`; in the row of the house two `null` stand after `'are'`; the note is `given(2).data[8][14]`. Add to the rows of "assets of each kind, and debts", after the first,
 
 ```ts
@@ -2543,7 +2582,7 @@ The slice and the index of the note move by one row; the total given to the test
 
 - [ ] **Step 2: Run them to see them fail**
 
-Run: `npm test -- src/modules/tax/figures.test.ts src/modules/tax/workbook.test.ts`
+Run: `npm test -- src/modules/tax/figures.test.ts src/modules/tax/workbook.test.ts "src/app/(app)/tax/tax.test.tsx"`
 Expected: FAIL, one row for the account and no new columns.
 
 - [ ] **Step 3: Write the code**
@@ -2583,6 +2622,18 @@ In `figures`, before `rows`, and in place of the rows of `'cash'` there:
   }
 ```
 
+`stands` moves below `cash` and is also true for an account that gives a purchase:
+
+```ts
+  /**
+   * Whether an account of assets or debts still has a balance at the end of the year, or foreign money that is still held,
+   * so that it is in the file.
+   */
+  const stands = ({ id, type }: Counted) =>
+    ((type === 'asset' || type === 'liability') && (sums.get(id)?.balance ?? '0.00') !== '0.00') ||
+    cash.some((row) => row.of === 'cash' && row.account.id === id)
+```
+
 The comment at `figures` gains: "What is still held of foreign money comes from every line on its account, as the page of the account shows it, also from entries the user may not open."
 
 `workbook.ts`: the head has `tAssets('field.quantity')`, `tAssets('field.unit')`, `t('column.boughtOn')`, `t('column.rate')`, then country and notes. In `assetRow`:
@@ -2595,13 +2646,13 @@ with `text(record?.year ?? purchase?.day.slice(0, 4))` for the year, `purchase ?
 
 - [ ] **Step 4: Run the tests, the types and the linter**
 
-Run: `npm test -- src/modules/tax "src/app/(app)/tax" && npm run typecheck && npx eslint src/modules/tax`
+Run: `npm test -- src/modules/tax "src/app/(app)/tax" && npm run typecheck && npx eslint src/modules/tax "src/app/(app)/tax"`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/modules/tax
+git add src/modules/tax "src/app/(app)/tax"
 git commit -m "feat: the tax file lists every purchase of foreign money still held (#111)"
 ```
 
