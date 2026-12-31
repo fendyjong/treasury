@@ -14,6 +14,7 @@ const account = (id: string, type: AccountType, isCash = false, currency: string
 const accounts = [
   account('1100', 'asset', true),
   account('1010', 'asset', true, 'USD'),
+  account('1011', 'asset', true, 'USD'),
   account('2000', 'liability'),
   account('4900', 'income'),
   account('5000', 'expense'),
@@ -172,4 +173,38 @@ test('the debit of a purchase follows what is typed, and a value is empty once i
 
 test('only what is moved in or goes out needs the button', () => {
   expect([out('5'), line('1010'), line('1100')].map((one) => needsValue(one, accounts))).toEqual([true, false, false])
+})
+
+test('an added line turned into a move is not the button’s any more', () => {
+  const [paid, loss] = press([out('100')], '1400000.00')
+  const moved = changed(loss, { account: '1011', foreign: { ...noForeign, what: 'moved', amount: '100' } }, accounts)
+  const first = fillIn([paid, moved], ['1400000.00', '1400000.00'], accounts, () => line(''))
+  const more = changed(first[0], { foreign: { ...first[0].foreign, amount: '101' } }, accounts)
+  expect(shown(fillIn([more, first[1]], ['1414000.00', '1400000.00'], accounts, () => line('')))).toEqual([
+    ['1010', '', '1414000.00'],
+    ['1011', '1400000.00', ''],
+    ['5900', '14000.00', ''],
+  ])
+})
+
+test('a filled line turned into a purchase keeps its debit', () => {
+  const [paid, cost] = press([out('20'), line('5000')], '280000.00')
+  const bought = changed(cost, { account: '1011', foreign: { ...noForeign, amount: '20', rate: '14000' } }, accounts)
+  const more = changed(paid, { foreign: { ...paid.foreign, amount: '25' } }, accounts)
+  expect(shown(press([more, bought], '350000.00'))).toEqual([
+    ['1010', '', '350000.00'],
+    ['1011', '280000.00', ''],
+    ['5900', '70000.00', ''],
+  ])
+})
+
+test('an added line put on a bank account keeps what the bank received', () => {
+  const [paid, loss] = press([out('50')], '700000.00')
+  const received = changed(loss, { account: '1100' }, accounts)
+  const more = changed(paid, { foreign: { ...paid.foreign, amount: '60' } }, accounts)
+  expect(shown(press([more, received], '840000.00'))).toEqual([
+    ['1010', '', '840000.00'],
+    ['1100', '700000.00', ''],
+    ['5900', '140000.00', ''],
+  ])
 })

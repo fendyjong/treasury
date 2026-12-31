@@ -82,11 +82,13 @@ export function fillIn<L extends FilledLine>(
   accounts: FormAccount[],
   newLine: () => L
 ): L[] {
-  const isOwn = ({ added, ...line }: L) => added !== undefined && added.amount === amountOf(line as L)
+  const isCash = ({ account }: L) => accounts.some(({ id, isCash }) => id === account && isCash)
+  // A line on a cash account is never the button's own: what stands there is what the person says it received.
+  const isOwn = (line: L) => !isCash(line) && line.added !== undefined && line.added.amount === amountOf(line)
   const valued = lines.map((line, index): L => {
     const value = values[index]
     if (value) return line.foreign.what === 'moved' ? { ...line, debit: value } : { ...line, credit: value }
-    const isTakenBack = isOwn(line) || (line.put !== undefined && line.put === amountOf(line))
+    const isTakenBack = isOwn(line) || (!isCash(line) && line.put !== undefined && line.put === amountOf(line))
     return isTakenBack ? { ...line, debit: '', credit: '', put: undefined } : line
   })
   // The added line leaves only when nothing goes there any more, so that its account and its memo are kept.
@@ -96,7 +98,6 @@ export function fillIn<L extends FilledLine>(
   const total = (side: 'debit' | 'credit') => sumOf(others.map((line) => parseAmount(line[side]) ?? '0'))
   const difference = toHundredths(total('debit')) - toHundredths(total('credit'))
   const open = others.filter((line) => line.account && !line.debit.trim() && !line.credit.trim())
-  const isCash = ({ account }: L) => accounts.some(({ id, isCash }) => id === account && isCash)
   if (difference === BigInt(0) || open.some(isCash)) return others
 
   const [side, amount] =
