@@ -301,12 +301,24 @@ test('a new code for a user who never set up is a reset like any other', async (
   await expect(finish('baru', code)).rejects.toThrow('redirect to /')
 })
 
-test('nobody resets themself, a user of their household, another server admin, or one who is switched off', async () => {
+test('a reset in the own household works too, also by one who may only read there, and is told to the others', async () => {
+  await change(ani, { role: 'reader' })
+  const mira = await addAbleUser(elsewhere, { username: 'mira', display_name: 'Mira Contoh' })
+  const wati = await addAbleUser(elsewhere)
+  const code = await resetNow(mira)
+  expect(await events('admin_reset')).toEqual([
+    ['admin_reset', ani, mira, { household: elsewhere, person: 'Mira Contoh', by: 'Ani Contoh' }],
+  ])
+  await signInAs(wati)
+  expect(await byServer()).toMatchObject([{ kind: 'admin_reset', name: 'Mira Contoh', by: 'Ani Contoh', own: false }])
+  await expect(finish('mira', code)).rejects.toThrow('redirect to /')
+})
+
+test('nobody resets themself, another server admin, or one who is switched off', async () => {
   const other = await addAbleUser(household, { server_admin: true })
-  const mate = await addAbleUser(elsewhere)
   await change(siti, { switched_off_at: new Date() })
   const before = await db.selectFrom('users').selectAll().orderBy('id').execute()
-  for (const id of [ani, ani.toUpperCase(), mate, other, siti, randomUUID(), 'x'])
+  for (const id of [ani, ani.toUpperCase(), other, siti, randomUUID(), 'x'])
     await expect(resetNow(id)).rejects.toThrow(AccessDenied)
   expect(await db.selectFrom('users').selectAll().orderBy('id').execute()).toEqual(before)
   expect(await events('admin_reset')).toEqual([])

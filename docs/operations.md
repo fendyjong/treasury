@@ -74,7 +74,7 @@ A server admin is a user like any other, with one more page, "Server". It shows 
 books, documents or assets. There a server admin
 
 - starts a household for somebody who is in none yet, and tells its first user the setup code;
-- resets a sign-in at once, but not of anybody in their own household, themself included, nor of another server admin;
+- resets a sign-in at once, but not their own, nor that of another server admin;
 - overrules an admin of another household who stopped a step by objecting to it.
 
 Every user of the household concerned sees a reset and an overruling above every page for 30 days, and all of it is in the
@@ -146,9 +146,9 @@ with them and make a new one. Then the user signs in to treasury on another devi
 When the authenticator was on the lost phone, their sign-in has to be reset. They ask for that themselves on the page
 `/sign-in/reset`. An admin of their household approves it; for an admin, and where no admin can act, the people related to
 them do. Then it can be used after 7 days. In an urgent case a server admin resets it at once on the page "Server". The page
-resets nobody of the server admin's own household and no other server admin. For those, and when no server admin can sign in,
-this command does the same: it prints a new setup code, and ends every sign-in of that user and every reset of theirs that
-waits:
+resets neither the server admin's own sign-in nor that of another server admin. For those, and when no server admin can sign
+in, this command does the same: it prints a new setup code, and ends every sign-in of that user and every reset of theirs
+that waits:
 
 ```bash
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts reset --username <user name>

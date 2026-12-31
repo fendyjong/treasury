@@ -123,11 +123,11 @@ export async function startFor(typed: NewHousehold) {
 }
 
 /**
- * Ends the sign-in of a user at once and gives a new setup code, as the command `reset` on the server does. Not for a user
- * of the server admin's own household, themself included, nor for another server admin: the command does that.
+ * Ends the sign-in of a user at once and gives a new setup code, as the command `reset` on the server does. Not for the
+ * server admin themself, nor for another server admin: the command does that.
  */
 export async function resetNow(user: string) {
-  const { id: actor, displayName: by, householdId } = await requireServerAdmin()
+  const { id: actor, displayName: by } = await requireServerAdmin()
   if (!isId(user)) throw new AccessDenied('no id of a user')
   const code = newSetupCode()
   await allOrNothing('resetting a sign-in', async (trx) => {
@@ -136,7 +136,6 @@ export async function resetNow(user: string) {
       .select(['id', 'display_name as person', 'household_id as household'])
       .where('id', '=', user)
       .where('id', '<>', actor)
-      .where('household_id', '<>', householdId)
       .where('switched_off_at', 'is', null)
       .where('server_admin', '=', false)
       .forUpdate()

@@ -23,7 +23,7 @@ export default async function AppLayout({ children, notices }: Props) {
         { href: '/documents', label: t('nav.documents') },
         { href: '/tax', label: t('nav.tax') },
         { href: '/assistant', label: t('nav.assistant') },
-        ...(user?.serverAdmin ? [{ href: '/server', label: t('nav.server') }] : []),
+        ...(user.serverAdmin ? [{ href: '/server', label: t('nav.server') }] : []),
       ]}
     >
       <BackupNotice />

@@ -53,7 +53,7 @@ export default async function ServerPage() {
                     const isOther = id !== user.householdId
                     const mayOverrule = isOther && one.state === 'on' && one.role === 'admin'
                     const may = {
-                      reset: isOther && one.state !== 'off' && !one.serverAdmin,
+                      reset: one.state !== 'off' && !one.serverAdmin,
                       switchOff: mayOverrule && one.objected.includes('user_off'),
                       takeRole: mayOverrule && one.objected.includes('role_take'),
                     }

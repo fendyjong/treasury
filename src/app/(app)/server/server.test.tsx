@@ -93,9 +93,8 @@ test('each button stands only in the rows it is for', async () => {
   await addAbleUser(own, { username: 'mira', role: 'reader' })
   const before = await html()
   expect(buttons(before, 'budi')).toEqual(['Reset the sign-in: Budi Contoh'])
-  expect(buttons(before, 'baru')).toHaveLength(1)
-  for (const username of ['ani', 'mira', 'pergi', 'lain'])
-    expect([username, buttons(before, username)]).toEqual([username, []])
+  for (const username of ['baru', 'mira']) expect([username, ...buttons(before, username)]).toHaveLength(2)
+  for (const username of ['ani', 'pergi', 'lain']) expect([username, buttons(before, username)]).toEqual([username, []])
 
   const objectTo = async (propose: () => Promise<unknown>) => {
     await signInAs(joko)
@@ -117,7 +116,7 @@ test('each button stands only in the rows it is for', async () => {
     'Take the admin role away: Budi Contoh',
   ])
 
-  // Not of one who cannot sign in, nor of a member, nor in the server admin's own household.
+  // No overruling of one who cannot sign in, nor of a member, nor in the server admin's own household.
   await db.updateTable('users').set({ password_hash: null }).where('id', '=', budi).execute()
   expect(buttons(await html(), 'budi')).toEqual(['Reset the sign-in: Budi Contoh'])
   await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', budi).execute()
@@ -125,7 +124,7 @@ test('each button stands only in the rows it is for', async () => {
   expect(buttons(await html(), 'budi')).toHaveLength(1)
   await db.updateTable('users').set({ role: 'admin' }).where('id', '=', budi).execute()
   await db.updateTable('users').set({ household_id: household }).where('id', '=', ani).execute()
-  expect(buttons(await html(), 'budi')).toEqual([])
+  expect(buttons(await html(), 'budi')).toEqual(['Reset the sign-in: Budi Contoh'])
 })
 
 test('the page and what it reads import nothing of books, documents or assets', async () => {
