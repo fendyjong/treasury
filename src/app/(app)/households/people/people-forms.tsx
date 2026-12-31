@@ -6,11 +6,19 @@ import { Select } from '@/components/catalyst/select'
 import { FormError } from '@/components/ui/form-error'
 import { PendingButton } from '@/components/ui/pending-button'
 import { useFormAction } from '@/components/ui/use-form-action'
-import { addUser, deleteHousehold, saveSuccessor, setRoleAction, switchUser } from '@/modules/access/people-actions'
-import { PeopleAnswerText, usePeopleForm } from '@/modules/access/people-form'
+import { AskFirst } from '@/modules/access/ask-first'
+import {
+  addUser,
+  changeServerAdmin,
+  deleteHousehold,
+  saveSuccessor,
+  setRoleAction,
+  switchUser,
+} from '@/modules/access/people-actions'
+import { PeopleAnswerText, usePeopleForm, type PeopleAnswer } from '@/modules/access/people-form'
 import type { Role } from '@/modules/access/roles'
 import { useTranslations } from 'next-intl'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 
 export function AddUserForm() {
   const t = useTranslations('people.users')
@@ -124,5 +132,43 @@ export function DeleteHouseholdForm({ id, label }: { id: string; label: string }
       </PendingButton>
       <PeopleAnswerText answer={answer} />
     </form>
+  )
+}
+
+export function NameServerAdminForm() {
+  const t = useTranslations('people')
+  const { answer, typed, submit, pending } = usePeopleForm(changeServerAdmin)
+
+  return (
+    <form action={submit} aria-label={t('server.name')} className="max-w-md space-y-6">
+      <input type="hidden" name="to" value="name" />
+      <Field>
+        <Label>{t('users.username')}</Label>
+        <Input name="username" defaultValue={typed.username} autoComplete="off" autoCapitalize="none" required />
+      </Field>
+      <PeopleAnswerText answer={answer} />
+      <PendingButton pending={pending}>{t('server.name')}</PendingButton>
+    </form>
+  )
+}
+
+export function TakeServerAdminForm({ username, name }: { username: string; name: string }) {
+  const t = useTranslations('people.server')
+  const [answer, setAnswer] = useState<PeopleAnswer | null>(null)
+
+  return (
+    <div className="space-y-2">
+      <AskFirst
+        action={changeServerAdmin}
+        fields={{ username, to: 'take' }}
+        button={t('take')}
+        name={name}
+        question={t('takeConfirm', { name })}
+        confirm={t('take')}
+        cancel={t('cancel')}
+        told={setAnswer}
+      />
+      <PeopleAnswerText answer={answer} />
+    </div>
   )
 }

@@ -125,7 +125,12 @@ test('the button to switch on again stands only in the row of somebody who may r
 })
 
 test('the page and what it reads import nothing of books, documents or assets', async () => {
-  const files = ['src/app/(app)/server/page.tsx', 'src/modules/access/server.ts', 'src/modules/access/server-forms.tsx']
+  const files = [
+    'src/app/(app)/server/page.tsx',
+    'src/modules/access/server.ts',
+    'src/modules/access/server-forms.tsx',
+    'src/modules/access/ask-first.tsx',
+  ]
   for (const file of files)
     expect(await readFile(file, 'utf8')).not.toMatch(/@\/modules\/(books|documents|assets|files|tax|assistant)/)
 })
