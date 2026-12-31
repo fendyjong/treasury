@@ -39,7 +39,10 @@ export type AssetRow = { cost: string; amount: string } & (
 
 const named = ({ id, code, name, type }: Account): Named => ({ id, code, name, type })
 
-/** The visible lines that count, up to the end of the year. `month` is null for those of an earlier year. */
+/**
+ * The visible lines that count, up to the end of the year. `month` is null for those of an earlier year, and for those a
+ * closing made: they carry a balance over, and nothing was earned, withheld or paid with them.
+ */
 const linesUpTo = async (taxpayer: string, year: string) =>
   currentEntries(taxpayer)
     .innerJoin('books_lines as l', 'l.version_id', 'v.id')
@@ -48,7 +51,8 @@ const linesUpTo = async (taxpayer: string, year: string) =>
     .where('v.entry_date', '<=', sql<Date>`${`${year}-12-31`}::date`)
     .select(['l.account_id', 'l.asset_id', 'l.debit', 'l.credit'])
     .select(
-      sql`case when v.entry_date >= ${`${year}-01-01`}::date then extract(month from v.entry_date)::int end`.as('month')
+      sql`case when not e.carried and v.entry_date >= ${`${year}-01-01`}::date
+        then extract(month from v.entry_date)::int end`.as('month')
     )
 
 type Lines = Awaited<ReturnType<typeof linesUpTo>>

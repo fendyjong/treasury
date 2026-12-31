@@ -1,6 +1,6 @@
 import { db } from '@/db/client'
 import { addGrant, addTaxpayerOf, connectionsWait, signInAs } from '@/modules/access/test-support'
-import { accountId, addPrivateCash, openBooksOfKeeper } from '@/modules/books/test-support'
+import { accountId, addPrivateCash, closeIntoOther, openBooksOfKeeper } from '@/modules/books/test-support'
 import { refresh } from 'next/cache'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
@@ -162,4 +162,10 @@ test("nobody but its owner chooses for somebody's private account", async () => 
   await signInAs(owner)
   expect(await send([[cash, 'notForTax']])).toEqual({ ok: true })
   expect(await stored()).toEqual([['1900', 'notForTax', owner, true]])
+})
+
+test('the lines of closed books are still chosen: the report of their last year is made afterwards', async () => {
+  await closeIntoOther(taxpayer, household, keeper)
+  expect(await send([[await id('4000'), 'turnover']])).toEqual({ ok: true })
+  expect(await stored()).toEqual([['4000', 'turnover', null, false]])
 })
