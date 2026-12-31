@@ -36,7 +36,7 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - The database itself refuses to change or delete a version or a line. (#5)
 - The journal and the reports are made from visible entries only, so what a user sees always balances; a report says how many were left out. The ledger of a cash account shows every line on it to whoever may view the account. (#5)
 - Posting, changing or cancelling needs `books.account.post` on every account of the new and the current version, and `books.account.view` too on one in another currency. A closing asks for its agreement instead. (#5, #94, #111)
-- What is still held of foreign money is worked out from the lines by `purchases.ts` each time and stored nowhere. Whoever stores lines on such an account calls `checkMoves` under the lock before writing. (#111)
+- What is still held of foreign money is worked out from the lines by `purchases.ts` each time and stored nowhere. Whoever stores lines on such an account calls `checkMoves` under the lock before writing; a closing does so for the new books only, because it takes out of the old ones everything they hold. (#111)
 - A closing makes an entry of 1 January in both books, marked `books_entries.carried`. It takes out assets, debts, equity and the result so far, never income or expenses, and the months of the tax report leave it out. (#94)
 - Whether books are closed is answered by `lockBooks`, and whoever changes entries or accounts looks at it before writing. (#94)
 - A cash account whose owner is not the keeper starts as private, because the roles of the household and the grants of its keeper and admins would open any other. (#5)
