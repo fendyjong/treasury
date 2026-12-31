@@ -209,7 +209,9 @@ test('a rate that could have a mark for thousands is answered at once with how t
 
 test('the value of a line of foreign money stands in the row under it as soon as there is one', async () => {
   const rowUnder = async (...line: Parameters<typeof renderForeign>) =>
-    rowsOf(await renderForeign(...line))[1].replace(/<[^>]*>/g, '')
+    rowsOf(await renderForeign(...line))[1]
+      .split(/<[^>]*>/)
+      .join('')
   const bought = { what: 'bought' as const, amount: '100.00', rate: '14000', day: '' }
   expect(await rowUnder(bought, '1400000.00', '')).toContain('Value IDR 1,400,000.00')
   const out = { what: 'out' as const, amount: '50.00', rate: '', day: '' }
