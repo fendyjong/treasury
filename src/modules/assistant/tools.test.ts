@@ -218,7 +218,7 @@ test('entry gives the lines as they stand, and nothing of an entry with an accou
   const fields = await fieldsOf(taxpayer, '2026-03-05', [['1000', 120], ['4000', -120]]) // prettier-ignore
   const lines = [{ ...fields.lines[0], memo: 'tunai' }, fields.lines[1]]
   await saveEntry({ ...fields, lines, entry: open, version: 1, description: 'Penjualan, diperbaiki' })
-  const line = { code: expect.any(String), name: expect.any(String), memo: null }
+  const line = { code: expect.any(String), name: expect.any(String), memo: null, foreign: null }
   expect(await call('entry', { taxpayer, entry: open })).toEqual({
     sent: {
       number: 1,
@@ -508,8 +508,8 @@ test('a right that is taken back is gone at the next call', async () => {
 test('the currency of an account and the foreign amounts of its ledger are told, and nothing of a private account', async () => {
   const usd = await addForeignCash(taxpayer, keeper)
   const secret = await addForeignCash(taxpayer, owner, { code: '1910', name: 'Kas Rahasia', isPrivate: true })
-  await enterForeign(taxpayer, '2026-01-05', [buy('1010', '100', '14000'), ['1000', -1400000]])
-  await enterForeign(taxpayer, '2026-03-01', [out('1010', '40', '560000'), ['5000', 560000]])
+  const bought = await enterForeign(taxpayer, '2026-01-05', [buy('1010', '100', '14000'), ['1000', -1400000]])
+  const sold = await enterForeign(taxpayer, '2026-03-01', [out('1010', '40', '560000'), ['5000', 560000]])
   const { accounts } = (await sentBy('list_accounts', { taxpayer })) as { accounts: { id: string }[] }
   expect(accounts.find(({ id }) => id === usd)).toMatchObject({ code: '1010', currency: 'USD' })
   const ledger = (await sentBy('ledger', { taxpayer, account: usd })) as { lines: object[] }
@@ -517,5 +517,13 @@ test('the currency of an account and the foreign amounts of its ledger are told,
     { debit: '1400000.00', foreign: '100.00', balance: '1400000.00' },
     { credit: '560000.00', foreign: '-40.00', balance: '840000.00' },
   ])
+  const entry = (await sentBy('entry', { taxpayer, entry: sold })) as { lines: object[] }
+  expect(entry.lines).toEqual([
+    { code: '1010', name: 'Kas USD', debit: '0.00', credit: '560000.00', foreign: '-40.00', memo: null },
+    { code: '5000', name: expect.any(String), debit: '560000.00', credit: '0.00', foreign: null, memo: null },
+  ])
+  const purchase = (await sentBy('entry', { taxpayer, entry: bought })) as { lines: object[] }
+  expect(purchase.lines[0]).toMatchObject({ debit: '1400000.00', foreign: '100.00' })
+  expect(JSON.stringify(purchase)).not.toContain('14000"')
   for (const word of [secret, 'Kas Rahasia']) expect(JSON.stringify([accounts, ledger])).not.toContain(word)
 })

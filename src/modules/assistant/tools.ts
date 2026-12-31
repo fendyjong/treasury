@@ -253,7 +253,7 @@ const tools = {
   }),
   entry: tool({
     description:
-      'Gives one journal entry as it stands now, with the account, debit, credit and memo of each line; the input is the taxpayer and the entry.',
+      'Gives one journal entry as it stands now, with the account, debit, credit, foreign and memo of each line; debit and credit are in the currency of the books, and foreign is the amount in the currency of the account, below zero for what goes out, or null; the input is the taxpayer and the entry.',
     needs: ['taxpayer', 'entry'],
     run: async ({ taxpayer, entry }) => {
       if (!(await openBooksOf(taxpayer))) return null
@@ -266,7 +266,15 @@ const tools = {
           date,
           description,
           cancelled,
-          lines: lines.map(({ code, name, debit, credit, memo }) => ({ code, name, debit, credit, memo })),
+          lines: lines.map(({ code, name, debit, credit, foreign, memo }) => ({
+            code,
+            name,
+            debit,
+            credit,
+            // As in the ledger: below zero for what goes out.
+            foreign: foreign && (debit === '0.00' ? `-${foreign.amount}` : foreign.amount),
+            memo,
+          })),
         },
       }
     },
