@@ -355,6 +355,8 @@ test('of the household, whoever only reads sees the books without a form, and wh
 })
 
 test('the list of accounts has a form for whoever may add one', async () => {
+  await db.updateTable('books_accounts').set({ currency: 'USD' }).where('code', '=', '1100').execute()
+  expect(await accounts()).toContain('Assets · Cash or bank · USD')
   contains(await accounts(), ['>Cash</a>', 'Assets · Cash or bank', 'aria-label="Add account"'])
   await give(other, ['books.account.view'], await accountId(taxpayer, '1100'))
   await signInAs(other)
