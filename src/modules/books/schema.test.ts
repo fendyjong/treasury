@@ -104,3 +104,31 @@ test('only a cash account is in another currency, and a rate has its day, its am
   await expect(add({ foreign_amount: '0' })).rejects.toThrow('foreign_amount_check')
   await expect(add({ ...bought, rate: '0' })).rejects.toThrow('rate_check')
 })
+
+test('one proposal to combine is open for each old books, and an ended one says how, when and by whom', async () => {
+  const [one, other] = [
+    await addTaxpayerOf(keeper, household, 'Warung Contoh'),
+    await addTaxpayerOf(keeper, household, 'Kios Contoh'),
+  ]
+  const propose = (more: object = {}) =>
+    db
+      .insertInto('books_combinings')
+      .values({
+        from_taxpayer_id: taxpayer,
+        to_taxpayer_id: one,
+        day: '2025-12-31',
+        accounts: '{}',
+        held: '{}',
+        proposed_by: keeper,
+        ...more,
+      })
+      .execute()
+  const ended = { ended_as: 'refused', ended_at: new Date(), ended_by: keeper }
+  await expect(propose({ to_taxpayer_id: taxpayer })).rejects.toThrow('violates check constraint')
+  await expect(propose({ ...ended, ended_by: null })).rejects.toThrow('violates check constraint')
+  await expect(propose({ ...ended, ended_as: 'lapsed' })).rejects.toThrow('violates check constraint')
+  await propose(ended)
+  await propose()
+  await expect(propose({ to_taxpayer_id: other })).rejects.toThrow('books_combinings_open_once')
+  await propose({ from_taxpayer_id: other })
+})

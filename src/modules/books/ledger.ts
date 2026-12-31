@@ -28,7 +28,7 @@ export async function booksOf(taxpayer: string) {
     .innerJoin('users as keeper', 'keeper.id', 'taxpayers.keeper_user_id')
     .leftJoin('taxpayers as into', 'into.id', 'books_ledgers.carried_into')
     .select(['taxpayers.id', 'taxpayers.name', 'households.name as household', 'country'])
-    .select(['taxpayers.kind', 'taxpayers.is_self'])
+    .select(['taxpayers.kind', 'taxpayers.is_self', 'taxpayers.household_id as householdId'])
     // Null while the books are not open.
     .select(['currency', 'keeper.id as keeperId', 'keeper.display_name as keeperName'])
     .select(['into.id as intoId', 'into.name as intoName', sql<string | null>`closed_on::text`.as('closedOn')])
@@ -137,6 +137,9 @@ export const isCurrency = (code: string) => Intl.supportedValuesOf('currency').i
  * `next-intl/server` there changes the load order, and the tests' mock of it then misses this file.
  */
 export const chartNames = () => getTranslations('books.chart')
+
+/** The texts of the entries a closing makes, for `combining.ts`. Fetched here for the same reason as `chartNames`. */
+export const bookTexts = () => getTranslations('books')
 
 /** Opens the books with the standard chart. While there is no entry, doing it again corrects the currency. */
 export async function openBooks(taxpayer: string, typed: string): Promise<Answer> {
