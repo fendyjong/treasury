@@ -16,8 +16,10 @@
   "codeOnce": "Code for {name}: {code}. It is shown once and lasts 7 days. Tell it to the person yourself.",
   "switchOff": "Switch this admin off",
   "takeRole": "Take the admin role away",
-  "offConfirm": "{name} can no longer sign in from now on, and their successor takes over what they keep. Their household is told.",
+  "switchOn": "Switch on again",
+  "offConfirm": "{name} can no longer sign in from now on. A successor they named takes over what they keep. Their household is told.",
   "takeConfirm": "The admin role of {name} is taken away now; {name} becomes a member who manages. Their household is told.",
+  "onConfirm": "{name} is switched on again, with the password and authenticator they had. What a successor took over stays with the successor.",
   "start": {
     "title": "A new household",
     "hint": "For somebody who is in no household yet. Its first user becomes its admin.",

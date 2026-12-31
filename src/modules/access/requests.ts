@@ -6,7 +6,7 @@ import { cache } from 'react'
 import 'server-only'
 import { AccessDenied, requireUser } from './check'
 import { steps } from './request-kinds'
-import { ANSWER_TIME, canBeObjectedTo, outcome, SILENCE_TIME, tally, type Asked, type Outcome } from './request-outcome'
+import { ANSWER_TIME, outcome, tally, type Asked, type Outcome } from './request-outcome'
 import { isAlive } from './reset'
 import { fillAdmins } from './roles'
 
@@ -45,17 +45,16 @@ export const isId = (text: string) => UUID.test(text)
 export const isAble = sql<boolean>`(users.switched_off_at is null and users.password_hash is not null)`
 
 /**
- * For a query on `users` and `access_requests`: whether the answer counts. Who comes into a household, or back into it, is
- * for its own users alone.
+ * For a query on `users` and `access_requests`: whether the answer counts. Who moves into a household is for its own users
+ * alone.
  */
-const counts = sql<boolean>`(${isAble} and (access_requests.kind not in ('household_join', 'user_add', 'user_on')
+const counts = sql<boolean>`(${isAble} and (access_requests.kind <> 'household_join'
   or users.household_id = access_requests.household_id))`
 
 type PeopleEvent = {
   kind:
     | 'request_made'
     | 'request_answered'
-    | 'request_objected'
     | 'request_closed'
     | 'user_added'
     | 'user_switched_off'
@@ -190,16 +189,14 @@ async function decide(trx: Trx, request: Request, actor: string | null): Promise
       ? null
       : await trx
           .selectFrom('users')
-          .select(['household_id', isAble.as('able')])
+          .select(isAble.as('able'))
           .where('id', '=', request.proposer_user_id)
           .executeTakeFirstOrThrow()
 
   const state = {
-    kind: request.kind,
     createdAt: request.created_at,
-    objected: request.objected_at !== null,
     adminDecides: request.admin_decides,
-    proposer: proposer && { able: proposer.able, inHousehold: proposer.household_id === request.household_id },
+    proposer,
   }
   const decided = outcome(state, people, new Date())
   if (decided === 'open') return 'open'
@@ -212,7 +209,7 @@ async function decide(trx: Trx, request: Request, actor: string | null): Promise
 const lock = (trx: Trx, id: string) =>
   trx.selectFrom('access_requests').selectAll().where('id', '=', id).forUpdate().executeTakeFirst()
 
-export type NewRequest = {
+type NewRequest = {
   kind: string
   proposer: string | null
   subject?: string
@@ -296,22 +293,6 @@ export function answer(id: string, given: 'approve' | 'refuse', throughReset = f
   })
 }
 
-/** For the person whom a step against them is about: it ends the request at once. */
-export function object(id: string) {
-  return change(id, async (trx, request, user) => {
-    if (!canBeObjectedTo(request.kind) || request.admin_decides || request.subject_user_id !== user)
-      throw new AccessDenied('not theirs to object')
-    const objected = await trx
-      .updateTable('access_requests')
-      .set({ objected_at: sql`now()` })
-      .where('id', '=', request.id)
-      .returningAll()
-      .executeTakeFirstOrThrow()
-    await writePeopleEvent(trx, { kind: 'request_objected', actor: user, subject: user, detail: about(request, {}) })
-    await decide(trx, objected, user)
-  })
-}
-
 /** For the proposer. */
 export function withdraw(id: string) {
   return change(id, async (trx, request, user) => {
@@ -330,10 +311,9 @@ export async function waitingFor(kind: string, once: string, proposer: string) {
 }
 
 /**
- * Closes an open request of this kind for `once`, to make place for a new one. False when the user's own is in the way,
- * unless that one gives way too: what an admin does alone waits for no older request.
+ * Closes an open request of this kind for `once`, to make place for a new one. False when the user's own is in the way.
  */
-export async function makeWay(kind: string, once: string, proposer: string, trx: Trx, ownToo = false) {
+export async function makeWay(kind: string, once: string, proposer: string, trx: Trx) {
   const open = await trx
     .selectFrom('access_requests')
     .selectAll()
@@ -343,7 +323,7 @@ export async function makeWay(kind: string, once: string, proposer: string, trx:
     .forUpdate()
     .executeTakeFirst()
   if (!open) return true
-  if (open.proposer_user_id === proposer && !ownToo) return false
+  if (open.proposer_user_id === proposer) return false
   await close(trx, open, 'lapsed', proposer)
   return true
 }
@@ -386,8 +366,7 @@ export type OpenRequest = {
   household: string | null
   /** While somebody counts, the approvals; null when nobody does any more. */
   approvals: { approved: number; needed: number } | null
-  anybodyAsked: boolean
-  /** The day in UTC on which the time given ends; null when nobody counts and time will not carry it out. */
+  /** The day in UTC on which the time given ends; null when nobody counts any more. */
   until: string | null
 }
 
@@ -446,8 +425,6 @@ export async function openRequests(): Promise<OpenRequest[]> {
     const { person, username, household } = row.detail as RequestDetail
     const asked = people.filter(({ request_id }) => request_id === row.id)
     const { counting, approved, needed } = tally(row.created_at, asked, new Date(), row.admin_decides)
-    const waitsLonger = canBeObjectedTo(row.kind) && !row.admin_decides
-    const time = counting > 0 ? ANSWER_TIME : waitsLonger ? SILENCE_TIME : null
     return {
       id: row.id,
       kind: row.kind,
@@ -455,11 +432,10 @@ export async function openRequests(): Promise<OpenRequest[]> {
       proposer: row.proposer_name,
       person,
       username,
-      // Only the people asked and the subject are told which household it is; a new user's is the proposer's own.
-      household: role === 'proposer' && row.kind !== 'user_add' ? null : (household ?? null),
+      // Only the people asked and the subject are told which household it is.
+      household: role === 'proposer' ? null : (household ?? null),
       approvals: counting > 0 ? { approved, needed } : null,
-      anybodyAsked: asked.length > 0,
-      until: time === null ? null : dayOf(new Date(row.created_at.getTime() + time)),
+      until: counting > 0 ? dayOf(new Date(row.created_at.getTime() + ANSWER_TIME)) : null,
     }
   })
 }

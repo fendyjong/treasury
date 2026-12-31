@@ -3,7 +3,7 @@
 import { Text } from '@/components/catalyst/text'
 import { PendingButton } from '@/components/ui/pending-button'
 import { useToldClosed } from '@/modules/access/closed-notice'
-import { answerRequest, makeCode, objectToRequest, withdrawRequest } from '@/modules/access/people-actions'
+import { answerRequest, makeCode, withdrawRequest } from '@/modules/access/people-actions'
 import { isClosed, PeopleAnswerText, usePeopleForm } from '@/modules/access/people-form'
 import { useTranslations } from 'next-intl'
 
@@ -26,20 +26,6 @@ export function AnswerForm({ id, about }: Props) {
           {t('refuse')}
         </PendingButton>
       </div>
-      <PeopleAnswerText answer={answer} />
-    </form>
-  )
-}
-
-export function ObjectForm({ id, about }: Props) {
-  const t = useTranslations('people.requests')
-  const say = useToldClosed()
-  const { answer, submit, pending } = usePeopleForm(objectToRequest, undefined, (answer) => say(isClosed(answer)))
-
-  return (
-    <form action={submit} aria-label={about} className="space-y-2">
-      <input type="hidden" name="request" value={id} />
-      <PendingButton pending={pending}>{t('object')}</PendingButton>
       <PeopleAnswerText answer={answer} />
     </form>
   )

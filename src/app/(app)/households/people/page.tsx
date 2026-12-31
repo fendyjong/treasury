@@ -10,8 +10,7 @@ import { AddUserForm, DeleteHouseholdForm, RoleForm, SuccessorForm, SwitchUserFo
 
 export default async function PeoplePage() {
   await requireUser()
-  const { isAdmin, hasAdmin, users, others, switchedOff, kept, successor, successorOf, emptyHouseholds } =
-    await peoplePage()
+  const { isAdmin, users, others, switchedOff, kept, successor, successorOf, emptyHouseholds } = await peoplePage()
   const t = await getTranslations('people')
 
   return (
@@ -62,20 +61,19 @@ export default async function PeoplePage() {
           </ul>
         </section>
 
-        {(isAdmin || !hasAdmin) && (
+        {isAdmin && (
           <section className="space-y-4">
             <Subheading>{t('users.add')}</Subheading>
-            <AddUserForm atOnce={isAdmin} />
+            <AddUserForm />
           </section>
         )}
 
-        <section className="space-y-4">
-          <Subheading>{t('users.offOn')}</Subheading>
-          <SwitchUserForm others={others} />
-          {hasAdmin && !isAdmin && <Text>{t('users.adminHint')}</Text>}
-          {switchedOff.length > 0 && (
-            <>
-              <Text>{t('users.switchedOff')}</Text>
+        {(isAdmin || switchedOff.length > 0) && (
+          <section className="space-y-4">
+            <Subheading>{t(isAdmin ? 'users.offOn' : 'users.switchedOff')}</Subheading>
+            {isAdmin && <SwitchUserForm others={others} />}
+            {isAdmin && switchedOff.length > 0 && <Text>{t('users.switchedOff')}</Text>}
+            {switchedOff.length > 0 && (
               <ul>
                 {switchedOff.map(({ id, name, username }) => (
                   <li key={id}>
@@ -85,9 +83,9 @@ export default async function PeoplePage() {
                   </li>
                 ))}
               </ul>
-            </>
-          )}
-        </section>
+            )}
+          </section>
+        )}
 
         {kept.length > 0 && (
           <section aria-label={t('users.kept')}>

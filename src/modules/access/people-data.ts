@@ -150,15 +150,6 @@ export async function peoplePage() {
   const { id: user, householdId, role } = await requireUser()
   const maySetRoles = await can('access.user.role', { household: householdId })
 
-  const isAdmin = role === 'admin'
-  const ableAdmin = await db
-    .selectFrom('users')
-    .select('id')
-    .where('household_id', '=', householdId)
-    .where('role', '=', 'admin')
-    .where(isAble)
-    .executeTakeFirst()
-
   const others = await db
     .selectFrom('users')
     .select(['id', 'username', 'display_name as name', 'switched_off_at'])
@@ -205,8 +196,7 @@ export async function peoplePage() {
     .execute()
 
   return {
-    isAdmin,
-    hasAdmin: ableAdmin !== undefined,
+    isAdmin: role === 'admin',
     users: (await ownHouseholdUsers()).map(({ id, name, role }) => ({
       id,
       name,

@@ -5,11 +5,10 @@ import { requireUser } from '@/modules/access/check'
 import { ClosedNotice } from '@/modules/access/closed-notice'
 import { resetsToAnswer } from '@/modules/access/people-data'
 import { newUsers } from '@/modules/access/request-kinds'
-import { canBeObjectedTo } from '@/modules/access/request-outcome'
 import { openRequests, type OpenRequest } from '@/modules/access/requests'
 import { ResetAnswerForm, StopForm } from '@/modules/access/reset-forms'
 import { getTranslations } from 'next-intl/server'
-import { AnswerForm, ObjectForm, SetupCodeForm, WithdrawForm } from './request-forms'
+import { AnswerForm, SetupCodeForm, WithdrawForm } from './request-forms'
 
 export default async function RequestsPage() {
   await requireUser()
@@ -34,14 +33,9 @@ export default async function RequestsPage() {
     })
   }
 
-  const howItStands = ({ approvals, anybodyAsked }: OpenRequest, until: string) => {
-    if (approvals) return `${t('requests.count', approvals)} · ${t('requests.until', { date: until })}`
-    return t(anybodyAsked ? 'requests.unanswered' : 'requests.nobodyAsked', { date: until })
-  }
-
   const list = (
     role: OpenRequest['role'],
-    button: (request: OpenRequest, about: string) => React.ReactNode,
+    button?: (request: OpenRequest, about: string) => React.ReactNode,
     hasReset = false
   ) => {
     const own = requests.filter((request) => request.role === role)
@@ -53,8 +47,12 @@ export default async function RequestsPage() {
             <Text>
               <Strong>{sentence(request)}</Strong>
             </Text>
-            {request.until && <Text>{howItStands(request, request.until)}</Text>}
-            {button(request, sentence(request))}
+            {request.approvals && request.until && (
+              <Text>
+                {t('requests.count', request.approvals)} · {t('requests.until', { date: request.until })}
+              </Text>
+            )}
+            {button?.(request, sentence(request))}
           </li>
         ))}
       </ul>
@@ -102,17 +100,7 @@ export default async function RequestsPage() {
                 <StopForm about={account('reset.aboutYou')} />
               </div>
             )}
-            {list(
-              'subject',
-              ({ id, kind, anybodyAsked }, about) =>
-                canBeObjectedTo(kind) && (
-                  <>
-                    <Text>{t(anybodyAsked ? 'requests.objectHint' : 'requests.objectAlone')}</Text>
-                    <ObjectForm id={id} about={about} />
-                  </>
-                ),
-              isReset
-            )}
+            {list('subject', undefined, isReset)}
           </section>
 
           <section aria-label={t('requests.yours')}>

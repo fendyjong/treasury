@@ -1,7 +1,6 @@
 import { db } from '@/db/client'
-import { proposeSwitch } from '@/modules/access/request-kinds'
-import { settle } from '@/modules/access/requests'
-import { addAbleUser, addGrant, addHousehold, passDays, signInAs } from '@/modules/access/test-support'
+import { removeAdmin } from '@/modules/access/server'
+import { addAbleUser, addGrant, addHousehold, signInAs } from '@/modules/access/test-support'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { ledgerOf, storedAccount } from './accounts'
@@ -236,6 +235,12 @@ test('who may enter: any action on the books, or one account to see', async () =
   for (const id of ['', 'x', randomUUID()]) expect(await mayEnter(id)).toBe(false)
 })
 
+/** By a server admin, because the owner is an admin. */
+async function ownerIsSwitchedOff() {
+  await signInAs(await addAbleUser(await addHousehold(), { server_admin: true }))
+  await removeAdmin(owner, 'off')
+}
+
 test('a private account passes to the successor of its owner, who finds the books', async () => {
   const account = await accountId(taxpayer, '1900')
   await enter(taxpayer, '2026-03-01', [
@@ -248,17 +253,11 @@ test('a private account passes to the successor of its owner, who finds the book
   await signInAs(other)
   expect(await viewable()).toContain(account)
 
-  // Somebody of the same household may propose to switch the owner off.
-  await db.updateTable('users').set({ household_id: household }).where('id', '=', owner).execute()
   const heir = await addAbleUser(await addHousehold())
-  await db.updateTable('users').set({ password_hash: 'set' }).where('id', 'in', [keeper, owner]).execute()
   await db.updateTable('users').set({ successor_user_id: heir }).where('id', '=', owner).execute()
   await signInAs(heir)
   expect(await booksToEnter()).toEqual([])
-  await signInAs(keeper)
-  expect(await proposeSwitch('siti', 'off')).toEqual({ ok: true, done: false })
-  await passDays(60)
-  await settle()
+  await ownerIsSwitchedOff()
 
   expect(await storedAccount(taxpayer, account)).toMatchObject({ owner_user_id: heir, private: true })
   await signInAs(heir)
@@ -274,13 +273,9 @@ test('a private account of closed books passes to the successor of its owner too
   const account = await accountId(taxpayer, '1900')
   await signInAs(keeper)
   await closeIntoOther(taxpayer, household, keeper)
-  await db.updateTable('users').set({ household_id: household }).where('id', '=', owner).execute()
   const heir = await addAbleUser(await addHousehold())
-  await db.updateTable('users').set({ password_hash: 'set' }).where('id', 'in', [keeper, owner]).execute()
   await db.updateTable('users').set({ successor_user_id: heir }).where('id', '=', owner).execute()
-  expect(await proposeSwitch('siti', 'off')).toEqual({ ok: true, done: false })
-  await passDays(60)
-  await settle()
+  await ownerIsSwitchedOff()
   expect(await storedAccount(taxpayer, account)).toMatchObject({ owner_user_id: heir, private: true })
   await signInAs(heir)
   expect((await booksToEnter()).map(({ id }) => id)).toEqual([taxpayer])

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { createUser, setUpAndSignIn } from './helpers'
+import { createUser, setUpAndSignIn, signIn } from './helpers'
 
 test.setTimeout(180_000)
 
@@ -71,6 +71,40 @@ for (const { button, asks, told, rowStays } of [
     await expect(theirs.getByRole('link', { name: told(admin.username) })).toBeVisible()
     await others.close()
   })
+
+test('a server admin switches an admin off and on again, who signs in as before', async ({ page, browser }) => {
+  const admin = await createUser()
+  const others = await browser.newContext()
+  const theirs = await others.newPage()
+  const known = await setUpAndSignIn(theirs, admin)
+  // With a taxpayer the step leaves the user there, switched off.
+  await theirs.goto('/households')
+  const add = theirs.getByRole('form', { name: 'Tambah wajib pajak' })
+  await add.getByLabel('Nama').fill('Toko Contoh')
+  await add.getByRole('button').click()
+  await expect(theirs.getByRole('form', { name: 'Toko Contoh' })).toBeVisible()
+
+  await setUpAndSignIn(page, await createUser({ serverAdmin: true }))
+  await page.goto('/server')
+  const row = page.getByRole('row').filter({ hasText: admin.username })
+  const question = page.getByRole('dialog')
+  for (const [button, asks, state] of [
+    ['Nonaktifkan admin ini', 'tidak dapat masuk lagi mulai sekarang', 'Nonaktif'],
+    ['Aktifkan kembali', 'diaktifkan kembali', 'Aktif'],
+  ]) {
+    await row.getByRole('button', { name: button }).click()
+    await expect(question).toContainText(asks)
+    await question.getByRole('button', { name: 'Lanjutkan' }).click()
+    await expect(row.getByRole('status')).toBeFocused()
+    await expect(row.getByRole('cell', { name: state, exact: true })).toBeVisible()
+  }
+
+  await theirs.goto('/')
+  await expect(theirs).toHaveURL('/sign-in')
+  await signIn(theirs, { username: admin.username, ...known })
+  await expect(theirs).toHaveURL('/')
+  await others.close()
+})
 
 test('a member who opens the page is refused, and somebody not signed in is sent to sign in', async ({
   page,

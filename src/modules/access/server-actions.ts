@@ -24,3 +24,10 @@ export async function removeAdmin(_: unknown, form: FormData): Promise<{ ok: tru
     return { ok: true, done: true }
   })
 }
+
+export async function switchOnAgain(_: unknown, form: FormData): Promise<{ ok: true; done: true } | Refusing> {
+  return acted(async () => {
+    await server.switchOnAgain(text(form, 'user'))
+    return { ok: true, done: true }
+  })
+}
