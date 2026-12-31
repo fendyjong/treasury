@@ -65,16 +65,17 @@ export function opened<L extends FilledLine>(lines: L[], accounts: FormAccount[]
           line === onExchange[0] ? { ...line, added: { amount: amountOf(line), account: line.account } } : line
         )
   const expenses = lines.filter((line) => accountOf(line)?.type === 'expense')
-  return expenses.length === 1
-    ? lines.map((line) => (line === expenses[0] ? { ...line, put: amountOf(line) } : line))
-    : lines
+  // Where the person typed another amount too, a fee is a fee.
+  const isFilled = expenses.length === 1 && lines.every((line) => line === expenses[0] || needsValue(line, accounts))
+  return isFilled ? lines.map((line) => (line === expenses[0] ? { ...line, put: amountOf(line) } : line)) : lines
 }
 
 /**
  * Puts the values of the button into their lines, one for each line or null, and then what debits and credits differ by:
  * into the one line that has an account and no amount, or into a line for the gain or the loss, which `newLine` begins.
  * What it filled in the last time is taken back first, unless somebody changed the amount since. A cash account without
- * an amount stops it: only the person knows what the bank received.
+ * an amount stops it: only the person knows what the bank received; so does an amount that cannot be read, which would
+ * count as nothing.
  */
 export function fillIn<L extends FilledLine>(
   lines: L[],
@@ -94,6 +95,8 @@ export function fillIn<L extends FilledLine>(
   // The added line leaves only when nothing goes there any more, so that its account and its memo are kept.
   const own = lines.findIndex(isOwn)
   const others = valued.filter((_, index) => index !== own)
+  const isUnread = (typed: string) => typed.trim() !== '' && parseAmount(typed) === null
+  if (others.some(({ debit, credit }) => isUnread(debit) || isUnread(credit))) return others
 
   const total = (side: 'debit' | 'credit') => sumOf(others.map((line) => parseAmount(line[side]) ?? '0'))
   const difference = toHundredths(total('debit')) - toHundredths(total('credit'))

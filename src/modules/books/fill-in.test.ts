@@ -208,3 +208,37 @@ test('an added line put on a bank account keeps what the bank received', () => {
     ['5900', '140000.00', ''],
   ])
 })
+
+test('a fee in an opened sale is not the button’s, and the difference is the gain', () => {
+  const stored = [out('100', '1400000.00'), line('1100', '1390000.00'), line('5000', '10000.00')]
+  const sale = opened(stored, accounts)
+  expect(sale).toEqual(stored)
+  const [usd, bank, fee] = sale
+  expect(shown(press([usd, { ...bank, debit: '1450000' }, fee], '1400000.00'))).toEqual([
+    ['1010', '', '1400000.00'],
+    ['1100', '1450000', ''],
+    ['5000', '10000.00', ''],
+    ['4900', '', '60000.00'],
+  ])
+  // The same beside a loan that is paid back.
+  const loan = [out('100', '1400000.00'), line('2000', '1390000.00'), line('5000', '10000.00')]
+  expect(opened(loan, accounts)).toEqual(loan)
+  // With foreign money alone beside it, the expense is what the button filled in.
+  const two = [out('10', '140000.00'), { ...out('5', '70000.00'), account: '1011' }, line('5000', '210000.00')]
+  expect(opened(two, accounts)[2].put).toBe('210000.00')
+})
+
+test('nothing more is filled in while an amount cannot be read, and what was filled in is taken back', () => {
+  const sold = [out('100'), line('1100', '1.500.000')]
+  expect(shown(press(sold, '1400000.00'))).toEqual([
+    ['1010', '', '1400000.00'],
+    ['1100', '1.500.000', ''],
+  ])
+  expect(shown(press([out('100'), line('5000'), line('2000', 'x')], '1400000.00'))[1]).toEqual(['5000', '', ''])
+  const [usd, bank, gain] = press([out('100'), line('1100', '1500000')], '1400000.00')
+  expect(gain).toMatchObject({ account: '4900', credit: '100000.00' })
+  expect(shown(press([usd, { ...bank, debit: '1.500.000' }, gain], '1400000.00'))).toEqual([
+    ['1010', '', '1400000.00'],
+    ['1100', '1.500.000', ''],
+  ])
+})
