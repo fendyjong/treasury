@@ -59,6 +59,8 @@ Worked by hand, used in several tests:
 | 3 | 5 | saving and cancelling, the check and the helpers for tests |
 | 4 | 6, 7, 8, 9, 10 | closing, pages, tax, assistant and form: disjoint files, all on Task 5 |
 | 5 | 11 | the browser test and the circuit |
+| 6 | 12, 13, 14, 15 | sweep: the form and its rate, the button's rules, the tax page, the assistant: disjoint files |
+| 7 | 16 | sweep: the narrow pages, seen in a browser with the form of Task 12 |
 
 ---
 
@@ -3206,4 +3208,510 @@ Expected: no complaint. Whoever leads the race runs the check of the circuit aft
 ```bash
 git add tests/e2e/foreign-money.spec.ts docs/circuit/sectors/books.md
 git commit -m "test: foreign money from the purchase to the home page (#111)"
+```
+
+---
+
+## Sweep
+
+What full-branch review #1 found and Amendment 2 of the spec (version 5) decided. Its text binds; every item was held against the code at d3695e4 and fits it.
+
+### Task 12: A rate with a mark for thousands, and the value under the line
+
+**Files:**
+- Modify: `src/modules/books/money.ts`
+- Modify: `src/modules/books/components/entry-form.tsx`
+- Modify: `src/app/(app)/books/[taxpayer]/entries/[entry]/page.tsx`
+- Modify: `messages/en/books.json`
+- Modify: `messages/id/books.json`
+- Modify: `messages/zh/books.json`
+- Modify: `docs/circuit/sectors/books.md`
+- Test: `src/modules/books/money.test.ts`
+- Test: `src/modules/books/components/entry-form.test.tsx`
+- Test: `src/app/(app)/books/foreign-entry.test.tsx`
+
+**Interfaces:**
+- Depends: 1, 5, 10
+- Model: standard
+- Consumes: `parseRate` of Task 1, the form of Task 10, `buy` and `enterForeign` of Task 5.
+- Produces: `isUnclearRate(typed: string): boolean` and `rateField(rate: string): string` in `money.ts`; the row under a line of foreign money shows `accounts.value` and the value, which Task 16 looks for.
+
+- [ ] **Step 1: Write the failing tests**
+
+In `money.test.ts` (import `isUnclearRate` and `rateField` too):
+
+```ts
+test.each(['14.000', '14,000', ' 1.085 ', '1.000', '010.500', '999,999'])(
+  '%j could have a mark for thousands and is no rate',
+  (typed) => {
+    expect(isUnclearRate(typed)).toBe(true)
+    expect(parseRate(typed)).toBeNull()
+  }
+)
+
+test.each([
+  ['14000', '14000'],
+  ['14000.5', '14000.5'],
+  ['14000.125', '14000.125'],
+  ['15.25', '15.25'],
+  ['0.065', '0.065'],
+  ['1.0850', '1.085'],
+  ['14.0000', '14'],
+])('%j can be read in one way only', (typed, rate) => {
+  expect(isUnclearRate(typed)).toBe(false)
+  expect(parseRate(typed)).toBe(rate)
+})
+
+test.each(['1.085', '14000', '14000.5', '0.065', '1.0855', '123.456'])(
+  'the stored rate %s stands in a field so that it is read as the same',
+  (rate) => {
+    expect(parseRate(rateField(rate))).toBe(rate)
+  }
+)
+test('only an unclear rate gets one more zero', () => {
+  expect(['1.085', '14000.5', '0.065'].map(rateField)).toEqual(['1.0850', '14000.5', '0.065'])
+})
+```
+
+In `entry-form.test.tsx`, after the test of `moved` and `out`:
+
+```tsx
+test('a rate that could have a mark for thousands is answered at once with how to write it', async () => {
+  const foreign = { what: 'bought' as const, amount: '100.00', day: '' }
+  const says = async (rate: string) => rowsOf(await renderForeign({ ...foreign, rate }, '', ''))[1]
+  expect(await says('14.000')).toContain(
+    'Write 14000, without a mark for thousands. If you mean decimals, write 14.0000.'
+  )
+  expect(await says('1,085')).toContain('write 1,0850.')
+  for (const clear of ['14000', '14.0000', '']) expect(await says(clear)).not.toContain('mark for thousands')
+})
+
+test('the value of a line of foreign money stands in the row under it as soon as there is one', async () => {
+  const rowUnder = async (...line: Parameters<typeof renderForeign>) =>
+    rowsOf(await renderForeign(...line))[1].replace(/<[^>]*>/g, '')
+  const bought = { what: 'bought' as const, amount: '100.00', rate: '14000', day: '' }
+  expect(await rowUnder(bought, '1400000.00', '')).toContain('Value IDR 1,400,000.00')
+  const out = { what: 'out' as const, amount: '50.00', rate: '', day: '' }
+  expect(await rowUnder(out, '', '700000.00')).toContain('Value IDR 700,000.00')
+  expect(await rowUnder(out, '', '')).not.toContain('Value')
+})
+```
+
+In `foreign-entry.test.tsx` (import `saveEntry` and `foreignFields` too):
+
+```tsx
+test('an entry whose rate has three decimals is opened and saved unchanged', async () => {
+  await addForeignCash(taxpayer, keeper)
+  const lines = [buy('1010', '100', '1.0850'), ['1000', -108.5]] as Parameters<typeof foreignFields>[2]
+  const entry = await enterForeign(taxpayer, '2026-01-05', lines)
+  const sent = (await entryPage(entry)).match(/name="foreign" value="([^"]*)"/)![1].replaceAll('&quot;', '"')
+  expect(JSON.parse(sent)).toMatchObject({ rate: '1.0850' })
+  const fields = await foreignFields(taxpayer, '2026-01-05', lines, { entry, version: 1 })
+  const save = (foreign: Record<string, unknown>, version: number) =>
+    saveEntry({ ...fields, version, lines: [{ ...fields.lines[0], foreign }, fields.lines[1]] })
+  expect(await save(JSON.parse(sent), 1)).toMatchObject({ ok: true })
+  expect(await save({ ...JSON.parse(sent), rate: '1.085' }, 2)).toEqual({ ok: false, error: 'entry.foreignInvalid' })
+})
+```
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run: `npm test -- src/modules/books/money.test.ts src/modules/books/components/entry-form.test.tsx "src/app/(app)/books/foreign-entry.test.tsx"`
+Expected: FAIL, `isUnclearRate` is not exported; the texts are missing; the field holds `1.085`.
+
+- [ ] **Step 3: Read the rate**
+
+In `money.ts`, before `parseRate`:
+
+```ts
+/** Whether a rate could be meant with a mark for thousands: 14.000 is fourteen thousand to one and fourteen to another. */
+export function isUnclearRate(typed: string): boolean {
+  const [, whole] = /^(\d{1,3})[.,]\d{3}$/.exec(typed.trim()) ?? []
+  return whole !== undefined && /[1-9]/.test(whole)
+}
+
+/** A stored rate for a field: it comes without zeros at its end, so one that would not be read again gets one. */
+export const rateField = (rate: string) => (isUnclearRate(rate) ? `${rate}0` : rate)
+```
+
+`parseRate` answers null first when `isUnclearRate(typed)`; say so in its comment: "Null when it is none, or when it could be meant with a mark for thousands."
+
+- [ ] **Step 4: Show it in the form**
+
+In `books.json`, in `line` after `rate`, the key `rateUnclear`:
+
+- en: `Write {whole}, without a mark for thousands. If you mean decimals, write {decimals}.`
+- id: `Tulis {whole}, tanpa tanda ribuan. Jika yang dimaksud desimal, tulis {decimals}.`
+- zh: `请写 {whole}，不加千位分隔符。如为小数，请写 {decimals}。`
+
+In `entry-form.tsx` import `ErrorMessage` from the fieldset of the kit and `isUnclearRate` from `../money`. The field of the rate:
+
+```tsx
+<Field>
+  <Label>{t('line.rate', { books: currency, currency: own })}</Label>
+  <Input
+    inputMode="decimal"
+    autoComplete="off"
+    invalid={isUnclearRate(foreign.rate)}
+    value={foreign.rate}
+    onChange={(event) => changeForeign({ rate: event.target.value })}
+  />
+  {isUnclearRate(foreign.rate) && (
+    <ErrorMessage>
+      {t('line.rateUnclear', {
+        whole: foreign.rate.trim().replace(/[.,]/, ''),
+        decimals: `${foreign.rate.trim()}0`,
+      })}
+    </ErrorMessage>
+  )}
+</Field>
+```
+
+After the grid of these fields, inside the same `visiblePart` box:
+
+```tsx
+{/* Debit and credit are out of sight on a phone, and there this is all that shows that the button worked. */}
+{(debit || credit) && (
+  <Text className="mt-4">
+    {t('accounts.value')} <Strong>{show(debit || credit)}</Strong>
+  </Text>
+)}
+```
+
+In the page of an entry the form gets `rate: foreign.rate ? rateField(foreign.rate) : ''`. The versions above it go on showing the stored rate.
+
+- [ ] **Step 5: The circuit**
+
+In the rulings of `docs/circuit/sectors/books.md`, after the line "Foreign money keeps the rate of the day":
+
+`- A rate that could be read with a mark for thousands, like 14.000, is refused, and the form says how to write it: 14000, or 14.0000. (ruled 2026-12-31, #111)`
+
+- [ ] **Step 6: Run the tests**
+
+Run: `npm test -- src/modules/books "src/app/(app)/books" src/i18n`
+Expected: PASS. Then `npm run typecheck`, `npx eslint` and `npx prettier --check` on the changed files.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add src/modules/books messages docs/circuit "src/app/(app)/books"
+git commit -m "fix: a rate like 14.000 is refused with how to write it, and the value stands under its line (#111)"
+```
+
+### Task 13: What the button counts as its own, and an amount that cannot be read
+
+**Files:**
+- Modify: `src/modules/books/fill-in.ts`
+- Test: `src/modules/books/fill-in.test.ts`
+
+**Interfaces:**
+- Depends: 4
+- Model: standard
+- Consumes: `opened`, `fillIn` and `needsValue` of Task 4.
+- Produces: the same functions, with two rules corrected.
+
+- [ ] **Step 1: Write the failing tests**
+
+In `fill-in.test.ts`:
+
+```ts
+test('a fee in an opened sale is not the button’s, and the difference is the gain', () => {
+  const stored = [out('100', '1400000.00'), line('1100', '1390000.00'), line('5000', '10000.00')]
+  const sale = opened(stored, accounts)
+  expect(sale).toEqual(stored)
+  const [usd, bank, fee] = sale
+  expect(shown(press([usd, { ...bank, debit: '1450000' }, fee], '1400000.00'))).toEqual([
+    ['1010', '', '1400000.00'],
+    ['1100', '1450000', ''],
+    ['5000', '10000.00', ''],
+    ['4900', '', '60000.00'],
+  ])
+  // The same beside a loan that is paid back.
+  const loan = [out('100', '1400000.00'), line('2000', '1390000.00'), line('5000', '10000.00')]
+  expect(opened(loan, accounts)).toEqual(loan)
+  // With foreign money alone beside it, the expense is what the button filled in.
+  const two = [out('10', '140000.00'), { ...out('5', '70000.00'), account: '1011' }, line('5000', '210000.00')]
+  expect(opened(two, accounts)[2].put).toBe('210000.00')
+})
+
+test('nothing more is filled in while an amount cannot be read, and what was filled in is taken back', () => {
+  const sold = [out('100'), line('1100', '1.500.000')]
+  expect(shown(press(sold, '1400000.00'))).toEqual([
+    ['1010', '', '1400000.00'],
+    ['1100', '1.500.000', ''],
+  ])
+  expect(shown(press([out('100'), line('5000'), line('2000', 'x')], '1400000.00'))[1]).toEqual(['5000', '', ''])
+  const [usd, bank, gain] = press([out('100'), line('1100', '1500000')], '1400000.00')
+  expect(gain).toMatchObject({ account: '4900', credit: '100000.00' })
+  expect(shown(press([usd, { ...bank, debit: '1.500.000' }, gain], '1400000.00'))).toEqual([
+    ['1010', '', '1400000.00'],
+    ['1100', '1.500.000', ''],
+  ])
+})
+```
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run: `npm test -- src/modules/books/fill-in.test.ts`
+Expected: FAIL: the fee is marked with `put`; a line on 5900 with 1,400,000 is added.
+
+- [ ] **Step 3: Correct the rules**
+
+In `opened` the last statement, after `expenses`:
+
+```ts
+  // Where the person typed another amount too, a fee is a fee.
+  const isFilled = expenses.length === 1 && lines.every((line) => line === expenses[0] || needsValue(line, accounts))
+  return isFilled ? lines.map((line) => (line === expenses[0] ? { ...line, put: amountOf(line) } : line)) : lines
+```
+
+In `fillIn`, right after `others`:
+
+```ts
+  const isUnread = (typed: string) => typed.trim() !== '' && parseAmount(typed) === null
+  if (others.some(({ debit, credit }) => isUnread(debit) || isUnread(credit))) return others
+```
+
+and in its comment: "A cash account without an amount stops it: only the person knows what the bank received; so does an amount that cannot be read, which would count as nothing." `?? '0'` in `total` stays for the empty side.
+
+- [ ] **Step 4: Run the tests**
+
+Run: `npm test -- src/modules/books/fill-in.test.ts src/modules/books/components/entry-form.test.tsx`
+Expected: PASS, with no test of today changed. Then `npm run typecheck` and `npx eslint` on both files.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/modules/books/fill-in.ts src/modules/books/fill-in.test.ts
+git commit -m "fix: the button leaves a fee alone and books nothing while an amount cannot be read (#111)"
+```
+
+### Task 14: The total of a foreign account that is not for tax
+
+**Files:**
+- Modify: `src/modules/tax/figures.ts`
+- Test: `src/modules/tax/figures.test.ts`
+
+**Interfaces:**
+- Depends: 8
+- Model: standard
+- Consumes: `heldOn` of Task 5, the rows of Task 8.
+- Produces: `left[].total` and `accounts[].stands` of an account in another currency come from what is held on 31 December.
+
+- [ ] **Step 1: Write the failing test**
+
+In `figures.test.ts`, at the end of the test "foreign money from a private account is listed with its day and rate, and nothing else of that account" (name the id of `1010` there: `const usd = await addForeignCash(taxpayer, keeper)`):
+
+```ts
+  // Marked as not for tax it is left out with the same value, though the user may open no entry on it.
+  await choose(taxpayer, keeper, { '1010': 'notForTax' })
+  const marked = await of('2025')
+  expect(marked.file.assets.rows).toEqual([])
+  expect(marked.left).toMatchObject([{ id: usd, total: '560000.00' }])
+  expect(marked.accounts.find(({ account }) => account.id === usd)?.stands).toBe(true)
+  const before = await of('2024')
+  expect(before.left).toMatchObject([{ id: usd, total: '0.00' }])
+  expect(before.accounts.find(({ account }) => account.id === usd)?.stands).toBe(false)
+  for (const word of [secret, 'Kas Siti', '"1900"']) expect(JSON.stringify(marked)).not.toContain(word)
+```
+
+- [ ] **Step 2: Run it to see it fail**
+
+Run: `npm test -- src/modules/tax/figures.test.ts`
+Expected: FAIL, the total is `0.00`.
+
+- [ ] **Step 3: Take both from what is held**
+
+In `figures`, before `cash` is filled, one map for every account in another currency, also one that does not count:
+
+```ts
+  /** What each account in another currency holds at the end of the year. */
+  const held = new Map<string, Purchase[]>()
+  for (const account of accounts.filter(({ currency }) => currency))
+    held.set(account.id, (await heldOn(account, `${year}-12-31`)) ?? [])
+```
+
+`Purchase` comes as a type from `purchases.ts`. The rows of `cash` read `held.get(account.id)` in place of asking `heldOn`, and so need no loop with `await`: a `flatMap` over the cash accounts that count. `stands` becomes:
+
+```ts
+  /**
+   * Whether an account of assets or debts still has a balance at the end of the year, or for one in another currency
+   * whether it still holds foreign money.
+   */
+  const stands = ({ id, type }: Counted) =>
+    held.has(id)
+      ? held.get(id)!.length > 0
+      : (type === 'asset' || type === 'liability') && (sums.get(id)?.balance ?? '0.00') !== '0.00'
+```
+
+`leftOutOf(accounts, sums, held, zone)` gives as `total` `sumOf(purchases.map(({ value }) => value))` for an account that is in `held`, and what it gives today for any other. Its comment and the one of `figures` say that the total of an account in another currency is what it holds on 31 December, from every line on it. The permission stays where it is: `accounts` are those the user may view, and `heldOn` asks again.
+
+- [ ] **Step 4: Run the tests**
+
+Run: `npm test -- src/modules/tax "src/app/(app)/tax"`
+Expected: PASS, with no figure of a test of today changed. Then `npm run typecheck` and `npx eslint` on both files.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/modules/tax/figures.ts src/modules/tax/figures.test.ts
+git commit -m "fix: a foreign account that is not for tax is left out with the value it holds (#111)"
+```
+
+### Task 15: The assistant sees the foreign amount of a line
+
+**Files:**
+- Modify: `src/modules/assistant/tools.ts`
+- Test: `src/modules/assistant/tools.test.ts`
+
+**Interfaces:**
+- Depends: 9
+- Model: standard
+- Consumes: the `foreign` of a line as `entryOf` gives it: `{ currency, amount, rate, day }` with the amount never below zero, or null.
+- Produces: nothing.
+
+- [ ] **Step 1: Write the failing test**
+
+In `tools.test.ts`, in the test of the currency of an account and its ledger, before the last `for` (keep the id of the second entry as `const sold = await enterForeign(…)`):
+
+```ts
+  const entry = (await sentBy('entry', { taxpayer, entry: sold })) as { lines: object[] }
+  expect(entry.lines).toEqual([
+    { code: '1010', name: 'Kas USD', debit: '0.00', credit: '560000.00', foreign: '-40.00', memo: null },
+    { code: '5000', name: expect.any(String), debit: '560000.00', credit: '0.00', foreign: null, memo: null },
+  ])
+  const purchase = (await sentBy('entry', { taxpayer, entry: bought })) as { lines: object[] }
+  expect(purchase.lines[0]).toMatchObject({ debit: '1400000.00', foreign: '100.00' })
+  expect(JSON.stringify(purchase)).not.toContain('14000"')
+```
+
+with the id of the first entry as `bought`. The test "entry gives the lines as they stand" gets `foreign: null` in its `line`.
+
+- [ ] **Step 2: Run it to see it fail**
+
+Run: `npm test -- src/modules/assistant/tools.test.ts`
+Expected: FAIL, `foreign` is missing.
+
+- [ ] **Step 3: Send it**
+
+In the tool `entry`:
+
+```ts
+          lines: lines.map(({ code, name, debit, credit, foreign, memo }) => ({
+            code,
+            name,
+            debit,
+            credit,
+            // As in the ledger: below zero for what goes out.
+            foreign: foreign && (debit === '0.00' ? `-${foreign.amount}` : foreign.amount),
+            memo,
+          })),
+```
+
+Its description: `Gives one journal entry as it stands now, with the account, debit, credit, foreign and memo of each line; debit and credit are in the currency of the books, and foreign is the amount in the currency of the account, below zero for what goes out, or null; the input is the taxpayer and the entry.`
+
+- [ ] **Step 4: Run the tests**
+
+Run: `npm test -- src/modules/assistant`
+Expected: PASS. Then `npm run typecheck` and `npx eslint` on both files.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/modules/assistant/tools.ts src/modules/assistant/tools.test.ts
+git commit -m "fix: the assistant's tool for an entry tells the foreign amount of a line (#111)"
+```
+
+### Task 16: Foreign money on a phone
+
+**Files:**
+- Modify: `src/app/(app)/books/[taxpayer]/accounts/[account]/page.tsx`
+- Modify: `src/app/(app)/page.tsx`
+- Test: `src/app/(app)/books/books.test.tsx`
+- Test: `src/app/(app)/home.test.tsx`
+- Test: `tests/e2e/foreign-money.spec.ts`
+
+**Interfaces:**
+- Depends: 7, 11, 12, 13
+- Model: standard
+- Consumes: the row under a line with `accounts.value` of Task 12.
+- Produces: nothing.
+
+- [ ] **Step 1: Write the failing tests**
+
+In `foreign-money.spec.ts`, after the last `worked(…)` and before `save()`:
+
+```ts
+  // On a phone debit and credit are out of sight, and the value stands under the line without scrolling sideways.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const value = entry.getByText('Rp 2.200.000,00', { exact: true })
+  await value.scrollIntoViewIfNeeded()
+  await expect(value).toBeInViewport({ ratio: 1 })
+  const scrolled = await value.evaluate((shown) => {
+    let box = shown.parentElement!
+    while (getComputedStyle(box).overflowX === 'visible') box = box.parentElement!
+    return box.scrollLeft
+  })
+  expect(scrolled).toBe(0)
+  await page.setViewportSize({ width: 1280, height: 720 })
+```
+
+The list of purchases is checked with a large one too, because the small figures fit where it does not. Buy 100000 dollars at 16000 on 2026-03-02 (1600000000.00) after the sale, in the way of the two purchases, with `1000 Kas` in credit: make the body of that loop a function `buy(day, amount, rate, value)` and call it three times. `button` is hidden then, as for the others. The balance on the home page is then 100.050,00: correct its expectation. After the row `held` was checked on the page of the account:
+
+```ts
+  await page.setViewportSize({ width: 390, height: 844 })
+  // Every value ends inside the box: the table has nothing to scroll to.
+  const hiddenWidth = await held.evaluate((row) => {
+    let box = row.parentElement!
+    while (getComputedStyle(box).overflowX === 'visible') box = box.parentElement!
+    return box.scrollWidth - box.clientWidth
+  })
+  expect(hiddenWidth).toBeLessThanOrEqual(0)
+  await expect(page.getByText('Rp 1.600.000.000,00').first()).toBeInViewport({ ratio: 1 })
+  await expect(held.getByText('Kurs 16000')).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await expect(held.getByText('Kurs 16000')).toBeHidden()
+```
+
+If the large value is below the fold, scroll it into view first. In `books.test.tsx` the page is text without styles, so the day and the rate are in it twice: in their columns, and under the amount as `<day> Rate <rate>`. The expectations become `2026-02-10 $50.00 2026-02-10 Rate 16000.5 16000.5 IDR 800,025.00 Total Total $50.00 IDR 800,025.00` and `2026-01-05 $100.00 2026-01-05 Rate 14000 14000 IDR 1,400,000.00 Total Total $100.00 IDR 1,400,000.00`. In `home.test.tsx`, in the test of the foreign amount:
+
+```ts
+  expect(await home()).toMatch(/<div class="text-xs[^"]*">\$100\.00<\/div>/)
+```
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run: `npm test -- "src/app/(app)/books/books.test.tsx" "src/app/(app)/home.test.tsx"` and `npm run test:e2e -- foreign-money.spec.ts`
+Expected: FAIL: no rate under the amount, no `text-xs`, and the box of the purchases is wider than the screen.
+
+- [ ] **Step 3: Correct the pages**
+
+In `Held` the columns of the day and of the rate are not shown on a narrow screen: their headers and cells, those of the total too, get `max-sm:hidden`. The rate alone is not enough: with 100,000 dollars the value would still be cut off. Both stand under the foreign amount there:
+
+```tsx
+<TableCell className="text-right tabular-nums">
+  {showForeign(amount)}
+  <div className="text-zinc-500 sm:hidden dark:text-zinc-400">
+    <div>{day}</div>
+    <div>
+      {t('accounts.rate')} {rateOf(rate)}
+    </div>
+  </div>
+</TableCell>
+```
+
+The cell of the total in the foreign currency says what it is where the first column is gone, before its amount: `<div className="sm:hidden">{t('report.total')}</div>`.
+
+On the home page the foreign amount under the name gets `text-xs` in its classes, first.
+
+- [ ] **Step 4: Run the tests**
+
+Run: `npm test -- "src/app/(app)/books" "src/app/(app)/home.test.tsx"` and `npm run test:e2e -- foreign-money.spec.ts books.spec.ts`
+Expected: PASS. Then `npm run typecheck`, `npx eslint` and `npx prettier --check` on the changed files.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add "src/app/(app)" tests/e2e/foreign-money.spec.ts
+git commit -m "fix: on a phone the value of foreign money is in sight and read as it is (#111)"
 ```
