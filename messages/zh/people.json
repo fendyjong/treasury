@@ -38,7 +38,8 @@
     "access": "访问权限",
     "makeCode": "生成设置代码",
     "codeOnce": "{name} 的代码：{code}。仅显示一次，有效期 7 天。请当面告知本人。",
-    "offBy": "{by} 已于 {date} 停用了 {name}。"
+    "offBy": "{by} 已于 {date} 停用了 {name}。",
+    "accountGiven": "{by} 已于 {date} 将 {owner} 的现金或银行科目交给 {name}。"
   },
   "successor": {
     "title": "您的继任者",
