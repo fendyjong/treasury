@@ -7,13 +7,15 @@ import { FileList } from '@/components/ui/file-list'
 import { NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireUser } from '@/modules/access/check'
+import { numberFormat } from '@/modules/assets/assets'
 import { canAsk } from '@/modules/assistant/settings'
-import { cancelEntry, saveEntry } from '@/modules/books/actions'
+import { cancelEntry, saveEntry, workOutEntry } from '@/modules/books/actions'
 import { CancelEntryForm } from '@/modules/books/components/cancel-entry-form'
 import { EntryForm } from '@/modules/books/components/entry-form'
 import { assetChoice, entryOf, postableAccounts } from '@/modules/books/entries'
 import { booksOf } from '@/modules/books/ledger'
 import { amountFormat } from '@/modules/books/money'
+import { whatOf } from '@/modules/books/purchases'
 import { deleteFile, uploadFile } from '@/modules/files/file-actions'
 import { filesOf } from '@/modules/files/files'
 import { getLocale, getTranslations } from 'next-intl/server'
@@ -34,7 +36,10 @@ async function Version({ version, currency, taxpayer, assets }: VersionProps) {
   const tLine = await getTranslations('books.line')
   // The lines name none to a user who may not view assets.
   const hasAssets = version.lines.some(({ asset }) => asset)
-  const show = amountFormat(await getLocale(), currency)
+  const tAccounts = await getTranslations('books.accounts')
+  const locale = await getLocale()
+  const show = amountFormat(locale, currency)
+  const rateOf = numberFormat(locale)
 
   return (
     <div className="space-y-2">
@@ -52,10 +57,21 @@ async function Version({ version, currency, taxpayer, assets }: VersionProps) {
           </TableRow>
         </TableHead>
         <TableBody>
-          {version.lines.map(({ code, name, debit, credit, memo, asset }, position) => (
+          {version.lines.map(({ code, name, debit, credit, memo, asset, foreign }, position) => (
             <TableRow key={position}>
               <TableCell>
                 {code} {name}
+                {foreign && (
+                  <div className="text-zinc-500 tabular-nums dark:text-zinc-400">
+                    {[
+                      amountFormat(locale, foreign.currency)(foreign.amount),
+                      foreign.rate && `${tAccounts('rate')} ${rateOf(foreign.rate)}`,
+                      foreign.day && `${tAccounts('boughtOn')} ${foreign.day}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                )}
               </TableCell>
               <TableCell className="whitespace-normal">{memo}</TableCell>
               <TableCell className="text-right tabular-nums">{debit !== '0.00' && show(debit)}</TableCell>
@@ -114,14 +130,20 @@ export default async function EntryPage({ params }: { params: Promise<{ taxpayer
           <EntryForm
             key={version}
             action={saveEntry}
+            workOut={workOutEntry}
             taxpayer={taxpayer}
             currency={currency}
-            accounts={(await postableAccounts(taxpayer)).map(({ id, code, name, archived_at }) => ({
-              id,
-              code,
-              name,
-              archived: archived_at !== null,
-            }))}
+            accounts={(await postableAccounts(taxpayer)).map(
+              ({ id, code, name, archived_at, type, is_cash, currency }) => ({
+                id,
+                code,
+                name,
+                archived: archived_at !== null,
+                type,
+                isCash: is_cash,
+                currency,
+              })
+            )}
             choice={choice}
             date={current.date}
             entry={{
@@ -129,13 +151,22 @@ export default async function EntryPage({ params }: { params: Promise<{ taxpayer
               version,
               cancelled: current.cancelled,
               description: current.description,
-              lines: current.lines.map(({ account, debit, credit, memo, position, asset }) => ({
+              lines: current.lines.map(({ account, debit, credit, memo, position, asset, foreign }) => ({
                 account,
                 debit: typed(debit),
                 credit: typed(credit),
                 memo: memo ?? '',
                 position,
                 asset,
+                foreign: foreign
+                  ? {
+                      what: whatOf({ debit, rate: foreign.rate }),
+                      amount: foreign.amount,
+                      rate: foreign.rate ?? '',
+                      // Empty, so that it follows a change of the date.
+                      day: foreign.day === null || foreign.day === current.date ? '' : foreign.day,
+                    }
+                  : undefined,
               })),
             }}
           />

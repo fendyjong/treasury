@@ -4,7 +4,7 @@ import { ClosedInto, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
 import { can, requireUser } from '@/modules/access/check'
 import { accountsToPropose, proposalOf } from '@/modules/assistant/proposals'
-import { saveEntry } from '@/modules/books/actions'
+import { saveEntry, workOutEntry } from '@/modules/books/actions'
 import { EntryForm } from '@/modules/books/components/entry-form'
 import { assetChoice } from '@/modules/books/entries'
 import { booksOf } from '@/modules/books/ledger'
@@ -58,9 +58,18 @@ export default async function NewEntryPage({ params, searchParams }: Props) {
         <EntryForm
           key={proposal ? String(word) : ''}
           action={saveEntry}
+          workOut={workOutEntry}
           taxpayer={taxpayer}
           currency={books.currency}
-          accounts={accounts.map(({ id, code, name }) => ({ id, code, name, archived: false }))}
+          accounts={accounts.map(({ id, code, name, type, is_cash, currency }) => ({
+            id,
+            code,
+            name,
+            archived: false,
+            type,
+            isCash: is_cash,
+            currency,
+          }))}
           choice={await assetChoice(taxpayer, await getTranslations('assets'))}
           date={proposal ? proposal.date : today(books.zone)}
           start={start ?? undefined}

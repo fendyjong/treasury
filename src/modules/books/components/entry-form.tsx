@@ -10,20 +10,43 @@ import { AssetFields, type AssetFieldValues } from '@/components/ui/asset-fields
 import { FormError } from '@/components/ui/form-error'
 import { PendingButton } from '@/components/ui/pending-button'
 import { useLocale, useTranslations } from 'next-intl'
-import { Fragment, useState } from 'react'
-import { amountFormat, fromHundredths, parseAmount, sumOf, toHundredths } from '../money'
+import { Fragment, startTransition, useState, type MouseEvent } from 'react'
+import type { WorkedOut } from '../entries'
+import {
+  changed,
+  fillIn,
+  needsValue,
+  noForeign,
+  opened,
+  type FilledLine,
+  type ForeignFields,
+  type FormAccount,
+} from '../fill-in'
+import type { Answer } from '../ledger'
+import { amountFormat, fromHundredths, parseAmount, sumOf, toHundredths, type What } from '../money'
 import { useFormAction, type FormAction } from './use-form-action'
 
-type Line = { account: string; debit: string; credit: string; memo: string; asset: string }
+type Line = Omit<FilledLine, 'put' | 'added'>
 /** A line of the entry to change, with its place there. */
-type StoredLine = Omit<Line, 'asset'> & { position: number; asset?: string | null }
+type StoredLine = Omit<Line, 'asset' | 'foreign'> & {
+  position: number
+  asset?: string | null
+  foreign?: ForeignFields
+}
+/**
+ * `key` tells the lines apart while some are added and removed; `was` and `named` are the account and the asset the
+ * entry has there now, and `unmade` is what was typed about a new asset.
+ */
+type FormLine = FilledLine & { key: number; position: string; was: string; named: string; unmade: AssetFieldValues }
 
 type Props = {
   action: FormAction
+  /** Answers what the money that is moved in or goes out is worth, and stores nothing. */
+  workOut: (previous: Answer | null, form: FormData) => Promise<WorkedOut>
   taxpayer: string
   currency: string
   /** The accounts the user may post to, and any other on the entry now. */
-  accounts: { id: string; code: string; name: string; archived: boolean }[]
+  accounts: FormAccount[]
   /** What a line may say about an asset; absent for a user who may not view assets. */
   choice?: {
     /** The accounts whose lines may name one. */
@@ -36,14 +59,16 @@ type Props = {
   }
   date: string
   /** What a new entry starts with, when the assistant proposed it. */
-  start?: { description: string; lines: Omit<Line, 'asset'>[] }
+  start?: { description: string; lines: Omit<Line, 'asset' | 'foreign'>[] }
   /** The entry to change, with the version the page shows. Without it the form is for a new one. */
   entry?: { id: string; version: number; cancelled: boolean; description: string; lines: StoredLine[] }
 }
 
-const empty: Line = { account: '', debit: '', credit: '', memo: '', asset: '' }
+const empty: Line = { account: '', debit: '', credit: '', memo: '', asset: '', foreign: noForeign }
 /** Stands for a new asset among the ids. */
 const NEW = 'new'
+/** Marks a form that the button for foreign money sent. */
+const WORK_OUT = 'workOut'
 /** The kit's `Input` puts its classes around the field, not on it. */
 const amountField = '[&_input]:text-right [&_input]:tabular-nums'
 /**
@@ -53,10 +78,9 @@ const amountField = '[&_input]:text-right [&_input]:tabular-nums'
 const visiblePart = 'sticky left-2 w-[calc(100cqw-1rem)] sm:left-1 sm:w-[calc(100cqw-0.5rem)]'
 
 /** The journal form. A page gives it the version as its `key`, so that it starts again from each saved version. */
-export function EntryForm({ action, taxpayer, currency, accounts, choice, date, start, entry }: Props) {
+export function EntryForm({ action, workOut, taxpayer, currency, accounts, choice, date, start, entry }: Props) {
   const t = useTranslations('books')
   const show = amountFormat(useLocale(), currency)
-  const { form, pending, refusal } = useFormAction(action)
   const unmade: AssetFieldValues = {
     name: '',
     year: '',
@@ -67,15 +91,16 @@ export function EntryForm({ action, taxpayer, currency, accounts, choice, date, 
     country: choice?.country ?? '',
     notes: '',
   }
-  const newLine = (key: number) => ({ ...empty, key, position: '', was: '', named: '', unmade })
-  // `key` tells the lines apart while some are added and removed; `was` and `named` are the account and the asset the
-  // entry has there now, and `unmade` is what was typed about a new asset.
-  const [lines, setLines] = useState(() =>
+  const newLine = (key: number): FormLine => ({ ...empty, key, position: '', was: '', named: '', unmade })
+  const [lines, setLines] = useState<FormLine[]>(() =>
     entry
-      ? entry.lines.map(({ position, ...line }, key) => {
-          const asset = line.asset ?? ''
-          return { ...line, asset, key, position: String(position), was: line.account, named: asset, unmade }
-        })
+      ? opened(
+          entry.lines.map(({ position, foreign = noForeign, ...line }, key) => {
+            const asset = line.asset ?? ''
+            return { ...line, asset, foreign, key, position: String(position), was: line.account, named: asset, unmade }
+          }),
+          accounts
+        )
       : Array.from({ length: Math.max(2, start?.lines.length ?? 0) }, (_, key) => ({
           ...newLine(key),
           ...start?.lines[key],
@@ -83,8 +108,28 @@ export function EntryForm({ action, taxpayer, currency, accounts, choice, date, 
   )
   const [nextKey, setNextKey] = useState(lines.length)
 
-  const change = (key: number, changed: Partial<Line & { unmade: AssetFieldValues }>) =>
-    setLines((lines) => lines.map((line) => (line.key === key ? { ...line, ...changed } : line)))
+  /** Saves, or for the button of foreign money asks what it is worth and fills that in. */
+  const send: FormAction = async (previous, sent) => {
+    if (!sent.has(WORK_OUT)) return action(previous, sent)
+    const answer = await workOut(previous, sent)
+    if (answer.ok) {
+      // What was changed while it worked is not written over: the button is pressed again.
+      setLines((now) => (now === lines ? fillIn(now, answer.values, accounts, () => newLine(nextKey)) : now))
+      setNextKey((key) => key + 1)
+    }
+    return answer
+  }
+  const { form, pending, refusal } = useFormAction(send)
+  // As `useFormAction` sends the form, but without asking the browser whether every field is filled in.
+  const work = (event: MouseEvent<HTMLElement>) => {
+    const sent = new FormData(event.currentTarget.closest('form')!)
+    sent.set(WORK_OUT, '1')
+    startTransition(() => form.action(sent))
+  }
+
+  const currencyOf = (account: string) => accounts.find(({ id }) => id === account)?.currency ?? null
+  const change = (key: number, change: Partial<Line & { unmade: AssetFieldValues }>) =>
+    setLines((lines) => lines.map((line) => (line.key === key ? changed<FormLine>(line, change, accounts) : line)))
   const add = () => {
     setLines([...lines, newLine(nextKey)])
     setNextKey(nextKey + 1)
@@ -130,105 +175,165 @@ export function EntryForm({ action, taxpayer, currency, accounts, choice, date, 
           </TableRow>
         </TableHead>
         <TableBody>
-          {lines.map(({ key, account, debit, credit, memo, asset, position, was, named, unmade }) => (
-            <Fragment key={key}>
-              <TableRow>
-                <TableCell className="min-w-48">
-                  <input type="hidden" name="position" value={position} />
-                  {choice && (
-                    <input type="hidden" name="asset" value={asset === NEW ? JSON.stringify(unmade) : asset} />
-                  )}
-                  <Select
-                    name="account"
-                    aria-label={t('entry.account')}
-                    value={account}
-                    onChange={(event) => changeAccount(key, event.target.value)}
-                  >
-                    <option value="">{t('entry.account')}</option>
-                    {accounts
-                      .filter(({ id, archived }) => !archived || id === was)
-                      .map(({ id, code, name }) => (
-                        <option key={id} value={id}>
-                          {code} {name}
-                        </option>
-                      ))}
-                  </Select>
-                </TableCell>
-                <TableCell className="min-w-48">
-                  <Input
-                    name="memo"
-                    aria-label={t('entry.memo')}
-                    value={memo}
-                    onChange={(event) => change(key, { memo: event.target.value })}
-                  />
-                </TableCell>
-                <TableCell className="min-w-32">
-                  <Input
-                    className={amountField}
-                    name="debit"
-                    aria-label={t('entry.debit')}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={debit}
-                    onChange={(event) => change(key, { debit: event.target.value })}
-                  />
-                </TableCell>
-                <TableCell className="min-w-32">
-                  <Input
-                    className={amountField}
-                    name="credit"
-                    aria-label={t('entry.credit')}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={credit}
-                    onChange={(event) => change(key, { credit: event.target.value })}
-                  />
-                </TableCell>
-                <TableCell>
-                  <Button
-                    type="button"
-                    plain
-                    disabled={lines.length <= 2}
-                    onClick={() => setLines(lines.filter((line) => line.key !== key))}
-                  >
-                    {t('entry.removeLine')}
-                  </Button>
-                </TableCell>
-              </TableRow>
-              {choice?.accounts.includes(account) && (
+          {lines.map(({ key, account, debit, credit, memo, asset, foreign, position, was, named, unmade }) => {
+            const own = currencyOf(account)
+            const changeForeign = (typed: Partial<ForeignFields>) => change(key, { foreign: { ...foreign, ...typed } })
+            return (
+              <Fragment key={key}>
                 <TableRow>
-                  <TableCell colSpan={5}>
-                    <div className={visiblePart}>
-                      <div className="space-y-4">
-                        <Select
-                          className="sm:max-w-md"
-                          aria-label={t('line.asset')}
-                          value={asset}
-                          onChange={(event) => change(key, { asset: event.target.value })}
-                        >
-                          <option value="">{t('line.noAsset')}</option>
-                          {choice.mayCreate && <option value={NEW}>{t('line.newAsset')}</option>}
-                          {choice.assets
-                            .filter(({ id, readable }) => readable || id === named)
-                            .map(({ id, label }) => (
-                              <option key={id} value={id}>
-                                {label}
-                              </option>
-                            ))}
-                        </Select>
-                        {asset === NEW && (
-                          <AssetFields
-                            values={unmade}
-                            onChange={(changed) => change(key, { unmade: { ...unmade, ...changed } })}
-                          />
-                        )}
-                      </div>
-                    </div>
+                  <TableCell className="min-w-48">
+                    <input type="hidden" name="position" value={position} />
+                    {choice && (
+                      <input type="hidden" name="asset" value={asset === NEW ? JSON.stringify(unmade) : asset} />
+                    )}
+                    <input type="hidden" name="foreign" value={own ? JSON.stringify(foreign) : ''} />
+                    <Select
+                      name="account"
+                      aria-label={t('entry.account')}
+                      value={account}
+                      onChange={(event) => changeAccount(key, event.target.value)}
+                    >
+                      <option value="">{t('entry.account')}</option>
+                      {accounts
+                        .filter(({ id, archived }) => !archived || id === was)
+                        .map(({ id, code, name }) => (
+                          <option key={id} value={id}>
+                            {code} {name}
+                          </option>
+                        ))}
+                    </Select>
+                  </TableCell>
+                  <TableCell className="min-w-48">
+                    <Input
+                      name="memo"
+                      aria-label={t('entry.memo')}
+                      value={memo}
+                      onChange={(event) => change(key, { memo: event.target.value })}
+                    />
+                  </TableCell>
+                  <TableCell className="min-w-32">
+                    <Input
+                      className={amountField}
+                      name="debit"
+                      aria-label={t('entry.debit')}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      readOnly={own !== null}
+                      value={debit}
+                      onChange={(event) => change(key, { debit: event.target.value })}
+                    />
+                  </TableCell>
+                  <TableCell className="min-w-32">
+                    <Input
+                      className={amountField}
+                      name="credit"
+                      aria-label={t('entry.credit')}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      readOnly={own !== null}
+                      value={credit}
+                      onChange={(event) => change(key, { credit: event.target.value })}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      type="button"
+                      plain
+                      disabled={lines.length <= 2}
+                      onClick={() => setLines(lines.filter((line) => line.key !== key))}
+                    >
+                      {t('entry.removeLine')}
+                    </Button>
                   </TableCell>
                 </TableRow>
-              )}
-            </Fragment>
-          ))}
+                {choice?.accounts.includes(account) && (
+                  <TableRow>
+                    <TableCell colSpan={5}>
+                      <div className={visiblePart}>
+                        <div className="space-y-4">
+                          <Select
+                            className="sm:max-w-md"
+                            aria-label={t('line.asset')}
+                            value={asset}
+                            onChange={(event) => change(key, { asset: event.target.value })}
+                          >
+                            <option value="">{t('line.noAsset')}</option>
+                            {choice.mayCreate && <option value={NEW}>{t('line.newAsset')}</option>}
+                            {choice.assets
+                              .filter(({ id, readable }) => readable || id === named)
+                              .map(({ id, label }) => (
+                                <option key={id} value={id}>
+                                  {label}
+                                </option>
+                              ))}
+                          </Select>
+                          {asset === NEW && (
+                            <AssetFields
+                              values={unmade}
+                              onChange={(typed) => change(key, { unmade: { ...unmade, ...typed } })}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )}
+                {own && (
+                  <TableRow>
+                    <TableCell colSpan={5}>
+                      <div className={visiblePart}>
+                        <div className="grid gap-4 sm:max-w-3xl sm:grid-cols-2">
+                          <Field>
+                            <Label>{t('line.foreign', { currency: own })}</Label>
+                            <Select
+                              value={foreign.what}
+                              onChange={(event) => changeForeign({ what: event.target.value as What })}
+                            >
+                              {(['bought', 'moved', 'out'] as const).map((what) => (
+                                <option key={what} value={what}>
+                                  {t(`line.${what}`)}
+                                </option>
+                              ))}
+                            </Select>
+                          </Field>
+                          <Field>
+                            <Label>{t('line.foreignAmount', { currency: own })}</Label>
+                            <Input
+                              inputMode="decimal"
+                              autoComplete="off"
+                              value={foreign.amount}
+                              onChange={(event) => changeForeign({ amount: event.target.value })}
+                            />
+                          </Field>
+                          {foreign.what === 'bought' && (
+                            <>
+                              <Field>
+                                <Label>{t('line.rate', { books: currency, currency: own })}</Label>
+                                <Input
+                                  inputMode="decimal"
+                                  autoComplete="off"
+                                  value={foreign.rate}
+                                  onChange={(event) => changeForeign({ rate: event.target.value })}
+                                />
+                              </Field>
+                              <Field>
+                                <Label>{t('line.boughtOn')}</Label>
+                                <Input
+                                  type="date"
+                                  value={foreign.day}
+                                  onChange={(event) => changeForeign({ day: event.target.value })}
+                                />
+                              </Field>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )}
+              </Fragment>
+            )
+          })}
           <TableRow>
             <TableCell />
             <TableCell>{t('entry.total')}</TableCell>
@@ -242,9 +347,17 @@ export function EntryForm({ action, taxpayer, currency, accounts, choice, date, 
           </TableRow>
         </TableBody>
       </Table>
-      <Button type="button" outline onClick={add}>
-        {t('entry.addLine')}
-      </Button>
+      <div className="flex flex-wrap gap-4">
+        <Button type="button" outline onClick={add}>
+          {t('entry.addLine')}
+        </Button>
+        {/* Hidden and not left out: a `PendingButton` that goes takes the focus from the field that is being changed. */}
+        <div hidden={!lines.some((line) => needsValue(line, accounts))}>
+          <PendingButton type="button" outline pending={pending} onClick={work}>
+            {t('entry.workOut')}
+          </PendingButton>
+        </div>
+      </div>
 
       {debit !== credit && (
         <Text>

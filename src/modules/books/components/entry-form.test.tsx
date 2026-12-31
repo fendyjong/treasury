@@ -3,9 +3,18 @@ import { NextIntlClientProvider } from 'next-intl'
 import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
+import type { ForeignFields } from '../fill-in'
 import { EntryForm } from './entry-form'
 
-const account = (id: string, code: string, name: string) => ({ id, code, name, archived: false })
+const account = (id: string, code: string, name: string, currency: string | null = null) => ({
+  id,
+  code,
+  name,
+  archived: false,
+  type: 'asset' as const,
+  isCash: id !== 'land',
+  currency,
+})
 const choice = {
   accounts: ['land'],
   assets: [{ id: 'plot', label: 'Tanah Contoh (2020)', readable: true }],
@@ -20,9 +29,14 @@ async function renderNew(start?: Start) {
     <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
       <EntryForm
         action={async () => ({ ok: true })}
+        workOut={async () => ({ ok: true, values: [] })}
         taxpayer="the-taxpayer"
         currency="IDR"
-        accounts={[account('land', '1500', 'Fixed assets'), account('cash', '1000', 'Cash')]}
+        accounts={[
+          account('land', '1500', 'Fixed assets'),
+          account('cash', '1000', 'Cash'),
+          account('usd', '1010', 'Dollars', 'USD'),
+        ]}
         choice={choice}
         date="2026-03-01"
         start={start}
@@ -37,9 +51,14 @@ async function render(credit: string, withChoice = true) {
     <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
       <EntryForm
         action={async () => ({ ok: true })}
+        workOut={async () => ({ ok: true, values: [] })}
         taxpayer="the-taxpayer"
         currency="IDR"
-        accounts={[account('land', '1500', 'Fixed assets'), account('cash', '1000', 'Cash')]}
+        accounts={[
+          account('land', '1500', 'Fixed assets'),
+          account('cash', '1000', 'Cash'),
+          account('usd', '1010', 'Dollars', 'USD'),
+        ]}
         choice={withChoice ? choice : undefined}
         date="2026-03-01"
         entry={{
@@ -113,3 +132,67 @@ test('a proposal of one line gets a second one, and without a proposal there are
   expect(none.match(/name="account"/g)).toHaveLength(2)
   expect(rowsOf(none).join()).not.toMatch(/value="\d/)
 })
+
+/** The form for an entry with one line of foreign money, as its rows. */
+async function renderForeign(foreign: ForeignFields, debit: string, credit: string) {
+  const html = renderToStaticMarkup(
+    <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
+      <EntryForm
+        action={async () => ({ ok: true })}
+        workOut={async () => ({ ok: true, values: [] })}
+        taxpayer="the-taxpayer"
+        currency="IDR"
+        accounts={[account('usd', '1010', 'Dollars', 'USD'), account('cash', '1000', 'Cash')]}
+        date="2026-03-01"
+        entry={{
+          id: 'the-entry',
+          version: 1,
+          cancelled: false,
+          description: 'Contoh',
+          lines: [
+            { account: 'usd', debit, credit, memo: '', position: 0, foreign },
+            { account: 'cash', debit: credit, credit: debit, memo: '', position: 1 },
+          ],
+        }}
+      />
+    </NextIntlClientProvider>
+  )
+  return html.replaceAll('\u00a0', ' ')
+}
+const sentForeign = (html: string) =>
+  [...html.matchAll(/name="foreign" value="([^"]*)"/g)].map(([, value]) => value.replaceAll('&quot;', '"'))
+const button = /<div([^>]*)><button[^>]*type="button"[^>]*>(?:<span[^>]*><\/span>)?Work out foreign money/
+
+test('a purchase has a second row with its amount, its rate and its day, and its value is not typed', async () => {
+  const foreign = { what: 'bought' as const, amount: '100.00', rate: '14000', day: '' }
+  const html = await renderForeign(foreign, '1400000.00', '')
+  const [line, more, cash, total, ...others] = rowsOf(html)
+  expect(others).toEqual([])
+  expect(line.match(/readOnly=""/g)).toHaveLength(2)
+  expect(more).toMatch(/^<tr[^>]*><td colSpan="5"/)
+  for (const text of ['Money in USD', 'Bought or received', 'Moved in from another account', 'Goes out'])
+    expect(more).toContain(text)
+  for (const label of ['Amount in USD', 'Rate, IDR for 1 USD', 'Day bought, empty for the date of the entry'])
+    expect(more).toContain(label)
+  expect(more).toContain('value="14000"')
+  expect(cash).not.toContain('readOnly')
+  expect(total).toContain('>Total<')
+  expect(sentForeign(html)).toEqual([JSON.stringify(foreign), ''])
+  // On the page and hidden: a button that left it would take the focus along.
+  expect(html.match(button)![1]).toContain('hidden=""')
+})
+
+test.each(['moved', 'out'] as const)(
+  'money that is %s asks for its amount alone and shows the button',
+  async (what) => {
+    const foreign = { what, amount: '50.00', rate: '', day: '' }
+    const html = await (what === 'out'
+      ? renderForeign(foreign, '', '700000.00')
+      : renderForeign(foreign, '700000.00', ''))
+    const [line, more] = rowsOf(html)
+    expect(line.match(/readOnly=""/g)).toHaveLength(2)
+    expect(more).toContain('Amount in USD')
+    for (const label of ['Rate, IDR', 'Day bought']) expect(more).not.toContain(label)
+    expect(html.match(button)![1]).not.toContain('hidden')
+  }
+)
