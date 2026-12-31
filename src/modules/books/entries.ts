@@ -5,7 +5,7 @@ import { cleanText } from '@/modules/access/username'
 import { addAsset, assetsOf, labelOf, ownerOf, readRecord, type AssetRecord } from '@/modules/assets/assets'
 import { sql, type Transaction } from 'kysely'
 import 'server-only'
-import { closed, lockBooks, refused } from './ledger'
+import { booksOf, closed, lockBooks, refused } from './ledger'
 import { parseAmount, sumOf } from './money'
 import { isDay, today, type Period } from './today'
 import { accountsOf, currentEntries, isId, isVisible, resourceOf, viewableAccounts, type Account } from './visible'
@@ -120,7 +120,7 @@ export async function assetChoice(taxpayer: string, t: Parameters<typeof labelOf
 async function visibleEntry(taxpayer: string, entry: string) {
   if (!isId(taxpayer) || !isId(entry)) return null
   const found = await currentEntries(taxpayer)
-    .select(['e.id', 'e.number', 'e.current_version as version'])
+    .select(['e.id', 'e.number', 'e.current_version as version', 'e.carried'])
     .where('e.id', '=', entry)
     .where(isVisible(await viewableAccounts(taxpayer)))
     .executeTakeFirst()
@@ -144,8 +144,9 @@ const linesOf = (entry: string) =>
 /** An entry with its versions, newest first, and what the signed-in user may do with it; null when they may not see it. */
 export async function entryOf(taxpayer: string, id: string) {
   if (!(await can('books.entry.view', { taxpayer }))) return null
-  const entry = await visibleEntry(taxpayer, id)
-  if (!entry) return null
+  const found = await visibleEntry(taxpayer, id)
+  if (!found) return null
+  const { carried, ...entry } = found
 
   const viewable = new Set((await viewableAccounts(taxpayer)).map((account) => account.id))
   const seesAssets = await can('assets.asset.view', { taxpayer })
@@ -172,7 +173,9 @@ export async function entryOf(taxpayer: string, id: string) {
   })
 
   const postable = await postableIds(taxpayer)
-  const mayPostAll = lines.get(entry.version)!.every(({ account }) => postable.has(account))
+  // Closed books stay as they are, and so does an entry that a closing made.
+  const isFixed = carried || !!(await booksOf(taxpayer))?.closed
+  const mayPostAll = !isFixed && lines.get(entry.version)!.every(({ account }) => postable.has(account))
   return {
     ...entry,
     current: versions[0].content!,
@@ -254,7 +257,7 @@ const currentOf = (trx: Transaction<DB>, entry: string) =>
     .innerJoin('books_entry_versions', (join) =>
       join.onRef('entry_id', '=', 'books_entries.id').onRef('version', '=', 'current_version')
     )
-    .select(['books_entry_versions.id', 'version', 'description', 'cancelled'])
+    .select(['books_entry_versions.id', 'version', 'description', 'cancelled', 'carried'])
     .select(sql<string>`entry_date::text`.as('date'))
     .where('books_entries.id', '=', entry)
     .executeTakeFirstOrThrow()
@@ -331,11 +334,12 @@ export async function saveEntry(fields: EntryFields): Promise<Saved> {
   const { date, description } = read
 
   return db.transaction().execute(async (trx) => {
-    await lockBooks(trx, taxpayer)
+    if ((await lockBooks(trx, taxpayer)).isClosed) return refused('closed')
     const before = new Map<number, string | null>()
     // The permissions were asked for the accounts of `based.version`, so that one must still be the current one.
     if (based) {
-      const { id, version } = await currentOf(trx, based.id)
+      const { id, version, carried } = await currentOf(trx, based.id)
+      if (carried) return refused('entry.carried')
       if (version !== based.version || version !== fields.version) return refused('entry.stale')
       for (const { position, asset_id } of await currentLinesOf(trx, id)) before.set(position, asset_id)
       const positions = fields.lines.flatMap(({ position }) => position ?? [])
@@ -396,8 +400,9 @@ export async function cancelEntry(taxpayer: string, entry: string, opened: numbe
   if (!(await accountsOn(entry, based.version)).every((id) => postable.has(id))) return refused('denied')
 
   return db.transaction().execute(async (trx) => {
-    await lockBooks(trx, taxpayer)
+    if ((await lockBooks(trx, taxpayer)).isClosed) return refused('closed')
     const current = await currentOf(trx, entry)
+    if (current.carried) return refused('entry.carried')
     if (current.cancelled) return { ok: true, entry }
     if (current.version !== based.version || current.version !== opened) return refused('entry.stale')
     const { description, date } = current
