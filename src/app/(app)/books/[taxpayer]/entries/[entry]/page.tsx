@@ -14,7 +14,7 @@ import { CancelEntryForm } from '@/modules/books/components/cancel-entry-form'
 import { EntryForm } from '@/modules/books/components/entry-form'
 import { assetChoice, entryOf, postableAccounts } from '@/modules/books/entries'
 import { booksOf } from '@/modules/books/ledger'
-import { amountFormat } from '@/modules/books/money'
+import { amountFormat, rateField } from '@/modules/books/money'
 import { whatOf } from '@/modules/books/purchases'
 import { deleteFile, uploadFile } from '@/modules/files/file-actions'
 import { filesOf } from '@/modules/files/files'
@@ -162,7 +162,7 @@ export default async function EntryPage({ params }: { params: Promise<{ taxpayer
                   ? {
                       what: whatOf({ debit, rate: foreign.rate }),
                       amount: foreign.amount,
-                      rate: foreign.rate ?? '',
+                      rate: foreign.rate ? rateField(foreign.rate) : '',
                       // Empty, so that it follows a change of the date.
                       day: foreign.day === null || foreign.day === current.date ? '' : foreign.day,
                     }

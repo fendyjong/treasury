@@ -196,3 +196,23 @@ test.each(['moved', 'out'] as const)(
     expect(html.match(button)![1]).not.toContain('hidden')
   }
 )
+
+test('a rate that could have a mark for thousands is answered at once with how to write it', async () => {
+  const foreign = { what: 'bought' as const, amount: '100.00', day: '' }
+  const says = async (rate: string) => rowsOf(await renderForeign({ ...foreign, rate }, '', ''))[1]
+  expect(await says('14.000')).toContain(
+    'Write 14000, without a mark for thousands. If you mean decimals, write 14.0000.'
+  )
+  expect(await says('1,085')).toContain('write 1,0850.')
+  for (const clear of ['14000', '14.0000', '']) expect(await says(clear)).not.toContain('mark for thousands')
+})
+
+test('the value of a line of foreign money stands in the row under it as soon as there is one', async () => {
+  const rowUnder = async (...line: Parameters<typeof renderForeign>) =>
+    rowsOf(await renderForeign(...line))[1].replace(/<[^>]*>/g, '')
+  const bought = { what: 'bought' as const, amount: '100.00', rate: '14000', day: '' }
+  expect(await rowUnder(bought, '1400000.00', '')).toContain('Value IDR 1,400,000.00')
+  const out = { what: 'out' as const, amount: '50.00', rate: '', day: '' }
+  expect(await rowUnder(out, '', '700000.00')).toContain('Value IDR 700,000.00')
+  expect(await rowUnder(out, '', '')).not.toContain('Value')
+})

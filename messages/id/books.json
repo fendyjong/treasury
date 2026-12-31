@@ -180,6 +180,7 @@
     "out": "Keluar",
     "foreignAmount": "Jumlah dalam {currency}",
     "rate": "Kurs, {books} untuk 1 {currency}",
+    "rateUnclear": "Tulis {whole}, tanpa tanda ribuan. Jika yang dimaksud desimal, tulis {decimals}.",
     "boughtOn": "Tanggal dibeli, kosong untuk tanggal jurnal"
   },
   "stat": {
