@@ -966,6 +966,27 @@ describe('a vote about a server admin', () => {
     expect([await marked(), await switchedOff(ani)]).toEqual([[ani], false])
   })
 
+  test('a switching off and a removal at one moment leave one, with the switching off first', async () => {
+    await set(tuti, { server_admin: true })
+    // Ani keeps a taxpayer, so they are switched off and not deleted.
+    await addTaxpayerOf(ani, household)
+    const request = await removing(tuti)
+    const calls = await db.transaction().execute(async (trx) => {
+      // Holds the switching off at its first event, when it holds the rows of everybody with the mark.
+      await sql`lock table access_events in share mode`.execute(trx)
+      const switching = proposeSwitch('ani', 'off')
+      await connectionsWait(1)
+      const other = db.transaction().execute((on) => steps.server_admin_take(request, on, null))
+      const refused = expect(other).rejects.toThrow(CannotCarryOut)
+      await connectionsWait(2)
+      return { switching, refused }
+    })
+    expect(await calls.switching).toEqual(atOnce)
+    await calls.refused
+    // Whoever is switched off keeps the mark, so only Tuti can sign in with it.
+    expect([await marked(), await switchedOff(ani)]).toEqual([[ani, tuti].sort(), true])
+  })
+
   test('an admin switches off a member with the mark, but not the last who can sign in', async () => {
     await expect(proposeSwitch('ani', 'off')).rejects.toMatchObject(key('server.last'))
     await set(tuti, { server_admin: true, password_hash: null })

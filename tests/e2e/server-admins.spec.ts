@@ -41,7 +41,9 @@ test('an admin proposes a server admin, and an admin of another household approv
   await open.click()
   await question.getByRole('button', { name: 'Usulkan pemberhentian' }).click()
   await expect(line.getByText('Permintaan sudah dibuat.')).toBeVisible()
-  await expect(section.getByRole('listitem').filter({ hasText: admin.username }).getByRole('button')).toHaveCount(0)
+  const own = section.getByRole('listitem').filter({ hasText: admin.username })
+  await expect(own).toBeVisible()
+  await expect(own.getByRole('button')).toHaveCount(0)
 
   await farPage.goto('/households/requests')
   const naming = farPage.getByRole('listitem').filter({ hasText: `menjadikan ${candidate.username}` })
