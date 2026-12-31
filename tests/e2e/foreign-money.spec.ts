@@ -55,6 +55,17 @@ test('a user buys dollars twice, sells a part with the button and finds the gain
       await typed.fill('14.000')
       await expect(unclear).toBeVisible()
       await expect(lines.nth(0).getByLabel('Debit')).toHaveValue('')
+      // The table keeps a cell on one line, and on a phone the whole message is still to be read.
+      await page.setViewportSize({ width: 390, height: 844 })
+      await unclear.scrollIntoViewIfNeeded()
+      await expect(unclear).toBeInViewport({ ratio: 1 })
+      const sideways = await unclear.evaluate((shown) => {
+        let box = shown.parentElement!
+        while (getComputedStyle(box).overflowX === 'visible') box = box.parentElement!
+        return box.scrollLeft
+      })
+      expect(sideways).toBe(0)
+      await page.setViewportSize({ width: 1280, height: 720 })
       await typed.fill(rate)
       await expect(unclear).toBeHidden()
     } else await typed.fill(rate)

@@ -73,9 +73,10 @@ const WORK_OUT = 'workOut'
 const amountField = '[&_input]:text-right [&_input]:tabular-nums'
 /**
  * As wide as the part of the table that is seen, and in view while the table scrolls sideways: `cqw` measures the box
- * that scrolls, less the padding the kit gives a cell that is the first and the last of its row.
+ * that scrolls, less the padding the kit gives a cell that is the first and the last of its row. The table keeps a
+ * cell on one line, so a long message wraps only because this box says so.
  */
-const visiblePart = 'sticky left-2 w-[calc(100cqw-1rem)] sm:left-1 sm:w-[calc(100cqw-0.5rem)]'
+const visiblePart = 'whitespace-normal sticky left-2 w-[calc(100cqw-1rem)] sm:left-1 sm:w-[calc(100cqw-0.5rem)]'
 
 /** The journal form. A page gives it the version as its `key`, so that it starts again from each saved version. */
 export function EntryForm({ action, workOut, taxpayer, currency, accounts, choice, date, start, entry }: Props) {
