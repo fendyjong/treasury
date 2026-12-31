@@ -5,9 +5,9 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AccessDenied } from './check'
 import { byServer } from './people-data'
-import { proposeRoleTake, proposeSwitch } from './request-kinds'
-import { settle } from './requests'
-import { everyone, removeAdmin, startFor } from './server'
+import { makeSetupCode, proposeJoin, proposeSwitch, proposeUser } from './request-kinds'
+import { answer, Refusal, settle } from './requests'
+import { everyone, removeAdmin, startFor, switchOnAgain } from './server'
 import * as actions from './server-actions'
 import { finishSetup } from './sign-in'
 import {
@@ -73,11 +73,21 @@ const finish = (username: string, setupCode: string) => {
   return finishSetup(null, form)
 }
 
+/** Somebody whom Ani switched off and may switch on again: nobody else is in their household. */
+async function goneFromAnEmptyHousehold(more = {}) {
+  const there = await addHousehold()
+  const id = await addAbleUser(there, { username: 'pergi', display_name: 'Tidak Aktif', ...more })
+  await addTaxpayerOf(id, there)
+  await removeAdmin(id, 'off')
+  return id
+}
+
 const newHousehold = { household: ' Rumah Baru ', country: 'ID', username: ' TUTI ', displayName: ' Tuti Contoh ' }
 
 test('without the mark nothing works, whoever asks, and nothing changes', async () => {
-  await change(ani, { server_admin: false })
   const off = await addAbleUser(household, { server_admin: true, switched_off_at: new Date() })
+  const pergi = await goneFromAnEmptyHousehold()
+  await change(ani, { server_admin: false })
   const state = async () => [
     await db.selectFrom('users').selectAll().orderBy('id').execute(),
     await db.selectFrom('households').selectAll().orderBy('id').execute(),
@@ -89,6 +99,7 @@ test('without the mark nothing works, whoever asks, and nothing changes', async 
     () => startFor(newHousehold),
     () => removeAdmin(budi, 'off'),
     () => removeAdmin(budi, 'take'),
+    () => switchOnAgain(pergi),
   ]
   // The former server admin, an admin of a household, a member of it.
   for (const who of [ani, siti, joko]) {
@@ -118,15 +129,20 @@ describe('the actions', () => {
     expect(await actions.removeAdmin(null, formOf({ user: budi, what: 'on' }))).toEqual(refused('denied'))
     expect(await actions.removeAdmin(null, formOf({ user: budi, what: 'take' }))).toEqual({ ok: true, done: true })
     expect((await user(budi))!.role).toBe('manager')
+    const pergi = await goneFromAnEmptyHousehold()
+    expect(await actions.switchOnAgain(null, formOf({ user: pergi }))).toEqual({ ok: true, done: true })
+    expect((await user(pergi))!.switched_off_at).toBeNull()
     const empty = new FormData()
-    for (const action of [actions.startHouseholdFor, actions.removeAdmin])
+    for (const action of [actions.startHouseholdFor, actions.removeAdmin, actions.switchOnAgain])
       expect(await action(null, empty)).toEqual(refused('denied'))
   })
 
   test('each is denied to an admin without the mark', async () => {
+    const pergi = await goneFromAnEmptyHousehold()
     await signInAs(siti)
     expect(await actions.startHouseholdFor(null, formOf({ ...newHousehold }))).toEqual(refused('denied'))
     expect(await actions.removeAdmin(null, formOf({ user: budi, what: 'off' }))).toEqual(refused('denied'))
+    expect(await actions.switchOnAgain(null, formOf({ user: pergi }))).toEqual(refused('denied'))
   })
 })
 
@@ -135,7 +151,7 @@ test('everyone gives each household by name with its users, their role and state
   await db.updateTable('households').set({ name: 'Rumah Kosong' }).where('id', '=', child).execute()
   await addUser(household, { username: 'baru', display_name: 'Tuti Contoh', role: 'reader' })
   await addUser(household, { username: 'pergi', display_name: 'Wati Contoh', switched_off_at: new Date() })
-  const plain = { role: 'admin', state: 'on', serverAdmin: false }
+  const plain = { role: 'admin', state: 'on', serverAdmin: false, mayReturn: false }
   expect(
     (await everyone()).map(({ users, ...one }) => ({ ...one, users: users.map(({ username }) => username) }))
   ).toEqual([
@@ -338,15 +354,144 @@ test('the role of an admin is not taken when nobody else there can sign in', asy
   expect(await events('admin_removed')).toEqual([])
 })
 
-test.each(['off', 'take'] as const)('an open request by approval about the same step ends: %s', async (what) => {
-  await addTaxpayerOf(budi, household)
-  const propose = () => (what === 'off' ? proposeSwitch('budi', 'off') : proposeRoleTake('budi'))
-  // By the server admin too, whose own request gives way as well.
+test('nor when the only one who could follow stops being able to sign in at that moment', async () => {
+  await change(siti, { password_hash: null })
+  let taking
+  await db.transaction().execute(async (trx) => {
+    await trx.selectFrom('households').select('id').where('id', '=', household).forNoKeyUpdate().execute()
+    await trx.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', joko).execute()
+    taking = expect(removeAdmin(budi, 'take')).rejects.toThrow(Refusal)
+    // Without the lock it would end here, with Joko still counted.
+    await Promise.race([taking, connectionsWait(1)])
+  })
+  await taking
+  expect((await user(budi))!.role).toBe('admin')
+  expect(await requests()).toEqual([])
+})
+
+test('the mark alone gives no step of a household: nobody is added, switched, given a code or let in by it', async () => {
+  const baru = await addUser(household, { username: 'baru', role: 'reader', added_by: budi })
+  await expect(proposeSwitch('joko', 'off')).rejects.toMatchObject(key('users.notFound'))
+  await expect(makeSetupCode(baru)).rejects.toThrow(AccessDenied)
+  const tono = await addAbleUser(await addHousehold(), { username: 'tono' })
+  await signInAs(tono)
+  await proposeJoin('budi')
+  const [{ id }] = await requests()
+  await signInAs(ani)
+  await expect(answer(id, 'approve')).rejects.toThrow(AccessDenied)
+  // Nor in the server admin's own household, as a member of it.
   await change(ani, { household_id: household, role: 'manager' })
-  await propose()
-  expect(await requests()).toMatchObject([{ proposer_user_id: ani, closed_at: null }])
-  await removeAdmin(budi, what)
-  expect((await requests()).map(({ outcome }) => outcome)).toEqual(['lapsed', 'done'])
+  await expect(proposeSwitch('joko', 'off')).rejects.toMatchObject(key('users.adminOnly'))
+  await expect(proposeUser('Ari Contoh', 'ari')).rejects.toMatchObject(key('users.adminOnly'))
+  await expect(makeSetupCode(baru)).rejects.toThrow(AccessDenied)
+})
+
+test('a household whose only admin is gone: a server admin removes them, and the next one adds somebody', async () => {
+  // Siti is a member and longest there; Budi can sign in no more.
+  await change(siti, { role: 'manager', created_at: sql`now() - interval '1 day'` })
+  await change(budi, { password_hash: null })
+  await signInAs(siti)
+  await expect(proposeUser('Ari Contoh', 'ari')).rejects.toMatchObject(key('users.adminOnly'))
+  await signInAs(ani)
+  await removeAdmin(budi, 'off')
+  await settle()
+  await signInAs(siti)
+  expect((await user(siti))!.role).toBe('admin')
+  expect(await proposeUser('Ari Contoh', 'ari')).toEqual({ ok: true, done: true })
+})
+
+describe('switching somebody on again', () => {
+  const mayReturn = async () =>
+    (await everyone())
+      .flatMap(({ users }) => users)
+      .filter((one) => one.mayReturn)
+      .map(({ id }) => id)
+  const denied = async (id: string) => {
+    expect(await mayReturn()).toEqual([])
+    const before = [await user(id), await requests()]
+    await expect(switchOnAgain(id)).rejects.toThrow(AccessDenied)
+    expect([await user(id), await requests()]).toEqual(before)
+  }
+
+  test('they come back with their own sign-in as a member, and are admin at the next reading', async () => {
+    const pergi = await goneFromAnEmptyHousehold()
+    const { household_id } = (await user(pergi))!
+    expect(await mayReturn()).toEqual([pergi])
+    await switchOnAgain(pergi)
+    expect(await user(pergi)).toMatchObject({ switched_off_at: null, role: 'manager', password_hash: 'set' })
+    expect((await requests()).at(-1)).toMatchObject({
+      kind: 'user_on',
+      proposer_user_id: ani,
+      subject_user_id: pergi,
+      household_id,
+      detail: { person: 'Tidak Aktif', username: 'pergi', household: 'Rumah Contoh' },
+      admin_decides: true,
+      outcome: 'done',
+    })
+    expect(await db.selectFrom('access_request_people').selectAll().execute()).toEqual([])
+    expect(await events('user_switched_on')).toEqual([['user_switched_on', ani, pergi, { household: household_id }]])
+    await settle()
+    expect((await user(pergi))!.role).toBe('admin')
+    // They are on now, so there is nothing left to switch.
+    await denied(pergi)
+  })
+
+  test('somebody without a password who is on again is not offered once more', async () => {
+    const pergi = await goneFromAnEmptyHousehold({ password_hash: null })
+    await switchOnAgain(pergi)
+    expect(await user(pergi)).toMatchObject({ switched_off_at: null, password_hash: null })
+    await denied(pergi)
+  })
+
+  test('what a successor took over stays with the successor', async () => {
+    const pergi = await goneFromAnEmptyHousehold({ successor_user_id: joko })
+    await switchOnAgain(pergi)
+    expect(await db.selectFrom('taxpayers').select('keeper_user_id').execute()).toEqual([{ keeper_user_id: joko }])
+  })
+
+  test('is denied while somebody of the household can sign in, and not for one who cannot', async () => {
+    const pergi = await goneFromAnEmptyHousehold()
+    const there = (await user(pergi))!.household_id
+    const mate = await addAbleUser(there, { role: 'reader' })
+    await denied(pergi)
+    await change(mate, { password_hash: null })
+    expect(await mayReturn()).toEqual([pergi])
+    await switchOnAgain(pergi)
+    expect((await user(pergi))!.switched_off_at).toBeNull()
+  })
+
+  test("is denied when the household's admin switched them off, also after a server admin once did", async () => {
+    const pergi = await goneFromAnEmptyHousehold()
+    await switchOnAgain(pergi)
+    const { household_id } = (await user(pergi))!
+    const mate = await addAbleUser(household_id)
+    await signInAs(mate)
+    expect(await proposeSwitch('pergi', 'off')).toEqual({ ok: true, done: true })
+    await change(mate, { password_hash: null })
+    await signInAs(ani)
+    await denied(pergi)
+  })
+
+  test('is denied for somebody whom no server admin switched off, and for no user at all', async () => {
+    const gone = await addAbleUser(await addHousehold(), { switched_off_at: new Date() })
+    for (const id of [gone, joko, ani]) await denied(id)
+    for (const none of [randomUUID(), 'x']) await expect(switchOnAgain(none)).rejects.toThrow(AccessDenied)
+  })
+
+  test('is denied when somebody of the household can sign in at that moment', async () => {
+    const pergi = await goneFromAnEmptyHousehold()
+    const there = (await user(pergi))!.household_id
+    let switching
+    await db.transaction().execute(async (trx) => {
+      await trx.selectFrom('households').select('id').where('id', '=', there).forNoKeyUpdate().execute()
+      await trx.updateTable('users').set({ household_id: there }).where('id', '=', joko).execute()
+      switching = expect(switchOnAgain(pergi)).rejects.toThrow(AccessDenied)
+      // Without the lock it would end here, having found nobody there.
+      await Promise.race([switching, connectionsWait(1)])
+    })
+    await switching
+    expect((await user(pergi))!.switched_off_at).not.toBeNull()
+  })
 })
 
 describe('what a server admin did is told', () => {

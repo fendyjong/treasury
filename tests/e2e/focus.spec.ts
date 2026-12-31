@@ -87,20 +87,17 @@ test('giving access keeps the focus on the button, is sent once, and taking it b
 })
 
 test('after a request is refused the focus is on the heading of its list', async ({ page, browser }) => {
-  // With only an admin who cannot sign in, adding a user is a request.
-  const user = await createUser({ role: 'manager' })
-  await createUser({ household: user.household })
-  const siti = await createUser({ household: user.household, role: 'manager' })
+  const user = await createUser()
   const others = await browser.newContext()
   const theirs = await others.newPage()
   await setUpAndSignIn(page, user)
-  await setUpAndSignIn(theirs, siti)
-  await theirs.goto('/households/people')
-  const add = theirs.getByRole('form', { name: 'Tambah pengguna' })
-  await add.getByLabel('Nama', { exact: true }).fill('Ari Contoh')
-  await add.getByLabel('Nama pengguna').fill(`${siti.username}-b`)
-  await add.getByRole('button', { name: 'Ajukan' }).press('Space')
-  await expect(add.getByText('Permintaan sudah dibuat.')).toBeVisible()
+  await setUpAndSignIn(theirs, await createUser())
+  await theirs.goto('/households/new')
+  const join = theirs.getByRole('form', { name: 'Minta bergabung dengan rumah tangga lain' })
+  await join.getByLabel('Nama pengguna seseorang di sana').fill(user.username)
+  await join.getByRole('checkbox').click()
+  await join.getByRole('button').press('Space')
+  await expect(join.getByText('Permintaan sudah dibuat.')).toBeVisible()
   await others.close()
 
   await page.goto('/households/requests')

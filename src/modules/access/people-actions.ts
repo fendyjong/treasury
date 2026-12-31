@@ -6,12 +6,11 @@ import {
   makeSetupCode,
   proposeDeletion,
   proposeJoin,
-  proposeRoleTake,
   proposeSwitch,
   proposeUser,
   startHousehold,
 } from './request-kinds'
-import { answer, object, Refusal, withdraw, type Proposed } from './requests'
+import { answer, Refusal, withdraw, type Proposed } from './requests'
 import { setRole } from './roles'
 import { handOver, nameSuccessor } from './succession'
 
@@ -31,7 +30,6 @@ export async function addUser(_: unknown, form: FormData): Promise<MaybeDone> {
 export async function switchUser(_: unknown, form: FormData): Promise<MaybeDone> {
   return acted(async () => {
     const to = text(form, 'to')
-    if (to === 'take') return proposeRoleTake(text(form, 'username'))
     if (to !== 'off' && to !== 'on') throw new AccessDenied('no such change')
     return proposeSwitch(text(form, 'username'), to)
   })
@@ -82,13 +80,6 @@ export async function answerRequest(_: unknown, form: FormData): Promise<Done> {
     const given = text(form, 'answer')
     if (given !== 'approve' && given !== 'refuse') throw new AccessDenied('no answer')
     await answer(text(form, 'request'), given)
-    return { ok: true }
-  })
-}
-
-export async function objectToRequest(_: unknown, form: FormData): Promise<Done> {
-  return acted(async () => {
-    await object(text(form, 'request'))
     return { ok: true }
   })
 }

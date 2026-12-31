@@ -1,12 +1,15 @@
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
+import { removeAdmin, switchOnAgain } from '@/modules/access/server'
 import { hashSetupCode } from '@/modules/access/setup-code'
-import { addAbleUser, addHousehold, addUser, signInAs } from '@/modules/access/test-support'
+import { addAbleUser, addHousehold, addTaxpayerOf, addUser, signInAs } from '@/modules/access/test-support'
 import { sql } from 'kysely'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { text } from 'node:stream/consumers'
 import { beforeEach, expect, test, vi } from 'vitest'
+
+vi.mock('next/headers', () => import('@/modules/access/test-support'))
 
 beforeEach(resetDatabase)
 
@@ -143,6 +146,21 @@ test('reset refuses an unknown user and one who is switched off', async () => {
   }
   expect(await users()).toEqual(before)
   expect(await events()).toEqual([])
+})
+
+test('reset gives a code to somebody without a password whom a server admin switched off and on again', async () => {
+  const household = await addHousehold()
+  const id = await addUser(household, { username: 'budi' })
+  await addTaxpayerOf(id, household)
+  await signInAs(await addAbleUser(await addHousehold(), { server_admin: true }))
+  await removeAdmin(id, 'off')
+  expect(await admin('reset', '--username', 'budi')).toMatchObject({ status: 1 })
+  await switchOnAgain(id)
+  const { status, stdout } = await admin('reset', '--username', 'budi')
+  expect(status).toBe(0)
+  const [code] = stdout.match(/\w{4}-\w{4}-\w{4}/)!
+  const { setup_code_hash } = await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow()
+  expect(setup_code_hash).toEqual(hashSetupCode(code))
 })
 
 test("reset ends every reset of the user that waits, open or approved, and nobody else's", async () => {

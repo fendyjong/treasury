@@ -51,7 +51,11 @@ export default async function ServerPage() {
                 <TableBody>
                   {users.map((one) => {
                     const isAdminThere = one.id !== user.id && one.state !== 'off' && one.role === 'admin'
-                    const may = { switchOff: isAdminThere && !one.serverAdmin, takeRole: isAdminThere }
+                    const may = {
+                      switchOff: isAdminThere && !one.serverAdmin,
+                      takeRole: isAdminThere,
+                      switchOn: one.mayReturn,
+                    }
                     return (
                       <TableRow key={one.id}>
                         <TableCell>{one.name}</TableCell>
