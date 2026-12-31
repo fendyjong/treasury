@@ -1,6 +1,6 @@
 import { db } from '@/db/client'
 import { addGrant, addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
-import { accountId, addPrivateCash, openBooksOfKeeper } from '@/modules/books/test-support'
+import { accountId, addForeignCash, addPrivateCash, openBooksOfKeeper } from '@/modules/books/test-support'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { append, remove, type Message } from './conversations'
@@ -196,4 +196,41 @@ test('a word gives a proposal to the user whose conversation holds it, and to no
   vi.stubEnv('SECRET_KEY', key)
   await remove(id)
   expect(await proposalOf(`${id}.1.0`)).toBeNull()
+})
+
+test('an entry with an account in another currency is proposed without any amount', async () => {
+  const usd = await addForeignCash(taxpayer, keeper)
+  const lines = [
+    { account_code: ' 1010 ', credit: '50', memo: 'USD 50' },
+    { account_code: '5000', debit: '50' },
+    { account_code: '1000', debit: '0' },
+  ]
+  expect(await entry({ lines })).toMatchObject({
+    sent: sent(2),
+    proposal: {
+      lines: [
+        { ...blank, account: usd, memo: 'USD 50' },
+        { ...blank, account: await accountId(taxpayer, '5000') },
+        { ...blank, account: await accountId(taxpayer, '1000') },
+      ],
+      empty: true,
+    },
+  })
+
+  // Seeing the account is enough, also without the right to post to it.
+  await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, [
+    'books.entry.create',
+    'books.account.view',
+  ])
+  await signInAs(other)
+  expect(await entry({ lines: lines.slice(0, 1) })).toMatchObject({
+    sent: sent(2),
+    proposal: { lines: [{ ...blank, memo: 'USD 50' }] },
+  })
+})
+
+test('an account in another currency that the user may not see changes nothing', async () => {
+  await addForeignCash(taxpayer, owner, { code: '1910', isPrivate: true })
+  const answer = await entry({ lines: [{ account_code: '1910', credit: '50' }] })
+  expect(answer).toMatchObject({ sent: sent(1), proposal: { lines: [{ ...blank, credit: '50.00' }] } })
 })

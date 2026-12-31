@@ -206,7 +206,7 @@ const tools = {
   }),
   list_accounts: tool({
     description:
-      'Lists the accounts of one taxpayer, each with its id, code, name and type; the input is the taxpayer.',
+      'Lists the accounts of one taxpayer, each with its id, code, name, type and currency, which is null for the currency of the books; the input is the taxpayer.',
     needs: ['taxpayer'],
     run: async ({ taxpayer }) => {
       if (!(await openBooksOf(taxpayer))) return null
@@ -214,13 +214,14 @@ const tools = {
       if (accounts.length === 0 && !(await can('books.account.create', { taxpayer }))) return null
       return {
         sent: {
-          accounts: accounts.map(({ id, code, name, type, is_cash, archived_at }) => ({
+          accounts: accounts.map(({ id, code, name, type, is_cash, archived_at, currency }) => ({
             id,
             code,
             name,
             type,
             isCash: is_cash,
             archived: archived_at !== null,
+            currency,
           })),
         },
       }
@@ -272,7 +273,7 @@ const tools = {
   }),
   ledger: tool({
     description:
-      'Lists the lines on one account, oldest first and 100 on a page, with the balance after each and how many entries are hidden from the user; the input is the taxpayer, the account and, when wanted, the first and last day and the page.',
+      'Lists the lines on one account, oldest first and 100 on a page, with the balance after each and how many entries are hidden from the user; debit, credit and balance are in the currency of the books, and foreign is the amount in the currency of the account, below zero for what goes out, or null; the input is the taxpayer, the account and, when wanted, the first and last day and the page.',
     needs: ['taxpayer', 'account'],
     may: ['from', 'to', 'page'],
     run: async ({ taxpayer, account: id, from, to, page = 1 }) => {
@@ -283,7 +284,7 @@ const tools = {
       const maySeeEntries = await can('books.entry.view', { taxpayer })
       return {
         sent: {
-          lines: lines.map(({ entry, number, date, description, memo, debit, credit, balance, visible }) => ({
+          lines: lines.map(({ entry, number, date, description, memo, debit, credit, foreign, balance, visible }) => ({
             // A cash account also shows the lines of entries that the user may not open.
             ...(visible && maySeeEntries && { entry }),
             number,
@@ -292,6 +293,7 @@ const tools = {
             memo,
             debit,
             credit,
+            foreign,
             balance,
           })),
           more,
@@ -360,7 +362,7 @@ const tools = {
   }),
   propose_entry: tool({
     description:
-      'Shows the user the form of a new journal entry, filled in for them to check and save, and saves nothing itself; the input is the taxpayer, the lines and, when known, the date and the description.',
+      'Shows the user the form of a new journal entry, filled in for them to check and save, and saves nothing itself; the input is the taxpayer, the lines and, when known, the date and the description; when a line is on an account in another currency, leave debit and credit out of every line and put the foreign amount into the memo.',
     needs: ['taxpayer', 'lines'],
     may: ['date', 'description'],
     proposes: true,

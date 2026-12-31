@@ -4,6 +4,7 @@ import { postableAccounts } from '@/modules/books/entries'
 import { booksOf } from '@/modules/books/ledger'
 import { parseAmount } from '@/modules/books/money'
 import { isDay } from '@/modules/books/today'
+import { viewableAccounts } from '@/modules/books/visible'
 import { nameToAddTo, type Side } from '@/modules/documents/documents'
 import { kinds } from '@/modules/documents/kinds'
 import 'server-only'
@@ -78,6 +79,10 @@ export async function proposeEntry({ taxpayer, date, description, lines }: Asked
   if (lines.length === 0 || lines.length > 100) return false
 
   const ids = new Map((await accountsToPropose(taxpayer)).map(({ code, id }) => [code, id]))
+  const foreign = new Set((await viewableAccounts(taxpayer)).flatMap(({ code, currency }) => (currency ? [code] : [])))
+  // Its amounts would be taken for amounts in the currency of the books.
+  const isForeign = lines.some(({ account_code }) => foreign.has(account_code?.trim() ?? ''))
+  const readAmount = isForeign ? () => null : parseAmount
   const { keep, cut, left } = checker()
   const proposal = {
     form: 'entry' as const,
@@ -86,8 +91,8 @@ export async function proposeEntry({ taxpayer, date, description, lines }: Asked
     description: cut(description, 500),
     lines: lines.map(({ account_code, debit, credit, memo }) => ({
       account: keep(account_code, (code) => ids.get(code)),
-      debit: keep(given(debit), parseAmount),
-      credit: keep(given(credit), parseAmount),
+      debit: keep(given(debit), readAmount),
+      credit: keep(given(credit), readAmount),
       memo: cut(memo, 200),
     })),
   }
