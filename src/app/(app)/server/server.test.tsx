@@ -93,7 +93,8 @@ test('each button stands only in the rows it is for', async () => {
   await addAbleUser(own, { username: 'mira', role: 'reader' })
   const before = await html()
   expect(buttons(before, 'budi')).toEqual(['Reset the sign-in: Budi Contoh'])
-  for (const username of ['baru', 'mira']) expect([username, ...buttons(before, username)]).toHaveLength(2)
+  for (const username of ['baru', 'mira'])
+    expect(buttons(before, username)).toEqual([expect.stringMatching(/^Reset the sign-in: /)])
   for (const username of ['ani', 'pergi', 'lain']) expect([username, buttons(before, username)]).toEqual([username, []])
 
   const objectTo = async (propose: () => Promise<unknown>) => {
@@ -124,6 +125,8 @@ test('each button stands only in the rows it is for', async () => {
   expect(buttons(await html(), 'budi')).toHaveLength(1)
   await db.updateTable('users').set({ role: 'admin' }).where('id', '=', budi).execute()
   await db.updateTable('users').set({ household_id: household }).where('id', '=', ani).execute()
+  // Proposed by somebody who is of another household now, so only the subject stands in the way.
+  await db.updateTable('users').set({ household_id: own }).where('id', '=', joko).execute()
   expect(buttons(await html(), 'budi')).toEqual(['Reset the sign-in: Budi Contoh'])
 })
 
