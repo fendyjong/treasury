@@ -74,7 +74,6 @@ export interface AccessRequests {
   household_id: string | null
   id: Generated<string>
   kind: string
-  objected_at: Timestamp | null
   once: string | null
   outcome: string | null
   proposer_user_id: string | null

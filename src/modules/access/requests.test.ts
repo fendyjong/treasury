@@ -2,6 +2,7 @@ import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
 import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AccessDenied, currentUser } from './check'
 import { proposeDeletion, proposeJoin, steps } from './request-kinds'
@@ -291,4 +292,34 @@ test('when nobody counts any more, it tells no day', async () => {
   await deletingAHousehold()
   await db.updateTable('users').set({ password_hash: null }).where('id', 'in', [siti, joko, wati]).execute()
   expect(await as(budi, openRequests)).toMatchObject([{ approvals: null, until: null }])
+})
+
+test('the migration ends the votes about people that are open, and leaves every other request open', async () => {
+  const kinds = ['user_add', 'user_off', 'user_on', 'role_take', 'household_join']
+  const rest = ['household_delete', 'taxpayer_hand_over', 'sign_in_reset']
+  const add = (kind: string, more = {}) =>
+    db
+      .insertInto('access_requests')
+      .values({ kind, once: randomUUID(), ...more })
+      .execute()
+  for (const kind of [...kinds, ...rest]) await add(kind)
+  // A move that an admin decides goes on, and what is closed keeps how it ended.
+  for (const kind of ['household_join', 'sign_in_reset']) await add(kind, { admin_decides: true })
+  await add('user_off', { closed_at: new Date(), outcome: 'objected' })
+
+  await sql.raw(await readFile('db/migrations/20261231140000_access_votes_end.sql', 'utf8')).execute(db)
+  const ended = kinds.map((kind) => [kind, false, 'lapsed'])
+  const open = rest.map((kind) => [kind, false, null])
+  const stored = (await requests()).map(({ kind, admin_decides, outcome }) => [kind, admin_decides, outcome])
+  expect(stored).toHaveLength(11)
+  expect(stored).toEqual(
+    expect.arrayContaining([
+      ...ended,
+      ...open,
+      ['household_join', true, null],
+      ['sign_in_reset', true, null],
+      ['user_off', false, 'objected'],
+    ])
+  )
+  for (const { closed_at, outcome } of await requests()) expect(closed_at === null).toBe(outcome === null)
 })
