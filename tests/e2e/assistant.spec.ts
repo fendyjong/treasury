@@ -45,9 +45,10 @@ test('a household enters its key, picks a model, finds both again, and removes t
   // The third one may keep prompts, so it is not offered.
   await model.fill('Contoh')
   await expect(page.getByRole('option')).toHaveCount(2)
+  await expect(page.getByRole('option', { name: 'Contoh: Jambu' })).toContainText('membaca gambar · membaca PDF')
   await model.fill('awar')
   await expect(page.getByRole('option')).toHaveCount(1)
-  await expect(page.getByRole('option')).toContainText('$1,50 masuk · $6,00 keluar, per sejuta token')
+  await expect(page.getByRole('option')).toContainText('$1,50 masuk · $6,00 keluar, per sejuta token · membaca gambar')
   await page.getByRole('option', { name: 'Contoh: Mawar' }).click()
   // A clicked option focuses the input again a frame later, which would take the Space; the list is gone only after that.
   await expect(page.getByRole('listbox')).toHaveCount(0)
@@ -103,7 +104,8 @@ async function lastRequest() {
   const response = await fetch(`${process.env.OPENROUTER_URL}/last`, { headers: { Authorization: `Bearer ${KEY}` } })
   return (await response.json()) as {
     provider: object
-    messages: { role: string; content: string | null; tool_calls?: object[] }[]
+    messages: { role: string; content: string | object[] | null; tool_calls?: object[] }[]
+    plugins?: object[]
   }
 }
 
@@ -192,9 +194,8 @@ test('a question is answered with what the assistant read, and the conversation 
   expect(texts.filter((text) => text.includes(KEY))).toEqual([])
 })
 
-test('what the assistant proposes fills in the form, and is stored only once the user saves it', async ({ page }) => {
-  const user = await createUser()
-  await setUpAndSignIn(page, user)
+/** Adds a taxpayer, opens their books, and gives the address of these. */
+async function newBooks(page: Page) {
   await page.goto('/households')
   const add = page.getByRole('form', { name: 'Tambah wajib pajak' })
   await add.getByLabel('Nama').fill('Toko Contoh')
@@ -204,14 +205,23 @@ test('what the assistant proposes fills in the form, and is stored only once the
   await page.getByRole('link', { name: 'Toko Contoh' }).click()
   await page.getByRole('button', { name: 'Buka', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Jurnal baru' })).toBeVisible()
-  const books = new URL(page.url()).pathname
+  return new URL(page.url()).pathname
+}
 
+async function setUpAssistant(page: Page, model: string) {
   await page.goto('/assistant')
   await page.getByLabel('Kunci OpenRouter', { exact: true }).and(page.locator('input')).fill(KEY)
   await page.getByRole('button', { name: 'Simpan kunci' }).click()
-  await page.getByRole('combobox', { name: 'Model' }).fill('awar')
-  await page.getByRole('option', { name: 'Contoh: Mawar' }).click()
+  await page.getByRole('combobox', { name: 'Model' }).fill(model)
+  await page.getByRole('option', { name: model }).click()
   await page.getByRole('button', { name: 'Simpan model' }).click()
+}
+
+test('what the assistant proposes fills in the form, and is stored only once the user saves it', async ({ page }) => {
+  const user = await createUser()
+  await setUpAndSignIn(page, user)
+  const books = await newBooks(page)
+  await setUpAssistant(page, 'Contoh: Mawar')
   const proposal = {
     taxpayer: books.split('/')[2],
     date: '2026-03-01',
@@ -253,4 +263,82 @@ test('what the assistant proposes fills in the form, and is stored only once the
   await expect(page.getByText(new RegExp(`^Versi 1, ${user.username}, `))).toBeVisible()
   await page.goto(books)
   await expect(page.getByRole('row').filter({ hasText: 'Asuransi mobil' })).toContainText('1.500.000,00')
+})
+
+test('a picked file goes with one question, and what is proposed from it shows as booked once it is saved', async ({
+  page,
+}) => {
+  await setUpAndSignIn(page, await createUser())
+  const books = await newBooks(page)
+  await setUpAssistant(page, 'Contoh: Jambu')
+  const line = { account_code: '1000', credit: '75000' }
+  const proposal = {
+    taxpayer: books.split('/')[2],
+    date: '2026-03-02',
+    description: 'Nota contoh',
+    lines: [{ account_code: '5000', debit: '75000' }, line],
+  }
+  const question = page.getByLabel('Pertanyaan Anda', { exact: true }).and(page.locator('textarea'))
+  const field = page.getByLabel('Berkas (opsional)')
+  const ask = page.getByRole('button', { name: 'Tanyakan' })
+  const nota = { name: 'nota.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 nota contoh') }
+  await expect(field).toHaveAccessibleDescription(/^Berkas yang Anda pilih dikirim ke model untuk satu pertanyaan ini/)
+
+  // More than the server would take in: the browser does not send it, and the question stays.
+  await question.fill(`usul ${JSON.stringify(proposal)}`)
+  await field.setInputFiles({ ...nota, buffer: Buffer.alloc(22 * 1024 * 1024) })
+  await ask.click()
+  await expect(page.getByText('Berkas lebih besar dari 20 MB.')).toBeVisible()
+  await field.setInputFiles(nota)
+  await ask.click()
+  await expect(page.getByText('Dengan berkas: nota.pdf')).toBeVisible()
+  const conversation = page.url()
+  const { messages, plugins } = await lastRequest()
+  expect(messages[1].content).toEqual([
+    { type: 'text', text: `usul ${JSON.stringify(proposal)}` },
+    {
+      type: 'file',
+      file: { filename: 'nota.pdf', file_data: `data:application/pdf;base64,${nota.buffer.toString('base64')}` },
+    },
+  ])
+  expect(plugins).toEqual([{ id: 'file-parser', pdf: { engine: 'native' } }])
+
+  // The next question goes without it.
+  await expect(question).toHaveValue('')
+  await question.fill('Terima kasih')
+  await ask.click()
+  await expect(page.getByText('Terima kasih')).toBeVisible()
+  await expect(question).toHaveValue('')
+  expect(JSON.stringify(await lastRequest())).not.toContain('nota.pdf')
+  await expect(page.getByText('Tampaknya sudah dicatat')).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Periksa dan simpan' }).click()
+  await expect(page.getByText('Diisi oleh asisten.')).toBeVisible()
+  await expect(page.getByText('Asisten tidak menyimpan berkasnya.')).toBeVisible()
+  await page.getByRole('form', { name: 'Jurnal baru' }).getByRole('button', { name: 'Simpan' }).click()
+  await expect(page).toHaveURL(/\/entries\/[0-9a-f-]{36}$/)
+  const entry = new URL(page.url()).pathname
+  await expect(page.getByText('nota.pdf')).toHaveCount(0)
+  await page.getByLabel('Tambah foto atau berkas').and(page.locator('input')).setInputFiles(nota)
+  await expect(page.getByRole('link', { name: 'nota.pdf', exact: true })).toBeVisible()
+
+  await page.goto(conversation)
+  await expect(page.getByRole('link', { name: 'Tampaknya sudah dicatat: jurnal 1' })).toHaveAttribute('href', entry)
+
+  // The file that is kept now, and a model that reads pictures only.
+  await page.goto('/assistant')
+  await page.getByRole('combobox', { name: 'Model' }).fill('Contoh: Mawar')
+  await page.getByRole('option', { name: 'Contoh: Mawar' }).click()
+  await page.getByRole('button', { name: 'Simpan model' }).click()
+  await page.goto(entry)
+  await page.getByRole('link', { name: 'Tanya asisten: nota.pdf' }).click()
+  await expect(page.getByText('Berkas: nota.pdf')).toBeVisible()
+  await expect(field).toHaveCount(0)
+  await question.fill('Apa ini?')
+  await ask.click()
+  await expect(page.getByText('Model yang dipilih tidak dapat membaca berkas jenis ini')).toBeVisible()
+  await expect(question).toHaveValue('Apa ini?')
+  await page.getByRole('link', { name: 'Tanpa berkas ini' }).click()
+  await expect(field).toBeVisible()
+  await expect(page).toHaveURL(/\/assistant$/)
 })

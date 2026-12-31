@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Endpoint } from './openrouter'
-import { zdrEndpoints } from './openrouter'
+import { modalities, zdrEndpoints } from './openrouter'
 
-vi.mock('./openrouter', () => ({ zdrEndpoints: vi.fn() }))
+vi.mock('./openrouter', () => ({ zdrEndpoints: vi.fn(), modalities: vi.fn() }))
 
 const KEY = 'kunci contoh'
 let models: typeof import('./models')
@@ -12,6 +12,7 @@ beforeEach(async () => {
   vi.resetModules()
   models = await import('./models')
   vi.mocked(zdrEndpoints).mockReset()
+  vi.mocked(modalities).mockReset().mockResolvedValue(null)
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T10:00:00Z') })
 })
 afterEach(() => vi.useRealTimers())
@@ -25,6 +26,7 @@ const endpoint = (model: string, tag: string, more: Partial<Endpoint> = {}): End
   safety_retention: false,
   ...more,
 })
+const tagsOf = async (id: string) => (await models.modelOf(KEY, id))?.tags
 const listed = (...endpoints: Endpoint[]) => vi.mocked(zdrEndpoints).mockResolvedValue(endpoints)
 
 test('leaves out an endpoint that may keep prompts or takes no tools, and a model that has no other', async () => {
@@ -41,8 +43,8 @@ test('leaves out an endpoint that may keep prompts or takes no tools, and a mode
     ['Dahlia', ['dua']],
     ['Jambu', ['satu', 'empat/cepat']],
   ])
-  expect(await models.fitting(KEY, 'contoh/Jambu')).toEqual(['satu', 'empat/cepat'])
-  expect(await models.fitting(KEY, 'contoh/Mawar')).toEqual([])
+  expect(await tagsOf('contoh/Jambu')).toEqual(['satu', 'empat/cepat'])
+  expect(await tagsOf('contoh/Mawar')).toBeUndefined()
 })
 
 test('leaves out an endpoint whose tag also stands for one that may keep prompts', async () => {
@@ -57,9 +59,9 @@ test('leaves out an endpoint whose tag also stands for one that may keep prompts
     endpoint('Dahlia', 'tiga/timur'),
     endpoint('Dahlia', 'tiga', keeps)
   )
-  expect(await models.fitting(KEY, 'contoh/Jambu')).toEqual(['satu/barat', 'satu-lain'])
-  expect(await models.fitting(KEY, 'contoh/Mawar')).toEqual([])
-  expect(await models.fitting(KEY, 'contoh/Dahlia')).toEqual(['tiga/timur'])
+  expect(await tagsOf('contoh/Jambu')).toEqual(['satu/barat', 'satu-lain'])
+  expect(await tagsOf('contoh/Mawar')).toBeUndefined()
+  expect(await tagsOf('contoh/Dahlia')).toEqual(['tiga/timur'])
 })
 
 test('the prices are those of the fitting endpoint with the lowest price for what goes in, then for what comes out', async () => {
@@ -77,7 +79,7 @@ test('the prices are those of the fitting endpoint with the lowest price for wha
 test('keeps the list for ten minutes, for every key, and never a failed fetch', async () => {
   vi.mocked(zdrEndpoints).mockResolvedValue(null)
   expect(await models.modelsFor(KEY)).toBeNull()
-  expect(await models.fitting(KEY, 'contoh/Jambu')).toEqual([])
+  expect(await tagsOf('contoh/Jambu')).toBeUndefined()
   listed(endpoint('Jambu', 'satu'))
   expect(await models.modelsFor(KEY)).toHaveLength(1)
   expect(zdrEndpoints).toHaveBeenCalledTimes(3)
@@ -89,4 +91,35 @@ test('keeps the list for ten minutes, for every key, and never a failed fetch', 
   vi.setSystemTime(new Date('2026-12-30T10:10:00Z'))
   expect(await models.modelsFor(KEY)).toEqual([])
   expect(zdrEndpoints).toHaveBeenLastCalledWith(KEY)
+  // What the models read is asked and kept with the list.
+  expect(vi.mocked(modalities).mock.calls).toEqual(vi.mocked(zdrEndpoints).mock.calls)
+})
+
+test('a model reads what OpenRouter says that it takes, and nothing when that is not known', async () => {
+  const names = ['Jambu', 'Mawar', 'Dahlia', 'Anggrek']
+  const reads = async () => (await models.modelsFor(KEY))!.map(({ name, reads }) => [name, reads.image, reads.file])
+  listed(...names.map((name) => endpoint(name, 'satu')))
+  vi.mocked(modalities).mockResolvedValue(
+    new Map([
+      ['contoh/Jambu', ['text', 'image', 'file']],
+      ['contoh/Mawar', ['text', 'image']],
+      ['contoh/Dahlia', ['text', 'audio']],
+    ])
+  )
+  expect(await reads()).toEqual([
+    ['Anggrek', false, false],
+    ['Dahlia', false, false],
+    ['Jambu', true, true],
+    ['Mawar', true, false],
+  ])
+  expect(await models.modelOf(KEY, 'contoh/Mawar')).toMatchObject({
+    name: 'Mawar',
+    reads: { image: true, file: false },
+  })
+  expect(await models.modelOf(KEY, 'contoh/lain')).toBeUndefined()
+
+  // The list is there all the same.
+  vi.setSystemTime(new Date('2026-12-30T10:10:00Z'))
+  vi.mocked(modalities).mockResolvedValue(null)
+  expect(await reads()).toEqual(['Anggrek', 'Dahlia', 'Jambu', 'Mawar'].map((name) => [name, false, false]))
 })

@@ -3,6 +3,7 @@
   "none": "No files yet.",
   "add": "Add a photo or a file",
   "sending": "Sending {name}…",
+  "ask": "Ask the assistant",
   "download": "Download",
   "remove": "Remove",
   "removeSure": "Remove {name}? This cannot be undone.",

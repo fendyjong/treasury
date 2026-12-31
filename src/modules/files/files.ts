@@ -29,7 +29,7 @@ const booksOf = async (kind: string, recordId: string, trx?: Transaction<DB>) =>
   Object.hasOwn(owners, kind) && isId(recordId) ? owners[kind].booksOf?.(recordId, trx) : undefined
 
 /** The name for showing: without the folders before it and without control characters, 1 to 200 characters. */
-function shownName(name: string) {
+export function shownName(name: string) {
   const plain = name
     .slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1)
     .replace(/\p{Cc}/gu, '')
@@ -177,4 +177,10 @@ export async function openFile(id: string) {
     console.error(`the file ${file.id} has a row but is not on the disk`)
     return null
   }
+}
+
+/** The name and the type of a file that `openFile` opens for the signed-in user, or null. */
+export async function fileInfo(id: string) {
+  const file = await openFile(id)
+  return file && { name: file.name, type: file.type }
 }

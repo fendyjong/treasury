@@ -20,6 +20,7 @@ import {
   type TextField,
 } from '@/modules/assets/assets'
 import { AssetForm } from '@/modules/assets/components/asset-form'
+import { canAsk } from '@/modules/assistant/settings'
 import { amountFormat } from '@/modules/books/money'
 import { today } from '@/modules/books/today'
 import { deleteFile, uploadFile } from '@/modules/files/file-actions'
@@ -107,9 +108,9 @@ async function Passed({ asset, passed }: { asset: string; passed: { from: Books;
   )
 }
 
-type PaymentsProps = { payments: AssetLine[]; taxpayer: string; currency: string; zone: string }
+type PaymentsProps = { payments: AssetLine[]; taxpayer: string; currency: string; zone: string; ask: boolean }
 
-async function Payments({ payments, taxpayer, currency, zone }: PaymentsProps) {
+async function Payments({ payments, taxpayer, currency, zone, ask }: PaymentsProps) {
   const t = await getTranslations('assets')
   const tBooks = await getTranslations('books.entry')
   const show = amountFormat(await getLocale(), currency)
@@ -138,7 +139,7 @@ async function Payments({ payments, taxpayer, currency, zone }: PaymentsProps) {
               </>
             )}
           </DescriptionList>
-          {files.length > 0 && <FileList files={files} kind="books.entry" record={entry} timeZone={zone} />}
+          {files.length > 0 && <FileList files={files} kind="books.entry" record={entry} timeZone={zone} ask={ask} />}
         </li>
       ))}
     </ul>
@@ -156,7 +157,7 @@ function typedValues({ assessed, ...texts }: AssetRecord, inLocale: (stored: str
 }
 
 export default async function AssetPage({ params }: { params: Promise<{ taxpayer: string; asset: string }> }) {
-  await requireUser()
+  const user = await requireUser()
   const { taxpayer, asset: id } = await params
   const owner = await ownerOf(taxpayer)
   if (!owner) return <Denied />
@@ -171,6 +172,7 @@ export default async function AssetPage({ params }: { params: Promise<{ taxpayer
   const show = amountFormat(locale, currency)
   const time = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone })
   const day = today(zone)
+  const ask = await canAsk(user)
   const { record, version, versions, broken, passed } = asset
   const mayEdit = !passed && (await can('assets.asset.edit', { taxpayer }))
   const others = (await assetsOf(taxpayer)).filter((other) => other.id !== id)
@@ -265,7 +267,13 @@ export default async function AssetPage({ params }: { params: Promise<{ taxpayer
               {seesPayments ? (
                 <>
                   <Subheading>{t('payments')}</Subheading>
-                  <Payments payments={paymentsAmong(lines)} taxpayer={taxpayer} currency={currency} zone={zone} />
+                  <Payments
+                    payments={paymentsAmong(lines)}
+                    taxpayer={taxpayer}
+                    currency={currency}
+                    zone={zone}
+                    ask={ask}
+                  />
                 </>
               ) : (
                 <Text>{t('amountsHidden')}</Text>
@@ -282,6 +290,7 @@ export default async function AssetPage({ params }: { params: Promise<{ taxpayer
             kind="assets.asset"
             record={id}
             timeZone={zone}
+            ask={ask}
             {...(mayEdit && { upload: uploadFile, remove: deleteFile })}
           />
         )}

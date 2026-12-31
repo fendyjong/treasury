@@ -3,6 +3,7 @@ import { loadMessages } from '@/i18n/messages'
 import { addGrant, addHousehold, addTaxpayerOf, addUser, signInAs } from '@/modules/access/test-support'
 import { saveAsset } from '@/modules/assets/assets'
 import { makeAsset, pass, tamper } from '@/modules/assets/test-support'
+import { putFileRow, setUpAssistant } from '@/modules/assistant/test-support'
 import { openBooks } from '@/modules/books/ledger'
 import { addPrivateCash, enter, enterWith, openBooksOfKeeper } from '@/modules/books/test-support'
 import { sql } from 'kysely'
@@ -173,6 +174,15 @@ test('the page of an asset has its cost, its payments, its history and a form', 
   expect(html).toMatch(/<form[^>]*aria-label="Assets"/)
   await bought('2024-05-01', -100)
   expect(await page()).toContain('Sold in 2024')
+})
+
+test('the files of an asset and of its payments link to a question about them once one can be asked', async () => {
+  await bought()
+  const files = [await putFileRow('assets.asset', asset, keeper), await putFileRow('books.entry', await paid(), keeper)]
+  expect(await page()).not.toContain('/assistant')
+  await setUpAssistant(household, keeper)
+  const html = await page()
+  for (const file of files) expect(html).toContain(`href="/assistant?file=${file}"`)
 })
 
 test('what a user sees goes by their rights to reports and to entries', async () => {

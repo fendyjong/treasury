@@ -1,9 +1,9 @@
 import { inspect } from 'node:util'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { fitting } from './models'
-import { ask, checkKey, zdrEndpoints } from './openrouter'
+import { modelOf, type Model } from './models'
+import { ask, checkKey, modalities, zdrEndpoints } from './openrouter'
 
-vi.mock('./models', () => ({ fitting: vi.fn() }))
+vi.mock('./models', () => ({ modelOf: vi.fn() }))
 
 const KEY = 'kunci contoh'
 const API = 'https://openrouter.ai/api/v1'
@@ -11,6 +11,16 @@ const API = 'https://openrouter.ai/api/v1'
 const urlAtStart = process.env.OPENROUTER_URL
 const answer = (status: number, body: unknown = {}) =>
   new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
+
+const modelReads = (reads: Model['reads']) =>
+  vi.mocked(modelOf).mockResolvedValue({
+    id: 'contoh/satu',
+    name: 'Satu',
+    tags: ['satu', 'dua/cepat'],
+    prompt: '0.1',
+    completion: '0.2',
+    reads,
+  })
 
 const fetched = vi.fn<typeof fetch>()
 const logs = (['log', 'info', 'warn', 'error'] as const).map((name) => vi.spyOn(console, name))
@@ -20,7 +30,8 @@ beforeEach(() => {
   fetched.mockReset().mockRejectedValue(new Error(`nobody answers ${KEY}`))
   vi.stubGlobal('fetch', fetched)
   vi.stubEnv('OPENROUTER_URL', '')
-  vi.mocked(fitting).mockReset().mockResolvedValue(['satu', 'dua/cepat'])
+  vi.mocked(modelOf).mockReset()
+  modelReads({ image: true, file: true })
   for (const log of logs) log.mockClear()
 })
 
@@ -41,6 +52,7 @@ const never: typeof fetch = (_, init) =>
   new Promise((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)))
 
 const question = { messages: [{ role: 'user', content: 'Halo' }] }
+const pdf = { name: 'nota.pdf', type: 'application/pdf', bytes: Buffer.from('%PDF-contoh') }
 
 test.each([
   [200, 'ok'],
@@ -132,7 +144,7 @@ test('a question goes to the fitting endpoints only, with the known fields of it
   const others = { model: 'contoh/lain', models: ['contoh/lain'], provider, plugins: [{ id: 'web' }], user: 'budi' }
   expect(await ask(KEY, 'contoh/satu', { ...known, ...others })).toEqual({ ok: said })
 
-  expect(fitting).toHaveBeenCalledWith(KEY, 'contoh/satu')
+  expect(modelOf).toHaveBeenCalledWith(KEY, 'contoh/satu')
   const [address, init] = fetched.mock.calls[0]
   expect(address).toBe(`${API}/chat/completions`)
   expect(init).toMatchObject({ method: 'POST', cache: 'no-store', redirect: 'error' })
@@ -145,8 +157,113 @@ test('a question goes to the fitting endpoints only, with the known fields of it
 })
 
 test('without a fitting endpoint nothing is sent', async () => {
-  vi.mocked(fitting).mockResolvedValue([])
+  vi.mocked(modelOf).mockResolvedValue(undefined)
   expect(await ask(KEY, 'contoh/satu', question)).toEqual({ error: 'noProvider' })
+  expect(await ask(KEY, 'contoh/satu', question, { file: pdf })).toEqual({ error: 'noProvider' })
+  expect(fetched).not.toHaveBeenCalled()
+})
+
+test('what each model takes is what OpenRouter lists, or null when it is not of the known form', async () => {
+  const one = (id: unknown, input_modalities: unknown) => ({ id, architecture: { input_modalities } })
+  const known = one('contoh/satu', ['text', 'image'])
+  const odd = [null, 5, {}, { id: 'a' }, { id: 'a', architecture: null }, one('a', 'text'), one('a', [1]), one('', [])]
+  fetched.mockResolvedValue(answer(200, { data: [known, ...odd] }))
+  expect(await modalities(KEY)).toEqual(new Map([['contoh/satu', ['text', 'image']]]))
+  const [address, init] = fetched.mock.calls[0]
+  expect(address).toBe(`${API}/models`)
+  expect(init).toMatchObject({ method: 'GET', body: undefined, redirect: 'error' })
+  // An answer is read once, so the next call gets none.
+  expect(await modalities(KEY)).toBeNull()
+
+  const wrong = [
+    answer(500, { data: [known] }),
+    ...['no JSON', null, [], { data: {} }].map((body) => answer(200, body)),
+  ]
+  for (const each of wrong) {
+    fetched.mockResolvedValue(each)
+    expect(await modalities(KEY)).toBeNull()
+  }
+  fetched.mockRejectedValue(new Error(KEY))
+  expect(await modalities(KEY)).toBeNull()
+})
+
+const talk = {
+  messages: [
+    { role: 'system', content: 'Aturan' },
+    { role: 'user', content: 'Dulu?' },
+    { role: 'assistant', content: 'Ya.' },
+    { role: 'user', content: 'Catat nota ini.' },
+    { role: 'assistant', content: null, tool_calls: [{}] },
+    { role: 'tool', tool_call_id: 'a', content: '{}' },
+  ],
+}
+const sentBody = () => JSON.parse(fetched.mock.lastCall![1]!.body as string)
+
+test('a PDF goes with the last question, to be read by the model alone', async () => {
+  fetched.mockImplementation(async () => answer(200, { choices: [] }))
+  const before = structuredClone(talk)
+  // A field of the caller does not reach the body.
+  const own = { ...talk, plugins: [{ id: 'file-parser', pdf: { engine: 'mistral-ocr' } }] }
+  // Twice, as in two rounds of one question: the caller's messages stay as they are.
+  for (let round = 0; round < 2; round += 1) {
+    expect(await ask(KEY, 'contoh/satu', own, { file: pdf })).toEqual({ ok: { choices: [] } })
+    const { messages, ...rest } = sentBody()
+    expect(messages).toEqual(
+      before.messages.with(3, {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Catat nota ini.' },
+          { type: 'file', file: { filename: 'nota.pdf', file_data: 'data:application/pdf;base64,JVBERi1jb250b2g=' } },
+        ],
+      } as never)
+    )
+    expect(rest).toEqual({
+      model: 'contoh/satu',
+      provider: { only: ['satu', 'dua/cepat'], zdr: true, data_collection: 'deny', allow_fallbacks: false },
+      plugins: [{ id: 'file-parser', pdf: { engine: 'native' } }],
+    })
+  }
+  expect(talk).toEqual(before)
+})
+
+test('a picture goes as one, and without a word on how to read a PDF', async () => {
+  modelReads({ image: true, file: false })
+  fetched.mockResolvedValue(answer(200, { choices: [] }))
+  const file = { name: 'nota.png', type: 'image/png', bytes: Buffer.from('contoh') }
+  await ask(KEY, 'contoh/satu', question, { file })
+  expect(sentBody().messages).toEqual([
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Halo' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,Y29udG9o' } },
+      ],
+    },
+  ])
+  expect(sentBody()).not.toHaveProperty('plugins')
+})
+
+test.each([
+  ['application/pdf', { image: true, file: false }],
+  ['application/pdf', { image: false, file: false }],
+  ['image/webp', { image: false, file: true }],
+])('a file of the type %s is not sent to a model that reads %j', async (type, reads) => {
+  modelReads(reads)
+  expect(await ask(KEY, 'contoh/satu', question, { file: { ...pdf, type } })).toEqual({ error: 'cannotRead' })
+  expect(fetched).not.toHaveBeenCalled()
+})
+
+test('messages with a part that was made elsewhere, or without a question, are not sent', async () => {
+  const part = { type: 'image_url', image_url: { url: 'https://contoh.example/a.png' } }
+  const wrong = [
+    [{ role: 'user', content: [part] }],
+    [{ role: 'assistant', content: [] }, ...question.messages],
+    [{ role: 'system', content: 'Aturan' }],
+    [],
+  ]
+  for (const messages of wrong)
+    for (const file of [undefined, pdf])
+      expect([messages, await ask(KEY, 'contoh/satu', { messages }, { file })]).toEqual([messages, { error: 'failed' }])
   expect(fetched).not.toHaveBeenCalled()
 })
 
