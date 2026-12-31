@@ -25,6 +25,7 @@ export default async function NewEntryPage({ params, searchParams }: Props) {
   if (!(await can('books.entry.create', { taxpayer }))) return <Denied />
 
   const t = await getTranslations('books')
+  const tAssistant = await getTranslations('assistant')
   const accounts = await accountsToPropose(taxpayer)
 
   const word = (await searchParams)?.proposal
@@ -43,7 +44,8 @@ export default async function NewEntryPage({ params, searchParams }: Props) {
     <>
       <PageHeader title={`${t('journal.new')}: ${books.name}`} />
       <div className="mt-8 space-y-6">
-        {proposal && <Text>{(await getTranslations('assistant'))('proposal.notice')}</Text>}
+        {proposal && <Text>{tAssistant('proposal.notice')}</Text>}
+        {proposal?.file && <Text>{tAssistant('proposal.noticeFile')}</Text>}
         <EntryForm
           key={proposal ? String(word) : ''}
           action={saveEntry}

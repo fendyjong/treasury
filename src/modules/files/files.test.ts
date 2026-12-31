@@ -10,7 +10,7 @@ import path from 'node:path'
 import { text } from 'node:stream/consumers'
 import type { ReadableStream } from 'node:stream/web'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { addFile, filesOf, openFile, removeFile, removeFilesOf } from './files'
+import { addFile, fileInfo, filesOf, openFile, removeFile, removeFilesOf } from './files'
 import { put, remove } from './store'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
@@ -305,14 +305,16 @@ test('opens a file for a user who may see the record, and for nobody else', asyn
   const file = await openFile(id)
   expect(file).toMatchObject({ name: 'nota.pdf', type: 'application/pdf' })
   expect(await text(file!.content as ReadableStream)).toBe('%PDF-1.7 invented')
+  expect(await fileInfo(id)).toEqual({ name: 'nota.pdf', type: 'application/pdf' })
 
-  expect(await openFile('no-uuid')).toBeNull()
-  expect(await openFile(randomUUID())).toBeNull()
+  const refusedBoth = async (one: string) => expect([await openFile(one), await fileInfo(one)]).toEqual([null, null])
+  await refusedBoth('no-uuid')
+  await refusedBoth(randomUUID())
   answers.mayView.mockResolvedValue(false)
-  expect(await openFile(id)).toBeNull()
+  await refusedBoth(id)
   answers.mayView.mockResolvedValue(true)
   newBrowser()
-  expect(await openFile(id)).toBeNull()
+  await refusedBoth(id)
 })
 
 test('a row whose file is missing opens as nothing and is logged with its id; a wrong setting is an error', async () => {

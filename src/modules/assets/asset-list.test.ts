@@ -1,29 +1,32 @@
-import { addGrant, signInAs } from '@/modules/access/test-support'
+import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
+import { openBooks } from '@/modules/books/ledger'
 import { enter, enterWith, openBooksOfKeeper } from '@/modules/books/test-support'
 import { sql } from 'kysely'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { assetList, listYear } from './asset-list'
-import { makeAsset, tamper } from './test-support'
+import { assetOf } from './assets'
+import { makeAsset, pass, tamper } from './test-support'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
 vi.mock('next-intl/server', () => import('@/i18n/test-support'))
 
+let household: string
 let keeper: string
 let other: string
 let taxpayer: string
 
 beforeEach(async () => {
   vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
-  ;({ keeper, other, taxpayer } = await openBooksOfKeeper())
+  ;({ household, keeper, other, taxpayer } = await openBooksOfKeeper())
 })
 afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-const move = (asset: string, date: string, amount: number) =>
-  enterWith(taxpayer, date, [
+const move = (asset: string, date: string, amount: number, of = taxpayer) =>
+  enterWith(of, date, [
     ['1500', amount, asset],
     ['1000', -amount],
   ])
@@ -79,7 +82,7 @@ test('without the right to reports there are no amounts, only the assets; withou
   const asset = await makeAsset(taxpayer, keeper)
   await move(asset, '2022-05-01', 100)
   await signInAs(other)
-  expect(await assetList(taxpayer, '2022')).toEqual({ amounts: null, others: [] })
+  expect(await assetList(taxpayer, '2022')).toEqual({ amounts: null, others: [], isEmpty: true })
   await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id: taxpayer }, ['assets.asset.view'])
   expect(await assetList(taxpayer, '2022')).toMatchObject({ amounts: null, others: [{ id: asset }] })
   // Reports without the accounts: every entry is hidden, and the asset has no amount.
@@ -97,5 +100,92 @@ test('the right to reports without the one to assets shows nothing, not even wha
   expect(await assetList(taxpayer, '2022')).toEqual({
     amounts: { rows: [], unnamed: [], total: { cost: '0.00', amount: '0.00' }, hidden: 0 },
     others: [],
+    isEmpty: true,
   })
+})
+
+/** For each year the rows of the list of some books, or `other` for an asset without a row. */
+async function listed(of: string, ...years: string[]) {
+  const lists = await Promise.all(years.map((year) => assetList(of, year)))
+  return lists.map(({ amounts, others }) => [
+    ...amounts!.rows.map(({ cost, amount, sold }) => [cost, amount, sold]),
+    ...others.map(() => 'other'),
+  ])
+}
+
+test('each year an asset is listed by the books that held it at the end of the year, and is nowhere sold', async () => {
+  const to = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  await openBooks(to, 'IDR')
+  const asset = await makeAsset(taxpayer, keeper)
+  await move(asset, '2022-05-01', 100)
+  await pass(asset, taxpayer, to, '2024-01-01', keeper)
+  await move(asset, '2024-01-01', -100)
+  await move(asset, '2024-01-01', 100, to)
+  const held = [['100.00', '100.00', undefined]]
+  const years = ['2021', '2022', '2023', '2024', '2025', '2026']
+  expect(await listed(taxpayer, ...years)).toEqual([['other'], held, held, [], [], []])
+  expect(await listed(to, ...years)).toEqual([[], [], [], held, held, held])
+  // The books had an asset, so they are not said to have none.
+  expect(await assetList(taxpayer, '2025')).toMatchObject({ amounts: { total: { cost: '0.00' } }, isEmpty: false })
+
+  // Back in the middle of 2025.
+  await pass(asset, to, taxpayer, '2025-07-01', keeper)
+  await move(asset, '2025-07-01', -100, to)
+  await move(asset, '2025-07-01', 100)
+  expect(await listed(taxpayer, ...years)).toEqual([['other'], held, held, [], held, held])
+  expect(await listed(to, ...years)).toEqual([[], [], [], held, [], []])
+})
+
+test('without the right to amounts the years are kept apart all the same', async () => {
+  const to = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  const asset = await makeAsset(taxpayer, keeper)
+  await pass(asset, taxpayer, to, '2024-01-01', keeper)
+  for (const taxpayer_id of [taxpayer, to])
+    await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id }, ['assets.asset.view'])
+  await signInAs(other)
+  const others = async (of: string, year: string) => (await assetList(of, year)).others.length
+  expect([await others(taxpayer, '2023'), await others(taxpayer, '2024')]).toEqual([1, 0])
+  expect([await others(to, '2023'), await others(to, '2024')]).toEqual([0, 1])
+})
+
+test('what a line gives to an asset that other books held stands under its account', async () => {
+  const to = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  await openBooks(to, 'IDR')
+  const asset = await makeAsset(taxpayer, keeper)
+  await move(asset, '2022-05-01', 100)
+  await pass(asset, taxpayer, to, '2024-01-01', keeper)
+  // Repairs that the new books entered on the asset before it was theirs.
+  await move(asset, '2023-06-01', 50, to)
+  const seen = async (of: string, year: string) => {
+    const { rows, unnamed, total } = (await assetList(of, year)).amounts!
+    return [rows.map(({ cost }) => cost), unnamed.map(({ code, amount }) => [code, amount]), total]
+  }
+  expect(await seen(to, '2023')).toEqual([[], [['1500', '50.00']], { cost: '50.00', amount: '50.00' }])
+  expect(await seen(to, '2024')).toEqual([['50.00'], [], { cost: '50.00', amount: '50.00' }])
+  // Nobody took the cost off the old books yet.
+  expect(await seen(taxpayer, '2023')).toEqual([['100.00'], [], { cost: '100.00', amount: '100.00' }])
+  expect(await seen(taxpayer, '2024')).toEqual([[], [['1500', '100.00']], { cost: '100.00', amount: '100.00' }])
+
+  // A receivable is no account that is there for assets, but the cost of one may be on it.
+  await enterWith(to, '2023-07-01', [['1200', 7, asset], ['1000', -7]]) // prettier-ignore
+  expect(await seen(to, '2023')).toMatchObject([[], [['1200', '7.00'], ['1500', '50.00']], {}]) // prettier-ignore
+  expect(await seen(to, '2024')).toMatchObject([['57.00'], [], {}])
+})
+
+test('when somebody changes only whose the asset is, no books list it from the pass on, and its cost still stands', async () => {
+  const to = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  const third = await addTaxpayerOf(keeper, household, 'Kios Contoh')
+  await openBooks(to, 'IDR')
+  await openBooks(third, 'IDR')
+  const asset = await makeAsset(taxpayer, keeper)
+  await move(asset, '2022-05-01', 100)
+  await pass(asset, taxpayer, to, '2024-01-01', keeper)
+  await move(asset, '2024-01-01', -100)
+  await move(asset, '2024-01-01', 100, to)
+  await tamper(sql`update assets set taxpayer_id = ${third} where id = ${asset}`)
+  expect(await listed(taxpayer, '2023', '2024')).toEqual([[['100.00', '100.00', undefined]], []])
+  expect(await listed(to, '2023', '2024')).toEqual([[], []])
+  expect(await listed(third, '2023', '2024')).toEqual([[], []])
+  expect((await assetList(to, '2024')).amounts!.unnamed).toMatchObject([{ code: '1500', amount: '100.00' }])
+  expect(await assetOf(third, asset)).toMatchObject({ broken: 3 })
 })

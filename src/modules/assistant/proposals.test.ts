@@ -177,6 +177,13 @@ test('a word gives a proposal to the user whose conversation holds it, and to no
   for (const word of [...wrong, undefined, '', 'x', 'x.1.0', `${randomUUID()}.1.0`, [`${id}.1.0`]])
     expect([word, await proposalOf(word)]).toEqual([word, null])
 
+  // With the name of the file that went with its own question, and of no other.
+  const file = 'nota.pdf'
+  const more: Message[] = [{ role: 'user', content: 'Ini', file }, said[1], { role: 'user', content: 'Itu' }, said[1]]
+  expect(await append(id, '', more, 4)).toBe(id)
+  expect(await proposalOf(`${id}.5.1`)).toEqual({ ...second, file })
+  for (const without of ['1.1', '7.1']) expect(await proposalOf(`${id}.${without}`)).toEqual(second)
+
   await signInAs(other)
   expect(await proposalOf(`${id}.1.0`)).toBeNull()
   newBrowser()

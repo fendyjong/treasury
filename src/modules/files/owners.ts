@@ -1,12 +1,19 @@
+import type { DB } from '@/db/types'
 import { assetFiles } from '@/modules/assets/files-owner'
 import { entryFiles } from '@/modules/books/files-owner'
 import { householdDocuments, personalDocuments } from '@/modules/documents/files-owner'
+import type { Transaction } from 'kysely'
 
 export type FileOwner = {
   /** Whether the signed-in user may see the record. False for a record that does not exist. */
   mayView(recordId: string): Promise<boolean>
   /** Whether the signed-in user may change the record. False for a record that does not exist. */
   mayChange(recordId: string): Promise<boolean>
+  /**
+   * For a kind of record that can pass into other books: the taxpayer whose books it is in. With a transaction it is read
+   * there, and the record cannot pass before the transaction ends.
+   */
+  booksOf?(recordId: string, trx?: Transaction<DB>): Promise<string | null>
 }
 
 /**

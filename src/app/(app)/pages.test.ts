@@ -2,10 +2,14 @@ import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 
-test('every page under the sidebar asks for a signed-in user first', async () => {
+test('every page under the sidebar, and what answers where there is none, asks for a signed-in user first', async () => {
   const folder = 'src/app/(app)'
-  const pages = (await readdir(folder, { recursive: true })).filter((file) => path.basename(file) === 'page.tsx')
-  expect(pages).toContain('page.tsx')
+  // It renders nothing, so it needs no user.
+  const leftOut = path.join('@notices', 'default.tsx')
+  const pages = (await readdir(folder, { recursive: true })).filter(
+    (file) => ['page.tsx', 'default.tsx'].includes(path.basename(file)) && file !== leftOut
+  )
+  expect(pages).toEqual(expect.arrayContaining(['page.tsx', 'default.tsx']))
 
   const open = []
   for (const page of pages) {

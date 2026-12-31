@@ -177,7 +177,7 @@ async function figuresOf(report: Report, taxpayer: string, dates: ReportDates) {
   return { from, to, start, sections: groups.map(sectionOf), netChange, end }
 }
 
-const nameOf = ({ record }: NamedAsset) => record?.name ?? null
+const nameOf = ({ record }: Pick<NamedAsset, 'id' | 'record'>) => record?.name ?? null
 
 const documentsIn = ({ name, side, documents }: Part) => ({
   name,
@@ -378,6 +378,9 @@ const tools = {
 
 export type ToolName = keyof typeof tools
 const isTool = (name: unknown): name is ToolName => typeof name === 'string' && Object.hasOwn(tools, name)
+
+/** Whether a call that the model made is of a tool that proposes. */
+export const isProposing = (name: unknown) => isTool(name) && tools[name].proposes === true
 
 /** The tools as a request to the model names them. */
 export const toolList = Object.entries<Tool>(tools).map(([name, { description, needs, may }]) => ({

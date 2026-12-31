@@ -2,8 +2,9 @@ import { Notices } from '@/app/(app)/@notices/notices'
 import { db } from '@/db/client'
 import { loadMessages } from '@/i18n/messages'
 import { addTaxpayerOf, newBrowser, signInAs } from '@/modules/access/test-support'
-import { append } from '@/modules/assistant/conversations'
+import { append, type Message } from '@/modules/assistant/conversations'
 import type { Proposal } from '@/modules/assistant/proposals'
+import { putFileRow, setUpAssistant } from '@/modules/assistant/test-support'
 import { booksToEnter } from '@/modules/books/ledger'
 import type { Side } from '@/modules/documents/documents'
 import { dayFromNow, open, putDocument, twoHouseholds } from '@/modules/documents/test-support'
@@ -177,6 +178,14 @@ test('the page of a document shows what is known, and offers what the user may d
   for (const absent of ['type="file"', '<form', '<button', 'Give access']) expect(seen).not.toContain(absent)
 })
 
+test('a file of a document links to a question about it once one can be asked', async () => {
+  const id = await putDocument(ofPerson(), users.keeper)
+  const file = await putFileRow('documents.personal', id, users.keeper)
+  expect(await page(id)).not.toContain('/assistant')
+  await setUpAssistant(household, users.keeper)
+  expect(await page(id)).toContain(`href="/assistant?file=${file}"`)
+})
+
 test('an admin sees the documents of another member, with no form', async () => {
   const id = await putDocument(ofPerson(), users.keeper, { number: 'X 123' })
   await signInAs(users.admin)
@@ -245,13 +254,15 @@ test('the bar says how many run out, and stands after the others', async () => {
 })
 
 const NOTICE = 'Filled in by the assistant.'
-/** The word of a proposal in a conversation of the signed-in user. */
-async function proposedFor(side: Side) {
+const FILE_NOTICE = 'The assistant did not keep the file. After saving, add it on the page that opens.'
+/** The word of a proposal in a conversation of the signed-in user, for a question with the file or without one. */
+async function proposedFor(side: Side, file?: string) {
   const days = { issuedOn: '2020-01-02', expiresOn: '2030-01-02' }
   const texts = { name: 'Paspor Budi', number: 'X 123', notes: 'Di lemari' }
   const proposal: Proposal = { form: 'document', ...side, kind: 'diploma', ...texts, ...days, old: true, empty: false }
-  const said = { role: 'assistant' as const, content: 'Ya.', read: [], proposals: [proposal] }
-  return `${await append(null, 'Catat', [said], 0)}.0.0`
+  const question: Message = { role: 'user', content: 'Catat', ...(file && { file }) }
+  const said: Message = { role: 'assistant', content: 'Ya.', read: [], proposals: [proposal] }
+  return `${await append(null, 'Catat', [question, said], 0)}.1.0`
 }
 
 test('a proposal fills in the form of a new document, for its own side alone', async () => {
@@ -270,6 +281,20 @@ test('a proposal fills in the form of a new document, for its own side alone', a
   const shared = await proposedFor(ofHousehold())
   expect(await adding({ household, proposal: shared })).toContain('value="Paspor Budi"')
   expect(await adding({ taxpayer, proposal: shared })).toBe(empty)
+})
+
+test('a proposal of a document from a file says where to add the file afterwards', async () => {
+  expect(await adding({ taxpayer, proposal: await proposedFor(ofPerson()) })).not.toContain(FILE_NOTICE)
+  const html = await adding({ taxpayer, proposal: await proposedFor(ofPerson(), 'paspor.png') })
+  expect(html.indexOf(FILE_NOTICE)).toBeGreaterThan(html.indexOf(NOTICE))
+  expect(html).toContain('value="Paspor Budi"')
+})
+
+test('whoever may only read the documents of the household is refused at a proposal of their own', async () => {
+  await signInAs(users.reader)
+  const html = await adding({ household, proposal: await proposedFor(ofHousehold()) })
+  expect(html).toContain(DENIED)
+  expect(html).not.toContain('Paspor Budi')
 })
 
 test('the form of a new document starts anew with each proposal', async () => {

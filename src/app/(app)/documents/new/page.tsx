@@ -17,6 +17,7 @@ export default async function NewDocumentPage({ searchParams }: Props) {
   const name = await nameToAddTo(side)
   if (name === null) return <Denied />
   const t = await getTranslations('documents')
+  const tAssistant = await getTranslations('assistant')
 
   const found = await proposalOf(word)
   const isOfSide =
@@ -30,7 +31,8 @@ export default async function NewDocumentPage({ searchParams }: Props) {
     <>
       <PageHeader title={`${t('add')}: ${name}`} />
       <div className="mt-8 space-y-6">
-        {proposal && <Text>{(await getTranslations('assistant'))('proposal.notice')}</Text>}
+        {proposal && <Text>{tAssistant('proposal.notice')}</Text>}
+        {proposal?.file && <Text>{tAssistant('proposal.noticeFile')}</Text>}
         <DocumentForm
           key={proposal ? String(word) : ''}
           action={saveDocument}

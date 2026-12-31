@@ -5,6 +5,7 @@ import { seal } from '@/modules/access/secret-box'
 import { addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { append } from '@/modules/assistant/conversations'
 import { modelsFor, type Model } from '@/modules/assistant/models'
+import { fileInfo } from '@/modules/files/files'
 import { NextIntlClientProvider } from 'next-intl'
 import { randomBytes } from 'node:crypto'
 import { renderToReadableStream } from 'react-dom/server'
@@ -17,6 +18,7 @@ vi.mock('next/navigation', () => import('@/modules/access/test-support'))
 vi.mock('next/cache', () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }))
 vi.mock('next-intl/server', () => import('@/i18n/test-support'))
 vi.mock('@/modules/assistant/models', () => ({ modelsFor: vi.fn() }))
+vi.mock('@/modules/files/files', () => ({ fileInfo: vi.fn() }))
 
 const KEY = 'kunci contoh milik Budi'
 const NO_KEY = 'This household has no assistant yet.'
@@ -30,6 +32,7 @@ const jambu: Model = {
   tags: ['satu'],
   prompt: '0.0000015',
   completion: '0.00001',
+  reads: { image: false, file: false },
 }
 
 let household: string
@@ -44,6 +47,7 @@ beforeEach(async () => {
   household = await addHousehold()
   budi = await addUser(household, { display_name: 'Budi Contoh' })
   vi.mocked(modelsFor).mockReset().mockResolvedValue([jambu])
+  vi.mocked(fileInfo).mockReset().mockResolvedValue(null)
   await signInAs(budi)
 })
 afterEach(() => {
@@ -51,14 +55,14 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-const page = async () => (
+const page = async (address: Record<string, string | string[]> = {}) => (
   <NextIntlClientProvider locale="en" timeZone="UTC" messages={await loadMessages('en')}>
-    {await AssistantPage()}
+    {await AssistantPage({ searchParams: Promise.resolve(address) })}
   </NextIntlClientProvider>
 )
 
-async function render() {
-  const { prelude } = await prerenderToNodeStream(await page())
+async function render(address?: Record<string, string | string[]>) {
+  const { prelude } = await prerenderToNodeStream(await page(address))
   let html = ''
   for await (const chunk of prelude) html += chunk
   expect(html).not.toContain(KEY)
@@ -136,6 +140,45 @@ test('a question can be asked once there is a key and a model', async () => {
   expect(html).not.toContain('name="conversation"')
   expect(buttons(html)).toEqual(['Ask', 'Replace the key', 'Remove the key', 'Save the model'])
   expect(html).toContain('No conversations yet.')
+})
+
+const FILE = 'type="file"'
+const FILE_NOTICE = 'The file you pick is sent to the model for this one question only. The assistant does not keep it.'
+
+test('a file can be picked for the question, and what happens to it stands beside the field and above the form', async () => {
+  await store(jambu.id)
+  const html = await render()
+  const field = html.match(/<input[^>]*type="file"[^>]*>/)![0]
+  expect(field).toContain('name="file"')
+  expect(field).toContain('accept="application/pdf,image/jpeg,image/png,image/webp"')
+  // Right below the field.
+  expect(html.split(field)[1]).toMatch(new RegExp(`^<p[^>]*>${FILE_NOTICE}</p>`))
+  expect(html).toContain('File (optional)')
+  expect(html).not.toContain('name="kept"')
+  expect(html).toContain(
+    'the numbers and notes of documents are never sent, unless they stand in a file you pick. A file you pick for a question leaves with that question. Everything else stays here.'
+  )
+})
+
+test('a kept file that the user may see stands in place of the field, and any other one shows nothing', async () => {
+  const id = '0b8f7c1e-1111-4111-8111-111111111111'
+  vi.mocked(fileInfo).mockImplementation(async (asked) =>
+    asked === id ? { name: 'nota <b>.pdf', type: 'application/pdf' } : null
+  )
+  // Without a form there is no place for it.
+  expect(await render({ file: id })).not.toContain('nota')
+  await store(jambu.id)
+  const html = await render({ file: id })
+  expect(html).toContain(`<input type="hidden" name="kept" value="${id}"/>`)
+  expect(html).toMatch(/File: nota &lt;b&gt;.pdf <a [^>]*href="\/assistant"[^>]*>Without this file<\/a>/)
+  expect(html).toContain(FILE_NOTICE)
+  expect(html).not.toContain(FILE)
+
+  for (const file of ['x', [id, id]]) {
+    const plain = await render({ file })
+    expect(plain).toContain(FILE)
+    expect(plain).not.toContain('name="kept"')
+  }
 })
 
 test('the conversations of the user are listed, newest first, also without a key', async () => {

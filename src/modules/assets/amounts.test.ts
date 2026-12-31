@@ -202,11 +202,11 @@ test('what no line gave to an asset stands by account, without zero, cash and th
   await enter(taxpayer, '2024-02-01', [['1200', 3], ['1000', -3]]) // prettier-ignore
   await enter(taxpayer, '2025-02-01', [['1600', 9], ['1000', -9]]) // prettier-ignore
   await enter(taxpayer, '2025-03-01', [['1500', -7], ['1000', 7]]) // prettier-ignore
-  expect(await unnamedAt(taxpayer, '2023-12-31')).toEqual([])
-  expect(await unnamedAt(taxpayer, '2024-12-31')).toMatchObject([
+  expect(await unnamedAt(taxpayer, '2023-12-31', [asset])).toEqual([])
+  expect(await unnamedAt(taxpayer, '2024-12-31', [asset])).toMatchObject([
     { code: '1500', name: 'Fixed assets', amount: '7.00' },
   ])
-  expect(await unnamedAt(taxpayer, '2025-12-31')).toMatchObject([{ code: '1600', amount: '9.00' }])
+  expect(await unnamedAt(taxpayer, '2025-12-31', [asset])).toMatchObject([{ code: '1600', amount: '9.00' }])
 })
 
 test('nothing leaves for a user without the rights', async () => {
@@ -223,14 +223,14 @@ test('nothing leaves for a user without the rights', async () => {
   expect(await assetLines(taxpayer)).toBeNull()
   await give(other, 'books.entry.view')
   expect(await assetLines(taxpayer)).toHaveLength(1)
-  expect(await unnamedAt(taxpayer, day)).toEqual([])
+  expect(await unnamedAt(taxpayer, day, [asset])).toEqual([])
   await give(other, 'books.report.view')
-  expect(await unnamedAt(taxpayer, day)).toHaveLength(1)
+  expect(await unnamedAt(taxpayer, day, [asset])).toHaveLength(1)
 
   await signInAs(owner)
   await give(owner, 'books.account.view')
   await give(owner, 'books.report.view')
-  expect(await unnamedAt(taxpayer, day)).toEqual([])
+  expect(await unnamedAt(taxpayer, day, [asset])).toEqual([])
   expect(await assetLines(taxpayer)).toBeNull()
   await give(owner, 'assets.asset.view')
   expect(await assetLines(taxpayer)).toHaveLength(1)
