@@ -128,7 +128,10 @@ async function sumsOf(lines: Lines, accounts: Counted[], listed: string[]) {
 const byGroup = ({ record }: NamedAsset, { record: other }: NamedAsset) =>
   Number(!record?.group) - Number(!other?.group) || (record?.group ?? '').localeCompare(other?.group ?? '')
 
-/** The assets that count at the end of the year, of those these books held then. One follows its account: a single line on one left out leaves it out. */
+/**
+ * The assets that count at the end of the year, of those these books held then. One follows its account: a single line on
+ * one left out leaves it out.
+ */
 async function assetsAt(taxpayer: string, year: string, accounts: Counted[]) {
   const day = `${year}-12-31`
   const leftOut = new Set(accounts.filter(({ line }) => line === NOT_FOR_TAX).map(({ id }) => id))

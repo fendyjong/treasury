@@ -314,10 +314,14 @@ export async function saveAsset(id: string, basedOn: number, fields: Record<stri
   })
 }
 
-/** The taxpayer stored on an asset, or null. It asks for no permission: the caller asks with what it gives. */
-export async function taxpayerOf(id: string) {
+/**
+ * The taxpayer stored on an asset, or null. It asks for no permission: the caller asks with what it gives. With a
+ * transaction the asset cannot pass into other books before that ends.
+ */
+export async function taxpayerOf(id: string, trx?: Transaction<DB>) {
   if (!isId(id)) return null
-  const found = await db.selectFrom('assets').select('taxpayer_id').where('id', '=', id).executeTakeFirst()
+  const its = (trx ?? db).selectFrom('assets').select('taxpayer_id').where('id', '=', id)
+  const found = await (trx ? its.forShare() : its).executeTakeFirst()
   return found?.taxpayer_id ?? null
 }
 
