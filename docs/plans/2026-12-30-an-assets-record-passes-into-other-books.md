@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, Kysely, Postgres, next-intl, Vitest.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/93#issuecomment-8224210072 (version 4)
+**Spec:** https://github.com/fendyjong/treasury/issues/93#issuecomment-8224210072 (version 5)
 
 ## Global Constraints
 
@@ -25,7 +25,7 @@
 - By amendment 2 an asset that the books did not hold at the end of the year is left out for every user, and what its lines hold stands under `unnamed` of the list, on every account that a cost can be on. Its types may stay as this plan narrows them.
 - The repository is public: invented examples only, no real names or figures.
 - The spec leaves to #88 whether the journal form of the old books still offers an asset that left. With this change it does, because `assetChoice` and `readAssets` (`src/modules/books/entries.ts`) read `assetsOf`; the sector `books` says that a line may name such an asset.
-- Open for the owner, on the issue: whether the new books show the name of the old taxpayer to everybody who sees the asset, and whether the old copy ends at the first day in the new books and not at the pass. Neither other answer needs a column or a table: the first changes `namesOf` in `assetOf` and the line `Passed` on the page; the second changes the cut in `partOf`, which has the day in `passed.on` and the time of each version in `saved_at`.
+- Answered by the owner on the issue (2026-12-31): the name of the other taxpayer is shown, on both sides, to everybody who may see the asset there, and the old copy goes up to the day the pass is carried out. Both are as the spec has them.
 - Spec check: 3 mismatches the code settles, 1 decisions, at fe70834
 - Spec mismatch: the spec does not say when a list says "No assets yet."; the code says it when the taxpayer "has no asset at all" (src/app/(app)/books/[taxpayer]/assets/page.tsx:24), which it works out from the lists of one year (line 150), and those now leave an asset out that other books held; the plan follows the code: `assetList` gives `isEmpty` from all assets of the books.
 - Spec mismatch: the spec names no change in `src/modules/assistant/tools.ts`; the code calls `nameOf` with an id and a record typed as `NamedAsset` (src/modules/assistant/tools.ts:118), which gains `passes`; the plan follows the code and narrows that type. What the assistant is sent stays the same.
@@ -38,6 +38,7 @@
 |---|---|---|
 | 1 | 1 | the record and its passes, which the lists and the page read |
 | 2 | 2 | the lists, the tax file and the page need `isHeldAt` and `assetOf` of Task 1 |
+| 3 | 3 | the sweep of review #1, from amendment 3 |
 
 ---
 
@@ -1582,3 +1583,292 @@ Make each change alone, save its `git diff` and the failing test's name and mess
 5. on the page of the asset, `BooksLink` without the line that asks `can`;
 6. on the page of the asset, `standingAt(lines, day)`;
 7. in `amounts.ts`, in `unnamedAt`, `else false end` in place of the `else` line.
+
+### Task 3: The sweep, a file under way during a pass and one comment
+
+**Files:**
+- Modify: `docs/circuit/sectors/files.md`
+- Modify: `src/modules/assets/assets.ts`
+- Modify: `src/modules/assets/files-owner.ts`
+- Modify: `src/modules/files/files.ts`
+- Modify: `src/modules/files/owners.ts`
+- Modify: `src/modules/tax/figures.ts`
+- Test: `src/modules/files/owners.test.ts`
+
+**Interfaces:**
+- Depends: 1, 2
+- Model: standard
+- Consumes: `passAsset` and `taxpayerOf` from Task 1; the comment above `assetsAt` from Task 2.
+- Produces: `booksOf?(recordId, trx?)` on `FileOwner`, which only `assetFiles` has.
+
+Both diffs were run before this task was written. No right is asked while the row is locked: `booksOf` only reads whose books the record is in.
+
+- [ ] **Step 1: Apply the test**
+
+````diff
+diff --git a/src/modules/files/owners.test.ts b/src/modules/files/owners.test.ts
+index 5a24e55..f50ccf0 100644
+--- a/src/modules/files/owners.test.ts
++++ b/src/modules/files/owners.test.ts
+@@ -1,9 +1,15 @@
+-import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
++import { db } from '@/db/client'
++import { addGrant, addTaxpayerOf, connectionsWait, signInAs } from '@/modules/access/test-support'
++import { passAsset } from '@/modules/assets/assets'
+ import { makeAsset } from '@/modules/assets/test-support'
+ import { cancelEntry } from '@/modules/books/entries'
+ import { addPrivateCash, enter, openBooksOfKeeper } from '@/modules/books/test-support'
+ import { randomBytes, randomUUID } from 'node:crypto'
++import { mkdtemp, readdir, rm } from 'node:fs/promises'
++import { tmpdir } from 'node:os'
++import path from 'node:path'
+ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
++import { addFile, filesOf, removeFile } from './files'
+ import { owners } from './owners'
+ 
+ vi.mock('next/headers', () => import('@/modules/access/test-support'))
+@@ -73,3 +79,43 @@ test('a cancelled entry keeps its files, and one on a private account hides them
+   await signInAs(keeper)
+   expect(await may('books.entry', hidden)).toEqual(NOTHING)
+ })
++
++test('a file that is added or removed while its asset passes is refused, also to who may change both books', async () => {
++  const folder = await mkdtemp(path.join(tmpdir(), 'treasury-owners-test-'))
++  vi.stubEnv('FILES_DIR', folder)
++  try {
++    const to = await addTaxpayerOf(owner, household, 'Warung Contoh')
++    const asset = await makeAsset(taxpayer, keeper)
++    const pdf = (name: string) => new File(['%PDF-1.7 invented'], name)
++    expect(await addFile('assets.asset', asset, pdf('lama.pdf'))).toEqual({ ok: true })
++    const [{ id }] = await filesOf('assets.asset', asset)
++    const stored = async () => ({
++      rows: await db.selectFrom('files').selectAll().execute(),
++      events: await db.selectFrom('access_events').selectAll().orderBy('id').execute(),
++      disk: await readdir(folder, { recursive: true, withFileTypes: true }).then((all) =>
++        all.filter((one) => one.isFile()).map(({ name }) => name)
++      ),
++    })
++
++    for (const taxpayer_id of [taxpayer, to])
++      await addGrant({ to_user_id: other, given_by: keeper, taxpayer_id }, ['assets.asset.view', 'assets.asset.edit'])
++    await signInAs(other)
++    const before = await stored()
++    const requests = [() => addFile('assets.asset', asset, pdf('baru.pdf')), () => removeFile(id)]
++    const passing = await db.transaction().execute(async (trx) => {
++      await passAsset(trx, asset, { from: taxpayer, to, on: '2026-01-01', by: keeper })
++      const late = Promise.all(requests.map((request) => request()))
++      await connectionsWait(2)
++      // In an object, or the transaction would wait for the answers that wait for the transaction.
++      return { late }
++    })
++    const denied = { ok: false, error: 'denied' }
++    expect(await passing.late).toEqual([denied, denied])
++    expect(await stored()).toEqual(before)
++
++    expect(await Promise.all(requests.map((request) => request()))).toEqual([{ ok: true }, { ok: true }])
++    expect((await filesOf('assets.asset', asset)).map(({ name }) => name)).toEqual(['baru.pdf'])
++  } finally {
++    await rm(folder, { recursive: true, force: true })
++  }
++})
+````
+
+- [ ] **Step 2: See it fail**
+
+Run: `bash scripts/with-env.sh npx vitest run src/modules/files/owners.test.ts`
+Expected: FAIL in the new test: without the check nothing waits for the lock, or both requests answer `ok: true`.
+
+- [ ] **Step 3: Apply the code**
+
+````diff
+diff --git a/docs/circuit/sectors/files.md b/docs/circuit/sectors/files.md
+index 0976df3..afe7fb4 100644
+--- a/docs/circuit/sectors/files.md
++++ b/docs/circuit/sectors/files.md
+@@ -9,7 +9,7 @@ The files that belong to records of other parts: where they are kept, and who se
+ 
+ ## How it is built
+ 
+-- A file has no rights of its own: whoever may see its record sees it, and whoever may change the record adds and removes files. Books that an asset has left show its record without its files. The record's own part answers both, by asking the permission check, through its line in `src/modules/files/owners.ts`. (#7, #93)
++- A file has no rights of its own: whoever may see its record sees it, and whoever may change the record adds and removes files. Books that an asset has left show its record without its files. A file that is being added or removed while the record passes is refused. The record's own part answers both, by asking the permission check, through its line in `src/modules/files/owners.ts`. (#7, #93)
+ - A file belongs to one record and stores that record's kind and id, not a taxpayer. It goes wherever its record goes. (#7)
+ - A file is stored on the disk before the database names it, and the database forgets it before the disk does. So a row never leads to nothing in the running system, and a backup that takes the database first and the files second is whole, but for a file removed while it runs. (#7, #13, #35)
+ - A file's type is read from its first bytes, never from its name or from what the browser says. (#7)
+diff --git a/src/modules/assets/assets.ts b/src/modules/assets/assets.ts
+index 856bd76..c613dae 100644
+--- a/src/modules/assets/assets.ts
++++ b/src/modules/assets/assets.ts
+@@ -314,10 +314,14 @@ export async function saveAsset(id: string, basedOn: number, fields: Record<stri
+   })
+ }
+ 
+-/** The taxpayer stored on an asset, or null. It asks for no permission: the caller asks with what it gives. */
+-export async function taxpayerOf(id: string) {
++/**
++ * The taxpayer stored on an asset, or null. It asks for no permission: the caller asks with what it gives. With a
++ * transaction the asset cannot pass into other books before that ends.
++ */
++export async function taxpayerOf(id: string, trx?: Transaction<DB>) {
+   if (!isId(id)) return null
+-  const found = await db.selectFrom('assets').select('taxpayer_id').where('id', '=', id).executeTakeFirst()
++  const its = (trx ?? db).selectFrom('assets').select('taxpayer_id').where('id', '=', id)
++  const found = await (trx ? its.forShare() : its).executeTakeFirst()
+   return found?.taxpayer_id ?? null
+ }
+ 
+diff --git a/src/modules/assets/files-owner.ts b/src/modules/assets/files-owner.ts
+index a1a54f6..e3fabfa 100644
+--- a/src/modules/assets/files-owner.ts
++++ b/src/modules/assets/files-owner.ts
+@@ -12,4 +12,5 @@ const may = async (action: string, asset: string) => {
+ export const assetFiles: FileOwner = {
+   mayView: (asset) => may('assets.asset.view', asset),
+   mayChange: (asset) => may('assets.asset.edit', asset),
++  booksOf: taxpayerOf,
+ }
+diff --git a/src/modules/files/files.ts b/src/modules/files/files.ts
+index 247d89a..19711fb 100644
+--- a/src/modules/files/files.ts
++++ b/src/modules/files/files.ts
+@@ -7,7 +7,7 @@ import type { Transaction } from 'kysely'
+ import { createHash, randomUUID } from 'node:crypto'
+ import 'server-only'
+ import { kindOf } from './kind-of'
+-import { owners, type FileOwner } from './owners'
++import { owners } from './owners'
+ import { isId, open, put, remove } from './store'
+ 
+ export type FileRow = { id: string; name: string; type: string; size: number; addedBy: string; addedAt: Date }
+@@ -17,10 +17,17 @@ export type FileResult = { ok: true } | { ok: false; error: string }
+ const refused = (error: string): FileResult => ({ ok: false, error })
+ 
+ /** Asks the part that owns the record. The kind may come from a form, so `constructor` must not count as one. */
+-async function may(question: keyof FileOwner, kind: string, recordId: string) {
++async function may(question: 'mayView' | 'mayChange', kind: string, recordId: string) {
+   return Object.hasOwn(owners, kind) && isId(recordId) && owners[kind][question](recordId)
+ }
+ 
++/**
++ * Whose books the record is in; undefined for a kind that never passes into others. Ask it before `may`, and again in the
++ * transaction that writes: when the answer changed, the right was asked for books that the record has left.
++ */
++const booksOf = async (kind: string, recordId: string, trx?: Transaction<DB>) =>
++  Object.hasOwn(owners, kind) && isId(recordId) ? owners[kind].booksOf?.(recordId, trx) : undefined
++
+ /** The name for showing: without the folders before it and without control characters, 1 to 200 characters. */
+ function shownName(name: string) {
+   const plain = name
+@@ -55,6 +62,7 @@ export async function filesOf(kind: string, recordId: string): Promise<FileRow[]
+ 
+ export async function addFile(kind: string, recordId: string, file: File): Promise<FileResult> {
+   const user = await currentUser()
++  const books = await booksOf(kind, recordId)
+   if (!user || !(await may('mayChange', kind, recordId))) return refused('denied')
+   if (file.size > maxFileSize) return refused('tooBig')
+   const bytes = Buffer.from(await file.arrayBuffer())
+@@ -63,8 +71,10 @@ export async function addFile(kind: string, recordId: string, file: File): Promi
+ 
+   const id = randomUUID()
+   await put(id, bytes)
++  let added: boolean
+   try {
+-    await db.transaction().execute(async (trx) => {
++    added = await db.transaction().execute(async (trx) => {
++      if ((await booksOf(kind, recordId, trx)) !== books) return false
+       const { record_id } = await trx
+         .insertInto('files')
+         .values({
+@@ -80,6 +90,7 @@ export async function addFile(kind: string, recordId: string, file: File): Promi
+         .returning('record_id')
+         .executeTakeFirstOrThrow()
+       await writeEvent(trx, { kind: 'file_added', actor: user.id, detail: { file: id, record_kind: kind, record_id } })
++      return true
+     })
+   } catch (error) {
+     // A commit whose answer was lost has stored the row, and then the file must stay. So it must when nobody can tell.
+@@ -95,7 +106,9 @@ export async function addFile(kind: string, recordId: string, file: File): Promi
+     if (hasNoRow) await discard(id)
+     throw error
+   }
+-  return { ok: true }
++  if (added) return { ok: true }
++  await discard(id)
++  return refused('denied')
+ }
+ 
+ export async function removeFile(id: string): Promise<FileResult> {
+@@ -106,9 +119,12 @@ export async function removeFile(id: string): Promise<FileResult> {
+     .select(['id', 'record_kind', 'record_id'])
+     .where('id', '=', id)
+     .executeTakeFirst()
+-  if (!file || !(await may('mayChange', file.record_kind, file.record_id))) return refused('denied')
++  if (!file) return refused('denied')
++  const books = await booksOf(file.record_kind, file.record_id)
++  if (!(await may('mayChange', file.record_kind, file.record_id))) return refused('denied')
+ 
+   const removed = await db.transaction().execute(async (trx) => {
++    if ((await booksOf(file.record_kind, file.record_id, trx)) !== books) return false
+     const { numDeletedRows } = await trx.deleteFrom('files').where('id', '=', file.id).executeTakeFirstOrThrow()
+     // Somebody else removed it in the meantime.
+     if (numDeletedRows === BigInt(0)) return false
+diff --git a/src/modules/files/owners.ts b/src/modules/files/owners.ts
+index c5d3240..f2a4937 100644
+--- a/src/modules/files/owners.ts
++++ b/src/modules/files/owners.ts
+@@ -1,12 +1,19 @@
++import type { DB } from '@/db/types'
+ import { assetFiles } from '@/modules/assets/files-owner'
+ import { entryFiles } from '@/modules/books/files-owner'
+ import { householdDocuments, personalDocuments } from '@/modules/documents/files-owner'
++import type { Transaction } from 'kysely'
+ 
+ export type FileOwner = {
+   /** Whether the signed-in user may see the record. False for a record that does not exist. */
+   mayView(recordId: string): Promise<boolean>
+   /** Whether the signed-in user may change the record. False for a record that does not exist. */
+   mayChange(recordId: string): Promise<boolean>
++  /**
++   * For a kind of record that can pass into other books: the taxpayer whose books it is in. With a transaction it is read
++   * there, and the record cannot pass before the transaction ends.
++   */
++  booksOf?(recordId: string, trx?: Transaction<DB>): Promise<string | null>
+ }
+ 
+ /**
+diff --git a/src/modules/tax/figures.ts b/src/modules/tax/figures.ts
+index c1d1183..bac1a1f 100644
+--- a/src/modules/tax/figures.ts
++++ b/src/modules/tax/figures.ts
+@@ -128,7 +128,10 @@ async function sumsOf(lines: Lines, accounts: Counted[], listed: string[]) {
+ const byGroup = ({ record }: NamedAsset, { record: other }: NamedAsset) =>
+   Number(!record?.group) - Number(!other?.group) || (record?.group ?? '').localeCompare(other?.group ?? '')
+ 
+-/** The assets that count at the end of the year, of those these books held then. One follows its account: a single line on one left out leaves it out. */
++/**
++ * The assets that count at the end of the year, of those these books held then. One follows its account: a single line on
++ * one left out leaves it out.
++ */
+ async function assetsAt(taxpayer: string, year: string, accounts: Counted[]) {
+   const day = `${year}-12-31`
+   const leftOut = new Set(accounts.filter(({ line }) => line === NOT_FOR_TAX).map(({ id }) => id))
+````
+
+- [ ] **Step 4: See the tests pass**
+
+Run: `bash scripts/with-env.sh npx vitest run src/modules/files src/modules/assets src/modules/tax/figures.test.ts src/modules/documents src/app/direct`, and beside it `npm run typecheck` and `npm run lint`. Then `awk 'length>120' src/modules/tax/figures.ts`.
+Expected: PASS, and `awk` prints nothing.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src docs/circuit
+git commit -m "fix: a file under way while its asset passes is refused (#93)"
+```
+
+- [ ] **Step 6: See that the test holds the rule**
+
+Make each change alone in `src/modules/files/files.ts`, save its `git diff` and the failing test's name and message into the report, and take it back with `git checkout -- src/modules/files/files.ts` before the next one. The task is committed, so nothing else is lost. The tree is clean at the end. Each has to make the new test fail:
+
+1. in `addFile`, without the line that asks `booksOf` in the transaction;
+2. in `removeFile`, without the line that asks `booksOf` in the transaction;
+3. in `addFile`, without `await discard(id)` before the last `return refused('denied')`.
