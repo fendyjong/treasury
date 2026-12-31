@@ -91,7 +91,14 @@
     "held": "Masih dimiliki, setiap pembelian dengan kursnya sendiri",
     "boughtOn": "Dibeli pada",
     "rate": "Kurs",
-    "value": "Nilai"
+    "value": "Nilai",
+    "give": {
+      "title": "Akun tanpa pemilik aktif",
+      "hint": "Pemilik akun ini sudah dinonaktifkan. Berikan akun kepada pengguna lain di rumah tangga ini. Akun pribadi tetap pribadi. Akses yang diberikan atas akun-akun ini berakhir. Semua orang di rumah tangga ini diberi tahu.",
+      "owner": "Pemilik: {name}",
+      "to": "Pemilik baru",
+      "submit": "Berikan"
+    }
   },
   "account": {
     "archived": "Akun yang diarsipkan tidak dapat dipakai."

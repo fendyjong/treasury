@@ -1,6 +1,6 @@
 import { db } from '@/db/client'
 import { loadMessages } from '@/i18n/messages'
-import { addGrant, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
+import { addAbleUser, addGrant, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { makeAsset } from '@/modules/assets/test-support'
 import { append, type Message } from '@/modules/assistant/conversations'
 import type { Proposal } from '@/modules/assistant/proposals'
@@ -368,6 +368,45 @@ test('the list of accounts has a form for whoever may add one', async () => {
   expect(html).toContain('>Bank</a>')
   expect(html).not.toContain('>Cash</a>')
   expect(html).not.toContain('<form')
+})
+
+test('an admin finds the accounts of a switched-off owner under the list, without an amount', async () => {
+  const TITLE = 'Accounts without an active owner'
+  expect(await accounts()).not.toContain(TITLE)
+
+  const gone = await addUser(household, { display_name: 'Joko Contoh', role: 'manager' })
+  const ani = await addAbleUser(household, { display_name: 'Ani Contoh', role: 'manager' })
+  const hidden = await addPrivateCash(taxpayer, gone)
+  await signInAs(gone)
+  await enter(taxpayer, '2026-03-01', [
+    ['1900', 7531],
+    ['4000', -7531],
+  ])
+  await signInAs(keeper)
+  expect(await accounts()).not.toContain(TITLE)
+  await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', gone).execute()
+
+  const page = await accounts()
+  const block = page.slice(page.indexOf(TITLE))
+  contains(block, [
+    'Everybody in the household is told.',
+    '1900 Kas Siti',
+    'Owner: Joko Contoh',
+    'aria-label="1900 Kas Siti"',
+    `value="${hidden}"`,
+    `<option value="${ani}">Ani Contoh</option>`,
+    '>Give<',
+  ])
+  expect(block).toMatch(/<select[^>]* name="to"[^>]*>\s*<option value=""( selected="")?><\/option>/)
+  expect(block).toMatch(/<select[^>]* required=""/)
+  expect(page).not.toMatch(/7[.,]531|>7531/)
+  expect(page).not.toContain(`/accounts/${hidden}`)
+
+  await signInAs(ani)
+  expect(await accounts()).not.toContain(TITLE)
+  await give(other, ['books.account.view', 'books.account.create'])
+  await signInAs(other)
+  expect(await accounts()).not.toContain(TITLE)
 })
 
 test('an account page has the forms its user may use, and links to entries they may open', async () => {
@@ -749,6 +788,7 @@ test('closed books say into whose they went, and have no form and no link to boo
   await sale('2025-03-01')
   const bank = await accountId(taxpayer, '1100')
   await setPrivate(taxpayer, bank, true)
+  await addPrivateCash(taxpayer, await addUser(household, { switched_off_at: new Date() }))
   const into = await closeIntoOther(taxpayer, household, keeper)
   const line = `These books closed on 2025-12-31 and were carried into the books of <a`
   const cash = await accountId(taxpayer, '1000')
@@ -770,6 +810,7 @@ test('closed books say into whose they went, and have no form and no link to boo
   expect(pages.books).toContain(`href="/books/${taxpayer}/accounts"`)
   expect(pages.newEntry).not.toContain('name="description"')
   expect(pages.accounts).not.toContain('Add account')
+  expect(pages.accounts).not.toContain('Accounts without an active owner')
   for (const page of [pages.cash, pages.bank]) {
     for (const gone of ['name="code"', '>Remove<', '>Use again<']) expect(page).not.toContain(gone)
     // Who may use the account is still decided.

@@ -1,13 +1,15 @@
 import { Badge } from '@/components/catalyst/badge'
 import { Subheading } from '@/components/catalyst/heading'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/catalyst/table'
-import { TextLink } from '@/components/catalyst/text'
+import { Strong, Text, TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
 import { ClosedInto, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
 import { can, requireUser } from '@/modules/access/check'
-import { addAccount } from '@/modules/books/actions'
+import { newOwners, ownerless } from '@/modules/books/accounts'
+import { addAccount, giveAccount } from '@/modules/books/actions'
 import { AddAccountForm } from '@/modules/books/components/account-form'
+import { GiveAccountForm } from '@/modules/books/components/give-account-form'
 import { booksOf } from '@/modules/books/ledger'
 import { viewableAccounts } from '@/modules/books/visible'
 import { getTranslations } from 'next-intl/server'
@@ -21,6 +23,8 @@ export default async function AccountsPage({ params }: { params: Promise<{ taxpa
   const accounts = await viewableAccounts(taxpayer)
   const mayAdd = !books.closed && (await can('books.account.create', { taxpayer }))
   if (accounts.length === 0 && !mayAdd) return <Denied />
+  const left = await ownerless(taxpayer)
+  const users = left.length > 0 ? await newOwners(taxpayer) : []
 
   const t = await getTranslations('books')
   const { keeperId, keeperName } = books
@@ -61,6 +65,22 @@ export default async function AccountsPage({ params }: { params: Promise<{ taxpa
               ))}
             </TableBody>
           </Table>
+        )}
+        {left.length > 0 && (
+          <section className="space-y-4">
+            <Subheading>{t('accounts.give.title')}</Subheading>
+            <Text>{t('accounts.give.hint')}</Text>
+            <ul className="space-y-8">
+              {left.map(({ owner, ...account }) => (
+                <li key={account.id} className="space-y-2">
+                  <Text>
+                    <Strong>{`${account.code} ${account.name}`}</Strong> · {t('accounts.give.owner', { name: owner })}
+                  </Text>
+                  <GiveAccountForm action={giveAccount} taxpayer={taxpayer} account={account} users={users} />
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         {mayAdd && (
           <section className="space-y-4">

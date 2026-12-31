@@ -1,13 +1,14 @@
 import type { DB } from '@/db/types'
-import { Kysely, PostgresDialect, sql } from 'kysely'
+import { Kysely, PostgresDialect, sql, type Transaction } from 'kysely'
 import { Pool } from 'pg'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { addAccount, removeAccount } from './accounts'
+import { addAccount, giveAccount, removeAccount } from './accounts'
 import { cancelEntry, saveEntry } from './entries'
 import { lockBooks, openBooks } from './ledger'
 import {
   accountId,
   addForeignCash,
+  addPrivateCash,
   buy,
   carry,
   enterForeign,
@@ -44,6 +45,7 @@ const sale = (code = '4000') =>
     [code, -5],
   ])
 const { db } = await import('@/db/client')
+const { addAbleUser, addGrant, addHousehold, addUser, signInAs } = await import('@/modules/access/test-support')
 const numbers = async () =>
   (await db.selectFrom('books_entries').select('number').orderBy('number').execute()).map(({ number }) => number)
 
@@ -215,4 +217,81 @@ test('an account that loses its currency while foreign money is saved on it take
   })
   expect(await saving).toEqual({ ok: false, error: 'entry.foreignInvalid' })
   expect(await numbers()).toEqual([])
+})
+
+/** Gives an account away while `meanwhile` holds the row of the new owner, or the books, and gives the answer. */
+async function giveWhile(
+  id: string,
+  to: string,
+  lock: 'to' | 'books',
+  meanwhile: (trx: Transaction<DB>) => Promise<unknown>
+) {
+  const { giving } = await db.transaction().execute(async (trx) => {
+    if (lock === 'books') await lockBooks(trx, taxpayer)
+    else await trx.selectFrom('users').select('id').where('id', '=', to).forUpdate().execute()
+    let answered = false
+    const giving = giveAccount(taxpayer, id, to).finally(() => (answered = true))
+    const isWaiting = sql`select from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`
+    await vi.waitUntil(async () => answered || (await isWaiting.execute(trx)).rows.length > 0, 5000)
+    expect(answered).toBe(false)
+    await meanwhile(trx)
+    return { giving }
+  })
+  return giving
+}
+
+test('giving an account away waits for what happens to the people in it, and then refuses', async () => {
+  const gone = await addUser(household, { switched_off_at: new Date() })
+  const heir = await addAbleUser(household)
+  const id = await addPrivateCash(taxpayer, gone)
+  const viewer = await addUser(await addHousehold())
+  const record = { record_kind: 'books.account', record_id: id }
+  await addGrant({ to_user_id: viewer, given_by: gone, taxpayer_id: taxpayer, ...record }, ['books.account.view'])
+  const setUser =
+    (user: string, set: { switched_off_at?: Date | null; household_id?: string }) => (trx: Transaction<DB>) =>
+      trx.updateTable('users').set(set).where('id', '=', user).execute()
+  const isStill = async (owner: string) => {
+    const left = await db.selectFrom('books_accounts').select('owner_user_id').where('id', '=', id).execute()
+    expect(left).toEqual([{ owner_user_id: owner }])
+    expect(await db.selectFrom('access_grants').select('id').execute()).toHaveLength(1)
+  }
+  const denied = { ok: false, error: 'denied' }
+
+  const leaving = await addAbleUser(household)
+  expect(await giveWhile(id, leaving, 'to', setUser(leaving, { switched_off_at: new Date() }))).toEqual(denied)
+  const moving = await addAbleUser(household)
+  const elsewhere = await addHousehold()
+  expect(await giveWhile(id, moving, 'to', setUser(moving, { household_id: elsewhere }))).toEqual(denied)
+  await isStill(gone)
+
+  const staying = await addAbleUser(household)
+  expect(await giveWhile(id, staying, 'books', setUser(gone, { switched_off_at: null }))).toEqual(denied)
+  await isStill(gone)
+  await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', gone).execute()
+
+  // A successor takes it after it was read under the lock.
+  const passOn = (trx: Transaction<DB>) =>
+    trx.updateTable('books_accounts').set({ owner_user_id: heir }).where('id', '=', id).execute()
+  expect(await giveWhile(id, staying, 'to', passOn)).toEqual(denied)
+  await isStill(heir)
+})
+
+test('a keeper who moves away with the books meanwhile is not given an account in them', async () => {
+  const gone = await addUser(household, { switched_off_at: new Date() })
+  const id = await addPrivateCash(taxpayer, gone)
+  const viewer = await addUser(await addHousehold())
+  const record = { record_kind: 'books.account', record_id: id }
+  await addGrant({ to_user_id: viewer, given_by: gone, taxpayer_id: taxpayer, ...record }, ['books.account.view'])
+  await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', keeper).execute()
+  const household_id = await addHousehold()
+  await signInAs(await addAbleUser(household))
+  // The move is stored before the new owner is looked up.
+  const answer = await giveWhile(id, keeper, 'books', async (trx) => {
+    await trx.updateTable('users').set({ household_id }).where('id', '=', keeper).execute()
+    await trx.updateTable('taxpayers').set({ household_id }).where('id', '=', taxpayer).execute()
+  })
+  expect(answer).toEqual({ ok: false, error: 'denied' })
+  const left = await db.selectFrom('books_accounts').select('owner_user_id').where('id', '=', id).execute()
+  expect(left).toEqual([{ owner_user_id: gone }])
+  expect(await db.selectFrom('access_grants').select('id').execute()).toHaveLength(1)
 })

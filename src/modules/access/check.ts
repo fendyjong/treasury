@@ -1,7 +1,7 @@
 import { db } from '@/db/client'
 import { redirect } from 'next/navigation'
 import 'server-only'
-import { decide } from './decide'
+import { decide, isAdminOf } from './decide'
 import { currentUser, type User } from './session'
 
 export { currentUser, type User }
@@ -79,4 +79,10 @@ export async function authorize(action: string, resource: Resource): Promise<voi
 export async function filterAllowed<T>(action: string, rows: T[], toResource: (row: T) => Resource): Promise<T[]> {
   const allowed = await Promise.all(rows.map((row) => can(action, toResource(row))))
   return rows.filter((_, index) => allowed[index])
+}
+
+/** Whether the signed-in user is an admin of the household the taxpayer belongs to. False for a text that is no id. */
+export async function isAdminOfBooks(taxpayer: string): Promise<boolean> {
+  const user = await currentUser()
+  return user !== null && UUID.test(taxpayer) && isAdminOf(user, taxpayer.toLowerCase())
 }

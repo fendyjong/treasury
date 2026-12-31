@@ -11,6 +11,8 @@ import { createTranslator, NextIntlClientProvider } from 'next-intl'
 import { randomUUID } from 'node:crypto'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
+import { writeEvent } from './events'
+import { givenAccounts } from './people-data'
 import {
   proposeDeletion,
   proposeJoin,
@@ -460,6 +462,60 @@ test('what a server admin did to an admin has a red bar, for the person and for 
   ])
   expect(await barsOf(siti)).toEqual([off, ['/households/people', `Ani Contoh took your admin role away on ${today}.`]])
   expect(await barsOf(jauh)).toEqual([])
+})
+
+test('the bar about an account given away: for the household, once for two alike, for 30 days, and not the account', async () => {
+  const joko = await addUser(elsewhere, { display_name: 'Joko Contoh', switched_off_at: new Date() })
+  const given = (to: string, of = household) =>
+    writeEvent(db, {
+      kind: 'account_given',
+      actor: budi,
+      subject: to,
+      detail: { household: of, taxpayer: randomUUID(), account: randomUUID(), from: joko },
+    })
+  const barsOf = async (user: string) => {
+    await signInAs(user)
+    const bars = (await html(Notices())).matchAll(/<a [^>]*?class="([^"]*)"[^>]*?href="([^"]*)"[^>]*>([^<]*)/g)
+    return [...bars].filter(([, , href]) => href === '/books').map(([, look, , text]) => [look.includes('red'), text])
+  }
+  const today = dayIn(0)
+  const bar = (name: string) => [
+    false,
+    `Budi Contoh gave a cash or bank account of Joko Contoh to ${name} on ${today}.`,
+  ]
+
+  await given(siti)
+  await given(siti)
+  await given(budi)
+  for (const user of [budi, siti]) expect(await barsOf(user)).toEqual([bar('Budi Contoh'), bar('Siti Contoh')])
+  expect(await barsOf(jauh)).toEqual([])
+
+  // With nothing else to say, the bars are there alone.
+  await db.updateTable('users').set({ successor_user_id: jauh }).where('id', '=', siti).execute()
+  await signInAs(siti)
+  expect((await html(Notices())).match(/<a /g)).toHaveLength(2)
+
+  const age = (days: number) => sql`update access_events set at = at - ${days} * interval '1 day'`.execute(db)
+  await age(29)
+  expect(await barsOf(siti)).toHaveLength(2)
+  await age(1)
+  expect(await barsOf(siti)).toEqual([])
+})
+
+test('an account given away is told on each day it happened, and not once a person in it is deleted', async () => {
+  const joko = await addUser(household, { display_name: 'Joko Contoh', switched_off_at: new Date() })
+  const given = () =>
+    writeEvent(db, { kind: 'account_given', actor: budi, subject: siti, detail: { household, from: joko } })
+  await given()
+  await sql`update access_events set at = at - interval '1 day'`.execute(db)
+  await given()
+  const names = { by: 'Budi Contoh', owner: 'Joko Contoh', name: 'Siti Contoh' }
+  expect(await givenAccounts()).toEqual([
+    { ...names, at: dayIn(0) },
+    { ...names, at: dayIn(-1) },
+  ])
+  await db.deleteFrom('users').where('id', '=', joko).execute()
+  expect(await givenAccounts()).toEqual([])
 })
 
 test('the page to start or join a household offers the countries by name', async () => {

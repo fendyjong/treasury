@@ -1,14 +1,26 @@
 import { db } from '@/db/client'
 import { AccessDenied, can } from '@/modules/access/check'
-import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
+import {
+  addAbleUser,
+  addGrant,
+  addHousehold,
+  addTaxpayerOf,
+  addUser,
+  connectionsWait,
+  newBrowser,
+  signInAs,
+} from '@/modules/access/test-support'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
 import {
   accountOf,
   addAccount,
   changeAccount,
+  giveAccount,
   ledgerOf,
   ledgerTotals,
+  newOwners,
+  ownerless,
   removeAccount,
   setPrivate,
   setTaxLine,
@@ -16,7 +28,7 @@ import {
   unarchiveAccount,
 } from './accounts'
 import { cancelEntry, saveEntry } from './entries'
-import { booksOf, openBooks } from './ledger'
+import { booksOf, lockBooks, openBooks } from './ledger'
 import { accountId, addPrivateCash, closeIntoOther, enter, fieldsOf, openBooksOfKeeper } from './test-support'
 import { resourceOf } from './visible'
 
@@ -429,4 +441,157 @@ test('a line of an account in another currency has its amount there, below zero 
     .execute()
   const { lines: shown } = await ledgerOf(cash, {}, 1)
   expect(shown.map((line) => line.foreign)).toEqual([null, '0.50', null, '-0.50'])
+})
+
+/** Somebody of the household who is switched off, with a private, a plain and an archived cash account. */
+async function leftBehind() {
+  const gone = await addUser(household, { display_name: 'Joko Contoh', role: 'reader', switched_off_at: new Date() })
+  const [hidden, plain, archived] = [
+    await addPrivateCash(taxpayer, gone, '1900'),
+    await addPrivateCash(taxpayer, gone, '1901'),
+    await addPrivateCash(taxpayer, gone, '1902'),
+  ]
+  await db.updateTable('books_accounts').set({ private: false }).where('id', '=', plain).execute()
+  await db.updateTable('books_accounts').set({ archived_at: new Date() }).where('id', '=', archived).execute()
+  const ani = await addAbleUser(household, { display_name: 'Ani Contoh', role: 'reader' })
+  return { gone, hidden, plain, archived, ani }
+}
+const ownerOf = async (id: string) => (await storedAccount(taxpayer, id))!.owner_user_id
+const switchOn = (user: string, switched_off_at: Date | null = null) =>
+  db.updateTable('users').set({ switched_off_at }).where('id', '=', user).execute()
+const grantsOn = async (id: string) =>
+  (await db.selectFrom('access_grants').select('id').where('record_id', '=', id).execute()).length
+const givenEvents = () =>
+  db
+    .selectFrom('access_events')
+    .select(['actor_user_id', 'subject_user_id', 'detail'])
+    .where('kind', '=', 'account_given')
+    .execute()
+
+test('an admin sees the cash accounts of a switched-off owner, and who may have them', async () => {
+  const { gone, hidden, plain, archived, ani } = await leftBehind()
+  await addUser(household, { display_name: 'Belum Masuk' })
+  await addAbleUser(household, { display_name: 'Sudah Pergi', switched_off_at: new Date() })
+  const line = (id: string, code: string) => ({ id, code, name: 'Kas Siti', owner: 'Joko Contoh' })
+  const all = [line(hidden, '1900'), line(plain, '1901'), line(archived, '1902')]
+  expect(await ownerless(taxpayer)).toEqual(all)
+  expect(await newOwners(taxpayer)).toEqual([{ id: ani, name: 'Ani Contoh' }])
+
+  const manager = await addUser(household, { role: 'manager' })
+  await give(other, BOOKKEEPING)
+  for (const user of [manager, ani, owner, other]) {
+    await signInAs(user)
+    expect([await ownerless(taxpayer), await newOwners(taxpayer)]).toEqual([[], []])
+  }
+  newBrowser()
+  expect([await ownerless(taxpayer), await newOwners(taxpayer)]).toEqual([[], []])
+
+  await signInAs(keeper)
+  for (const id of ['x', randomUUID()]) expect([await ownerless(id), await newOwners(id)]).toEqual([[], []])
+  await switchOn(gone)
+  expect(await ownerless(taxpayer)).toEqual([])
+  await switchOn(gone, new Date())
+  await closeIntoOther(taxpayer, household, keeper)
+  expect(await ownerless(taxpayer)).toEqual([])
+})
+
+test('an account given away has its new owner, stays private, and the access on it ends', async () => {
+  const { gone, hidden, plain, archived, ani } = await leftBehind()
+  await give(other, ['books.account.view'], hidden, gone)
+  await give(owner, ['books.account.view'], hidden)
+  await give(other, ['books.account.view'], plain)
+  await give(other, ['books.account.view'])
+  expect(await giveAccount(taxpayer, hidden, ani)).toEqual(ok)
+  expect(await storedAccount(taxpayer, hidden)).toMatchObject({ owner_user_id: ani, private: true, archived_at: null })
+  expect([await grantsOn(hidden), await grantsOn(plain)]).toEqual([0, 1])
+  expect(await db.selectFrom('access_grants').select('id').where('record_id', 'is', null).execute()).toHaveLength(1)
+  expect(await givenEvents()).toEqual([
+    { actor_user_id: keeper, subject_user_id: ani, detail: { household, taxpayer, account: hidden, from: gone } },
+  ])
+
+  expect(await accountOf(taxpayer, hidden)).toBeNull()
+  await signInAs(ani)
+  expect(await accountOf(taxpayer, hidden)).toMatchObject({ id: hidden })
+
+  await signInAs(keeper)
+  expect(await giveAccount(taxpayer, archived, ani)).toEqual(ok)
+  expect(await storedAccount(taxpayer, archived)).toMatchObject({ owner_user_id: ani, archived_at: expect.any(Date) })
+  expect((await ownerless(taxpayer)).map(({ id }) => id)).toEqual([plain])
+  // Whoever comes back does not get it back.
+  await switchOn(gone)
+  expect(await ownerOf(hidden)).toBe(ani)
+})
+
+test('an admin takes a private account themself', async () => {
+  const { hidden } = await leftBehind()
+  await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', keeper).execute()
+  expect(await accountOf(taxpayer, hidden)).toBeNull()
+  expect(await giveAccount(taxpayer, hidden, keeper)).toEqual(ok)
+  expect(await accountOf(taxpayer, hidden)).toMatchObject({ owner_user_id: keeper, private: true })
+})
+
+test('nobody else gives an account away, and none of an active owner', async () => {
+  const { gone, hidden, ani } = await leftBehind()
+  await give(other, ['books.account.view'], hidden, gone)
+  await give(other, [...BOOKKEEPING, 'books.account.delete'])
+  const manager = await addAbleUser(household, { role: 'manager' })
+  const theirs = await addTaxpayerOf(other, await addHousehold(), 'Warung Contoh')
+  const isKept = async () => {
+    expect([await ownerOf(hidden), await grantsOn(hidden), await givenEvents()]).toEqual([gone, 1, []])
+  }
+
+  for (const user of [manager, ani, owner, other]) {
+    await signInAs(user)
+    for (const to of [user, ani]) expect(await giveAccount(taxpayer, hidden, to)).toEqual(refused('denied'))
+  }
+  await signInAs(manager)
+  await switchOn(manager, new Date())
+  await expect(giveAccount(taxpayer, hidden, ani)).rejects.toThrow('redirect to /sign-in')
+  newBrowser()
+  await expect(giveAccount(taxpayer, hidden, ani)).rejects.toThrow('redirect to /sign-in')
+  await isKept()
+
+  await signInAs(keeper)
+  const able = await addAbleUser(await addHousehold())
+  // Of another household, switched off, not set up yet, nobody, and no id.
+  for (const to of [able, gone, manager, await addUser(household), randomUUID(), 'x', ''])
+    expect(await giveAccount(taxpayer, hidden, to)).toEqual(refused('denied'))
+  // An account of an active owner, one that is no cash account, one of other books, none, and no id.
+  for (const id of [await accountId(taxpayer, '1000'), await accountId(taxpayer, '4000'), randomUUID(), 'x'])
+    expect(await giveAccount(taxpayer, id, ani)).toEqual(refused('denied'))
+  for (const of of [theirs, randomUUID(), 'x']) expect(await giveAccount(of, hidden, ani)).toEqual(refused('denied'))
+  const second = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  await openBooks(second, 'IDR')
+  expect(await giveAccount(second, hidden, ani)).toEqual(refused('denied'))
+  await switchOn(gone)
+  expect(await giveAccount(taxpayer, hidden, ani)).toEqual(refused('denied'))
+  await isKept()
+  expect(await ownerOf(await accountId(taxpayer, '1000'))).toBe(keeper)
+})
+
+test('in closed books no account is given away', async () => {
+  const { gone, hidden, ani } = await leftBehind()
+  await give(other, ['books.account.view'], hidden, gone)
+  await closeIntoOther(taxpayer, household, keeper)
+  expect(await giveAccount(taxpayer, hidden, ani)).toEqual(refused('closed'))
+  expect([await ownerOf(hidden), await grantsOn(hidden), await givenEvents()]).toEqual([gone, 1, []])
+})
+
+test('of two admins who give one account at once, one is refused', async () => {
+  const { hidden, ani } = await leftBehind()
+  const dewi = await addAbleUser(household, { display_name: 'Dewi Contoh' })
+  const { answers } = await db.transaction().execute(async (trx) => {
+    await lockBooks(trx, taxpayer)
+    const first = giveAccount(taxpayer, hidden, ani)
+    await connectionsWait(1)
+    await signInAs(dewi)
+    const second = giveAccount(taxpayer, hidden, dewi)
+    await connectionsWait(2)
+    return { answers: Promise.all([first, second]) }
+  })
+  const both = await answers
+  expect(both).toContainEqual(ok)
+  expect(both).toContainEqual(refused('denied'))
+  expect(await ownerOf(hidden)).toBe(both[0].ok ? ani : dewi)
+  expect(await givenEvents()).toHaveLength(1)
 })

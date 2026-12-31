@@ -1,5 +1,5 @@
 import { db } from '@/db/client'
-import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
+import { addAbleUser, addGrant, addTaxpayerOf, addUser, signInAs } from '@/modules/access/test-support'
 import { sql } from 'kysely'
 import { refresh } from 'next/cache'
 import { beforeEach, expect, test, vi } from 'vitest'
@@ -202,4 +202,17 @@ test('the form sends foreign money as JSON, for saving and for the button', asyn
   expect(await actions.workOutEntry(null, form)).toEqual({ ok: true, values: ['700000.00', null] })
   expect(refresh).not.toHaveBeenCalled()
   expect(await entries()).toHaveLength(1)
+})
+
+test('giving an account away reads the form and shows the page again, and not after a refusal', async () => {
+  const gone = await addUser(household, { switched_off_at: new Date() })
+  const ani = await addAbleUser(household, { role: 'reader' })
+  const account = await addPrivateCash(taxpayer, gone)
+  const send = (to: string) => actions.giveAccount(null, formOf({ taxpayer, account, to }))
+  expect(await send('')).toEqual(denied)
+  expect(refresh).not.toHaveBeenCalled()
+  expect(await send(ani)).toEqual({ ok: true })
+  expect(refresh).toHaveBeenCalledOnce()
+  await signInAs(ani)
+  expect(await send(ani)).toEqual(denied)
 })

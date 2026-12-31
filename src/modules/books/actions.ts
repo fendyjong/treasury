@@ -138,6 +138,12 @@ export async function unarchiveAccount(_: Answer | null, form: FormData): Promis
   return guarded(async () => shown(await accounts.unarchiveAccount(text(form, 'taxpayer'), text(form, 'account'))))
 }
 
+export async function giveAccount(_: Answer | null, form: FormData): Promise<Answer> {
+  return guarded(async () =>
+    shown(await accounts.giveAccount(text(form, 'taxpayer'), text(form, 'account'), text(form, 'to')))
+  )
+}
+
 /** The taxpayer of a grant is the one stored on the account; the page's own must be the same. */
 export async function giveAccountAccess(_: Result | null, form: FormData): Promise<Result> {
   return guarded(async () => {

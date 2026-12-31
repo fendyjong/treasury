@@ -38,7 +38,8 @@
     "access": "Access",
     "makeCode": "Make a setup code",
     "codeOnce": "Code for {name}: {code}. It is shown once and lasts 7 days. Tell it to the person yourself.",
-    "offBy": "{by} switched {name} off on {date}."
+    "offBy": "{by} switched {name} off on {date}.",
+    "accountGiven": "{by} gave a cash or bank account of {owner} to {name} on {date}."
   },
   "successor": {
     "title": "Your successor",

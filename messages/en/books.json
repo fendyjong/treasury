@@ -91,7 +91,14 @@
     "held": "Still held, each purchase at its own rate",
     "boughtOn": "Bought on",
     "rate": "Rate",
-    "value": "Value"
+    "value": "Value",
+    "give": {
+      "title": "Accounts without an active owner",
+      "hint": "The owner of these accounts is switched off. Give each to another user of this household. A private account stays private. Access given on any of these accounts ends. Everybody in the household is told.",
+      "owner": "Owner: {name}",
+      "to": "New owner",
+      "submit": "Give"
+    }
   },
   "account": {
     "archived": "An archived account cannot be used."
