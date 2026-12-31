@@ -8,6 +8,7 @@ import { AccessDenied, requireUser } from './check'
 import { steps } from './request-kinds'
 import { ANSWER_TIME, canBeObjectedTo, outcome, SILENCE_TIME, tally, type Asked, type Outcome } from './request-outcome'
 import { isAlive } from './reset'
+import { fillAdmins } from './roles'
 
 // This module and `check.ts`, `request-kinds.ts`, `succession.ts`, `roles.ts` and `reset.ts` import each other. None uses
 // another while it loads.
@@ -68,7 +69,7 @@ type PeopleEvent = {
     | 'taken_over'
     | 'setup_code_made'
     | 'role_set'
-  /** Null when time caused it. */
+  /** Null when nobody did it: time, or a household without an admin. */
   actor: string | null
   subject?: string | null
   /** Ids only: never a name or a code. */
@@ -83,7 +84,7 @@ export async function writePeopleEvent(trx: Trx, { kind, actor, subject, detail 
 }
 
 /** The text of a database error names the constraint, but its detail holds the values, so only the text is written. */
-const logFailure = (what: string, error: unknown) =>
+export const logFailure = (what: string, error: unknown) =>
   console.error(`${what} failed and was rolled back:`, error instanceof Error ? error.message : error)
 
 /** Runs a change that a person asked for, all of it or nothing. `what` names it in the server's log. */
@@ -347,8 +348,8 @@ export async function makeWay(kind: string, once: string, proposer: string, trx:
 }
 
 /**
- * Decides every request whose time is up. Nothing on the server runs by the clock, so `currentUser` calls it before it
- * looks the session up. React keeps it to once for one render.
+ * Decides every request whose time is up. Then it gives each household without an admin one. Nothing on the server runs by
+ * the clock, so `currentUser` calls it before it looks the session up. React keeps it to once for one render.
  */
 export const settle = cache(async () => {
   const due = await db
@@ -369,6 +370,7 @@ export const settle = cache(async () => {
       logFailure(`the request ${id}`, error)
     }
   }
+  await fillAdmins()
 })
 
 export type OpenRequest = {
