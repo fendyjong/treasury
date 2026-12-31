@@ -11,7 +11,8 @@
     "later": "There is an entry, or an asset that changed books, after that day. Move or cancel the entry, enter it in the other books, or take a later year.",
     "private": "A private account still has a balance. Its owner opens it to the others, or empties it with an entry dated on the last day of the year or before.",
     "equity": "The old books have no equity account for the result so far.",
-    "picked": "Pick an account of the same kind in the new books for every balance. It may not be archived or private."
+    "picked": "Pick an account of the same kind and currency in the new books for every balance. It may not be archived or private.",
+    "purchases": "Entries of the new books after that day already took money out of the account in another currency that was picked. Add another account in that currency there and pick it."
   },
   "open": {
     "title": "Open the books",
@@ -60,7 +61,13 @@
     "unbalanced": "Debits and credits differ.",
     "stale": "Someone else changed this entry. Reload the page.",
     "assetInvalid": "What was typed about the asset is not valid, or this account cannot have an asset.",
-    "carried": "This entry was made when books closed, and it is never changed or cancelled. Put a mistake right with an ordinary entry."
+    "carried": "This entry was made when books closed, and it is never changed or cancelled. Put a mistake right with an ordinary entry.",
+    "workOut": "Work out foreign money",
+    "foreignInvalid": "Money in another currency needs its amount in that currency. What is bought or received also needs a rate, with at most sixteen decimals, a value of at least 0.01, and a day that is not after the date of the entry.",
+    "foreignValue": "The value of the money in another currency is not worked out yet, or it has changed. Press \"Work out foreign money\".",
+    "foreignShort": "Before this entry the account does not hold that much in its currency, or what goes out is worth less than 0.01, or more is moved in than goes out.",
+    "foreignUsed": "This would change the money that entry no. {number} took out. Change or cancel that entry first.",
+    "foreignUsedHidden": "This would change money that already went out of an account you may not see. Ask the owner of the account it was moved to."
   },
   "save": "Save",
   "accounts": {
@@ -80,7 +87,11 @@
     "balance": "Balance",
     "codeTaken": "The code is already used.",
     "invalid": "The code or the name is not valid.",
-    "carried": "This account took over a balance when books closed, so it is not made private. Open a new account for a private one."
+    "carried": "This account took over a balance when books closed, so it is not made private. Open a new account for a private one.",
+    "held": "Still held, each purchase at its own rate",
+    "boughtOn": "Bought on",
+    "rate": "Rate",
+    "value": "Value"
   },
   "account": {
     "archived": "An archived account cannot be used."
@@ -123,7 +134,9 @@
     "income": "Income",
     "otherIncome": "Other income",
     "expenses": "Expenses",
-    "taxes": "Taxes"
+    "taxes": "Taxes",
+    "exchangeGain": "Gain from currency exchange",
+    "exchangeLoss": "Loss from currency exchange"
   },
   "actions": {
     "ledger": {
@@ -153,7 +166,14 @@
   "line": {
     "asset": "Asset",
     "noAsset": "No asset",
-    "newAsset": "A new asset"
+    "newAsset": "A new asset",
+    "foreign": "Money in {currency}",
+    "bought": "Bought or received",
+    "moved": "Moved in from another account",
+    "out": "Goes out",
+    "foreignAmount": "Amount in {currency}",
+    "rate": "Rate, {books} for 1 {currency}",
+    "boughtOn": "Day bought, empty for the date of the entry"
   },
   "stat": {
     "before": "Last year {amount}",

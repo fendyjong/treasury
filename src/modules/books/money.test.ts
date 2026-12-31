@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { amountFormat, fromHundredths, parseAmount, sumOf, toHundredths } from './money'
+import { amountFormat, fromHundredths, parseAmount, parseRate, sumOf, toHundredths, valueAt } from './money'
 
 test.each([
   ['1500000', '1500000.00'],
@@ -46,4 +46,36 @@ test('shows two decimals and every digit, whatever is usual for the currency', (
   expect(plain(amountFormat('en', 'JPY')('1234.50'))).toBe('¥1,234.50')
   expect(plain(amountFormat('id', 'IDR')('9999999999999999.99'))).toBe('Rp 9.999.999.999.999.999,99')
   expect(plain(amountFormat('en', 'IDR')('-5.00'))).toBe('-IDR 5.00')
+})
+
+test.each([
+  ['14000', '14000'],
+  [' 0014000,50 ', '14000.5'],
+  ['14000.0', '14000'],
+  ['0.0000000000000001', '0.0000000000000001'],
+  ['9999999999.9999999999999999', '9999999999.9999999999999999'],
+])('takes %j as a rate, as the database writes it', (typed, rate) => {
+  expect(parseRate(typed)).toBe(rate)
+})
+
+test.each(['', ' ', '0', '0,000', '-1', '+1', '1.', '.5', '1e3', '1,000.5', '12345678901', '1.12345678901234567', 'x'])(
+  '%j is no rate',
+  (typed) => {
+    expect(parseRate(typed)).toBeNull()
+  }
+)
+
+test.each([
+  ['100.00', '14000', '1400000.00'],
+  ['1000000000.00', '0.00009615385', '96153.85'],
+  ['1000000.00', '0.0000613497', '61.35'],
+  ['33.33', '14123.4567', '470734.81'],
+  // Half a hundredth goes up, and a little less than half is nothing.
+  ['0.01', '0.5', '0.01'],
+  ['0.01', '0.4999999999999999', null],
+  // The largest amount keeps every digit; one above it is none.
+  ['9999999999999.99', '1', '9999999999999.99'],
+  ['9999999999999.99', '1.01', null],
+])('%s at %s is worth %s', (amount, rate, value) => {
+  expect(valueAt(amount, rate)).toBe(value)
 })

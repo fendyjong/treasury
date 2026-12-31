@@ -9,10 +9,14 @@ import { standardChart } from './standard-chart'
 import { settingsOf } from './today'
 import { currentEntries, mayEnter, type Reader } from './visible'
 
-/** `error` is a key of the screen text `books`, or `denied`. */
-export type Answer = { ok: true } | { ok: false; error: string }
+/** `error` is a key of the screen text `books`, or `denied`; `values` is what that text names. */
+export type Answer = { ok: true } | { ok: false; error: string; values?: Record<string, string> }
 
-export const refused = (error: string) => ({ ok: false as const, error })
+export const refused = (error: string, values?: Record<string, string>) => ({
+  ok: false as const,
+  error,
+  ...(values && { values }),
+})
 
 /** A taxpayer with its household and its books; null when the signed-in user may not open them. */
 export async function booksOf(taxpayer: string) {

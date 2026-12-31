@@ -11,7 +11,8 @@
     "later": "Ada jurnal, atau aset yang berpindah pembukuan, setelah hari itu. Pindahkan atau batalkan jurnalnya, catat di pembukuan yang lain, atau pilih tahun yang lebih baru.",
     "private": "Akun pribadi masih memiliki saldo. Pemiliknya membuka akun itu untuk yang lain, atau mengosongkannya dengan jurnal bertanggal paling lambat hari terakhir tahun itu.",
     "equity": "Pembukuan lama tidak memiliki akun modal untuk hasil berjalan.",
-    "picked": "Pilih akun yang sejenis di pembukuan baru untuk setiap saldo. Akun itu tidak boleh diarsipkan atau pribadi."
+    "picked": "Pilih akun dengan jenis dan mata uang yang sama di pembukuan baru untuk setiap saldo. Akun itu tidak boleh diarsipkan atau pribadi.",
+    "purchases": "Jurnal di pembukuan baru setelah hari itu sudah mengeluarkan uang dari akun mata uang lain yang dipilih. Tambah akun lain dalam mata uang itu di sana dan pilih akun itu."
   },
   "open": {
     "title": "Buka pembukuan",
@@ -60,7 +61,13 @@
     "unbalanced": "Debit dan kredit tidak sama.",
     "stale": "Jurnal ini sudah diubah orang lain. Muat ulang halaman.",
     "assetInvalid": "Isian aset tidak sah, atau akun ini tidak dapat memiliki aset.",
-    "carried": "Jurnal ini dibuat saat pembukuan ditutup dan tidak pernah diubah atau dibatalkan. Perbaiki kesalahan dengan jurnal biasa."
+    "carried": "Jurnal ini dibuat saat pembukuan ditutup dan tidak pernah diubah atau dibatalkan. Perbaiki kesalahan dengan jurnal biasa.",
+    "workOut": "Hitung valuta asing",
+    "foreignInvalid": "Uang dalam mata uang lain memerlukan jumlah dalam mata uang itu. Yang dibeli atau diterima juga memerlukan kurs, paling banyak enam belas desimal, nilai paling sedikit 0,01, dan tanggal yang tidak melewati tanggal jurnal.",
+    "foreignValue": "Nilai uang dalam mata uang lain belum dihitung atau sudah berubah. Tekan \"Hitung valuta asing\".",
+    "foreignShort": "Sebelum jurnal ini akun tidak memiliki sebanyak itu dalam mata uangnya, atau yang keluar bernilai kurang dari 0,01, atau yang dipindahkan masuk lebih banyak daripada yang keluar.",
+    "foreignUsed": "Ini akan mengubah uang yang dikeluarkan jurnal no. {number}. Ubah atau batalkan jurnal itu dahulu.",
+    "foreignUsedHidden": "Ini akan mengubah uang yang sudah keluar dari akun yang tidak dapat Anda lihat. Tanyakan kepada pemilik akun tujuan pemindahan uang itu."
   },
   "save": "Simpan",
   "accounts": {
@@ -80,7 +87,11 @@
     "balance": "Saldo",
     "codeTaken": "Kode sudah dipakai.",
     "invalid": "Kode atau nama tidak sah.",
-    "carried": "Akun ini menerima saldo saat pembukuan ditutup, jadi tidak dijadikan pribadi. Buka akun baru untuk akun pribadi."
+    "carried": "Akun ini menerima saldo saat pembukuan ditutup, jadi tidak dijadikan pribadi. Buka akun baru untuk akun pribadi.",
+    "held": "Masih dimiliki, setiap pembelian dengan kursnya sendiri",
+    "boughtOn": "Dibeli pada",
+    "rate": "Kurs",
+    "value": "Nilai"
   },
   "account": {
     "archived": "Akun yang diarsipkan tidak dapat dipakai."
@@ -123,7 +134,9 @@
     "income": "Pendapatan",
     "otherIncome": "Pendapatan lain",
     "expenses": "Beban",
-    "taxes": "Pajak"
+    "taxes": "Pajak",
+    "exchangeGain": "Laba selisih kurs",
+    "exchangeLoss": "Rugi selisih kurs"
   },
   "actions": {
     "ledger": {
@@ -153,7 +166,14 @@
   "line": {
     "asset": "Aset",
     "noAsset": "Tanpa aset",
-    "newAsset": "Aset baru"
+    "newAsset": "Aset baru",
+    "foreign": "Uang dalam {currency}",
+    "bought": "Dibeli atau diterima",
+    "moved": "Dipindahkan dari akun lain",
+    "out": "Keluar",
+    "foreignAmount": "Jumlah dalam {currency}",
+    "rate": "Kurs, {books} untuk 1 {currency}",
+    "boughtOn": "Tanggal dibeli, kosong untuk tanggal jurnal"
   },
   "stat": {
     "before": "Tahun lalu {amount}",
