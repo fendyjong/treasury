@@ -7,7 +7,7 @@ import type { Transaction } from 'kysely'
 import { createHash, randomUUID } from 'node:crypto'
 import 'server-only'
 import { kindOf } from './kind-of'
-import { owners, type FileOwner } from './owners'
+import { owners } from './owners'
 import { isId, open, put, remove } from './store'
 
 export type FileRow = { id: string; name: string; type: string; size: number; addedBy: string; addedAt: Date }
@@ -17,9 +17,16 @@ export type FileResult = { ok: true } | { ok: false; error: string }
 const refused = (error: string): FileResult => ({ ok: false, error })
 
 /** Asks the part that owns the record. The kind may come from a form, so `constructor` must not count as one. */
-async function may(question: keyof FileOwner, kind: string, recordId: string) {
+async function may(question: 'mayView' | 'mayChange', kind: string, recordId: string) {
   return Object.hasOwn(owners, kind) && isId(recordId) && owners[kind][question](recordId)
 }
+
+/**
+ * Whose books the record is in; undefined for a kind that never passes into others. Ask it before `may`, and again in the
+ * transaction that writes: when the answer changed, the right was asked for books that the record has left.
+ */
+const booksOf = async (kind: string, recordId: string, trx?: Transaction<DB>) =>
+  Object.hasOwn(owners, kind) && isId(recordId) ? owners[kind].booksOf?.(recordId, trx) : undefined
 
 /** The name for showing: without the folders before it and without control characters, 1 to 200 characters. */
 function shownName(name: string) {
@@ -55,6 +62,7 @@ export async function filesOf(kind: string, recordId: string): Promise<FileRow[]
 
 export async function addFile(kind: string, recordId: string, file: File): Promise<FileResult> {
   const user = await currentUser()
+  const books = await booksOf(kind, recordId)
   if (!user || !(await may('mayChange', kind, recordId))) return refused('denied')
   if (file.size > maxFileSize) return refused('tooBig')
   const bytes = Buffer.from(await file.arrayBuffer())
@@ -63,8 +71,10 @@ export async function addFile(kind: string, recordId: string, file: File): Promi
 
   const id = randomUUID()
   await put(id, bytes)
+  let added: boolean
   try {
-    await db.transaction().execute(async (trx) => {
+    added = await db.transaction().execute(async (trx) => {
+      if ((await booksOf(kind, recordId, trx)) !== books) return false
       const { record_id } = await trx
         .insertInto('files')
         .values({
@@ -80,6 +90,7 @@ export async function addFile(kind: string, recordId: string, file: File): Promi
         .returning('record_id')
         .executeTakeFirstOrThrow()
       await writeEvent(trx, { kind: 'file_added', actor: user.id, detail: { file: id, record_kind: kind, record_id } })
+      return true
     })
   } catch (error) {
     // A commit whose answer was lost has stored the row, and then the file must stay. So it must when nobody can tell.
@@ -95,7 +106,9 @@ export async function addFile(kind: string, recordId: string, file: File): Promi
     if (hasNoRow) await discard(id)
     throw error
   }
-  return { ok: true }
+  if (added) return { ok: true }
+  await discard(id)
+  return refused('denied')
 }
 
 export async function removeFile(id: string): Promise<FileResult> {
@@ -106,9 +119,12 @@ export async function removeFile(id: string): Promise<FileResult> {
     .select(['id', 'record_kind', 'record_id'])
     .where('id', '=', id)
     .executeTakeFirst()
-  if (!file || !(await may('mayChange', file.record_kind, file.record_id))) return refused('denied')
+  if (!file) return refused('denied')
+  const books = await booksOf(file.record_kind, file.record_id)
+  if (!(await may('mayChange', file.record_kind, file.record_id))) return refused('denied')
 
   const removed = await db.transaction().execute(async (trx) => {
+    if ((await booksOf(file.record_kind, file.record_id, trx)) !== books) return false
     const { numDeletedRows } = await trx.deleteFrom('files').where('id', '=', file.id).executeTakeFirstOrThrow()
     // Somebody else removed it in the meantime.
     if (numDeletedRows === BigInt(0)) return false

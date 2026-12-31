@@ -101,6 +101,7 @@ export interface AssetVersions {
   asset_id: string
   data: string
   fingerprint: Buffer
+  passed_from: string | null
   previous: Buffer | null
   saved_at: Timestamp
   saved_by: string

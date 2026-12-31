@@ -9,7 +9,7 @@
     "lint": "eslint . && prettier --check .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "bash scripts/with-env.sh vitest run",
-    "test:e2e": "bash scripts/with-env.sh node scripts/e2e.mjs",
+    "test:e2e": "bash scripts/with-env.sh node scripts/apart.mjs node scripts/e2e.mjs",
     "db:migrate": "bash scripts/with-env.sh node scripts/migrate.mjs",
     "db:types": "bash scripts/with-env.sh node scripts/db-types.mjs",
     "db:reset": "bash scripts/with-env.sh node scripts/db-admin.mjs reset",

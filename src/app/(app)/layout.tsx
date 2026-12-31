@@ -1,6 +1,6 @@
 import { AppShell } from '@/components/ui/app-shell'
 import { BackupNotice } from '@/components/ui/backup-notice'
-import { currentUser } from '@/modules/access/check'
+import { requireUser } from '@/modules/access/check'
 import { SignedInAs } from '@/modules/access/signed-in-as'
 import { getTranslations } from 'next-intl/server'
 
@@ -8,12 +8,13 @@ type Props = { children: React.ReactNode; notices: React.ReactNode }
 
 export default async function AppLayout({ children, notices }: Props) {
   const t = await getTranslations('common')
-  // A layout protects nothing: it is not rendered again between pages. Every page calls `requireUser` itself.
-  const user = await currentUser()
+  // A layout protects nothing: it is not rendered again between pages, so every page calls `requireUser` itself.
+  // This one does too because the answer to a redirect carries what the layout rendered.
+  const user = await requireUser()
 
   return (
     <AppShell
-      account={user && <SignedInAs name={user.displayName} />}
+      account={<SignedInAs name={user.displayName} />}
       entries={[
         { href: '/', label: t('nav.home') },
         { href: '/households', label: t('nav.households') },
