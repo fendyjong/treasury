@@ -74,7 +74,10 @@ A server admin is a user like any other, with one more page, "Server". It shows 
 books, documents or assets. There a server admin
 
 - starts a household for somebody who is in none yet, and tells its first user the setup code;
-- takes the admin role from a household's admin, or switches that admin off, at once.
+- takes the admin role from a household's admin, or switches that admin off, at once;
+- switches somebody they switched off on again, while nobody in that household can sign in. Somebody who had no password at
+  that time still has none; the command `reset`, under "A lost phone" in [The private network](#the-private-network), then
+  gives them a code.
 
 Every user of the household concerned sees a step against an admin above every page for 30 days, and all of it is in the
 audit log. This command gives the page to a user, and with `--off` at its end takes it away again:
@@ -82,6 +85,11 @@ audit log. This command gives the page to a user, and with `--off` at its end ta
 ```bash
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts server-admin --username <user name>
 ```
+
+**The only server admin is gone for good.** Nobody can switch them off on the page, and a server admin does not switch off
+another one. Give the mark to somebody else with this command and take it from the one who is gone with `--off`. The new
+server admin then switches them off on the page "Server", when they are an admin of their household. Two server admins in
+different households make this rare.
 
 ### After the first sign-in
 
@@ -217,6 +225,10 @@ After the update that brings the roles, each household's admin is whoever starte
 
 After the update that brings the page "Server", no user has it yet. Give it to whoever is to be a server admin with the
 command under [The server admins](#the-server-admins).
+
+Before the update that ends the votes about people, at least one user must be a server admin, better two in different
+households: after it nobody else can remove an admin who is gone. A vote about a person that is open at the update ends
+without effect.
 
 **Going back to the version from before the last update.** The database from before is kept under the name
 `treasury_before` until the next update or restore. **Whatever was entered since the update is then no longer seen.**
