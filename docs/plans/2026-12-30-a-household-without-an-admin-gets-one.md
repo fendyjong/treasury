@@ -9,20 +9,20 @@
 
 **Tech Stack:** Next.js server components, Kysely on Postgres, next-intl, Vitest, Playwright.
 
-**Spec:** issue #87, the comment that starts with `# Spec:` (version 4, with amendments 1 and 2)
+**Spec:** issue #87, the comment that starts with `# Spec:` (version 6, with amendments 1 to 4)
 
 ## Global Constraints
 
 - "No admin" means that nobody is there who counts as one: a user with the role `admin`, whose `switched_off_at` is null, and whose `added_by` is null or whose `setup_code_expires_at` is later than now. An admin whose sign-in is being set up again counts.
-- The candidate is the able user (switched on, with a password) of the household who came into it at the earliest moment, then the earliest `created_at`, then the lowest id. The moment is the `at` of their newest event `user_moved`, and without one their `created_at`. A member who only reads counts too.
+- The candidate is the able user (switched on, with a password) of the household who came into it at the earliest moment, then the earliest `created_at`, then the lowest id; somebody whose admin role was taken away there comes after everybody else (Task 3). The moment is the `at` of their newest event `user_moved`, and without one their `created_at`. A member who only reads counts too.
 - The user's row is locked `for no key update` before `lockHousehold`, and both are read again under the locks.
 - The event is `role_set` with no actor, the user as subject and `detail: { household, role: 'admin', longest: true }`.
 - A failure of the first reading and one of each household's transaction are caught separately and logged with `logFailure`; they stop neither the other households nor the reading of the signed-in user.
 - The notice stands for 30 days, only for users of that household and only while the new admin is a user of it, switched on and an admin. It is a `NoticeBar`, not red, to `/households/people`, after the red bars and before the one for waiting requests.
-- `role.nowAdmin` and `role.nowAdminOf` have exactly the texts of the spec's table with the last clause of amendment 1, in Indonesian, English and Chinese.
+- `role.nowAdmin` and `role.nowAdminOf` have exactly the texts of the spec's table with the last clause of amendment 1 (from Task 3 on, of amendment 4), in Indonesian, English and Chinese.
 - No migration. No new dependency. Every changed test still proves what it proved: no assertion is dropped or weakened; a test that needs steps by approval gives its household an admin who cannot sign in (role `admin`, no password, `added_by` null).
 - The repository is public: invented names only.
-- Two points wait for the owner and are each one condition of the query in `nextAdmins`, so that they are easy to turn round: an admin who never set up and has no valid code does not count (`admins.added_by is null or admins.setup_code_expires_at > now()`), and somebody whose admin role was taken away is a candidate like any other (no condition; one would be added to the `where`). When the owner answers that an admin who never set up counts also without a valid code, the condition `added_by is null` in `hasOtherAdmin`, which `adminAfter` asks, turns round together with the one in `nextAdmins`. Build what the spec says.
+- The owner answered the open points on 2026-12-31 (amendment 4): an admin who never set up and has no valid code does not count, as built; somebody whose admin role was taken away comes after everybody else; somebody with an open request to switch them off is a candidate like any other, as built. Whatever turns the order round is a term of the `order by` in `nextAdmins`, after `household_id`, never of its `where`: with a condition there a household whose only able user it hits would get no admin.
 - The tests of #65 that the spec lists (`server.test.ts`, `src/app/(app)/server/server.test.tsx`, `tests/e2e/server.spec.ts`) are not on this branch. They change when `main` with #65 is merged in, before the last full review; no task here holds them.
 - Spec decision: §1 names only the two test files for `withoutAdmin`, which is the same function twice (src/modules/access/people-pages.test.tsx:75, src/modules/access/request-kinds.test.ts:80) — decided: one `withoutAbleAdmin` in the shared `test-support.ts`, which #82 builds on (director, 2026-12-30: "in one place where you can")
 - Spec decision: the heir of an only admin who could not sign in when they were switched off — decided: the heir follows, unless another admin is there, not switched off, who has set up a sign-in before (`added_by` null) (brainstormer, from amendments 1 and 2)
@@ -1219,9 +1219,310 @@ git add src messages tests/e2e
 git commit -m "feat: a bar tells the household who became its admin (#87)"
 ```
 
+## Sweep
+
+Review #1 at 3bb3474, amendments 3 and 4 of the spec. The correction of this plan is above, in the Global Constraints.
+
+### Task 3: Whose role was taken away comes last, and the tests that were missing
+
+**Files:**
+- Modify: `docs/circuit/sectors/access.md`
+- Modify: `messages/en/people.json`
+- Modify: `messages/id/people.json`
+- Modify: `messages/zh/people.json`
+- Modify: `src/modules/access/roles.ts`
+- Test: `src/modules/access/people-pages.test.tsx`
+- Test: `src/modules/access/request-kinds.test.ts`
+- Test: `src/modules/access/roles.test.ts`
+- Test: `src/modules/access/succession.test.ts`
+
+**Interfaces:**
+- Depends: 1, 2
+- Model: standard
+- Consumes: `nextAdmins` and `hasOtherAdmin` from Task 1; `newAdmins` and the bar from Task 2.
+- Produces: nothing new; `nextAdmins` keeps its signature.
+
+The blocks are unified diffs against the branch; each can be saved to a file and applied with `git apply`.
+
+- [ ] **Step 1: The tests**
+
+```diff
+diff --git a/src/modules/access/people-pages.test.tsx b/src/modules/access/people-pages.test.tsx
+--- a/src/modules/access/people-pages.test.tsx
++++ b/src/modules/access/people-pages.test.tsx
+@@ -362,7 +362,7 @@ test('the bars: each when it has something to say, the one about being switched
+ 
+ test('the bar about a new admin: for them and for their household, for 30 days and while they are one', async () => {
+   const why = (who: string) =>
+-    `of your household: it had none left, and of those who can sign in, ${who} been in it longest.`
++    `of your household: it had none left, and of those who can take the role, ${who} been in it longest.`
+   const OWN = `You are now an admin ${why('you have')}`
+   const OF = `Budi Contoh is now an admin ${why('Budi Contoh has')}`
+   const barsOf = async (user: string) => {
+@@ -397,6 +397,25 @@ test('the bar about a new admin: for them and for their household, for 30 days a
+   for (const user of [budi, siti]) expect(await barsOf(user)).not.toContain('now an admin')
+ })
+ 
++test('two new admins have one bar each, the newer first, also when one became admin twice', async () => {
++  const people = (id: string, values: object) => db.updateTable('users').set(values).where('id', '=', id).execute()
++  const barsOfSiti = async () => {
++    await signInAs(siti)
++    return (await html(Notices())).match(/You are now an admin|Budi Contoh is now an admin/g)
++  }
++  for (const id of [budi, siti]) await people(id, { role: 'manager' })
++  await settle()
++  await people(budi, { switched_off_at: new Date() })
++  await settle()
++  await people(budi, { switched_off_at: null })
++  expect(await barsOfSiti()).toEqual(['You are now an admin', 'Budi Contoh is now an admin'])
++
++  for (const id of [budi, siti]) await people(id, { role: 'manager' })
++  await settle()
++  await people(siti, { role: 'admin' })
++  expect(await barsOfSiti()).toEqual(['Budi Contoh is now an admin', 'You are now an admin'])
++})
++
+ test('the bar about a new admin goes when they are switched off or move away', async () => {
+   const OF = 'Budi Contoh is now an admin'
+   const barsOf = async (user: string) => {
+diff --git a/src/modules/access/request-kinds.test.ts b/src/modules/access/request-kinds.test.ts
+--- a/src/modules/access/request-kinds.test.ts
++++ b/src/modules/access/request-kinds.test.ts
+@@ -855,7 +855,7 @@ test('of two calls by one user at once, one starts a household', async () => {
+   expect(await db.selectFrom('households').selectAll().execute()).toHaveLength(2)
+ })
+ 
+-test('joining a household without an admin asks its own users and nobody related to it, and they let the user move', async () => {
++test('joining a household without an admin who can act asks its own users and nobody related to it, and they let the user move', async () => {
+   const parent = await addHousehold()
+   const there = await addHousehold(parent)
+   for (const related of [parent, await addHousehold(parent), await addHousehold(there)]) await addAbleUser(related)
+diff --git a/src/modules/access/roles.test.ts b/src/modules/access/roles.test.ts
+--- a/src/modules/access/roles.test.ts
++++ b/src/modules/access/roles.test.ts
+@@ -205,6 +205,60 @@ describe('a household without an admin', () => {
+     expect(await events()).toEqual([madeAdmin(citra)])
+   })
+ 
++  describe('when the role was taken away from the one longest in it', () => {
++    const roleTaken = (subject: string, more: object = {}) =>
++      db
++        .insertInto('access_requests')
++        .values({
++          kind: 'role_take',
++          outcome: 'done',
++          closed_at: day(20),
++          subject_user_id: subject,
++          household_id: rumah,
++          ...more,
++        })
++        .execute()
++    const roleSet = (subject: string, at: Date, detail: object) =>
++      db
++        .insertInto('access_events')
++        .values({ kind: 'role_set', subject_user_id: subject, at, detail: JSON.stringify(detail) })
++        .execute()
++
++    test('the next one gets it, unless nobody else is able, and that does not put them first again', async () => {
++      await roleSet(ani, day(19), { household: rumah, role: 'admin' })
++      await roleTaken(ani)
++      await roleSet(ani, day(21), { household: rumah, role })
++      await roleSet(ani, day(21), { household, role: 'admin' })
++      await roleSet(citra, day(21), { household: rumah, role: 'admin' })
++      await fillAdmins()
++      expect(await adminsOf(rumah)).toEqual([bima])
++
++      for (const id of [bima, citra]) await set(id, { role, switched_off_at: new Date() })
++      await fillAdmins()
++      expect(await adminsOf(rumah)).toEqual([ani])
++
++      await set(ani, { role })
++      for (const id of [bima, citra]) await set(id, { switched_off_at: null })
++      await fillAdmins()
++      expect(await adminsOf(rumah)).toEqual([bima])
++    })
++
++    test('they get it when an admin has made them one again since', async () => {
++      await roleTaken(ani)
++      await roleSet(ani, day(21), { household: rumah, role: 'admin' })
++      await fillAdmins()
++      expect(await adminsOf(rumah)).toEqual([ani])
++    })
++
++    test('they get it when it was taken away in another household, or a request had another end or aim', async () => {
++      await roleTaken(ani, { household_id: household })
++      await roleTaken(ani, { outcome: 'refused' })
++      await roleTaken(ani, { kind: 'user_on' })
++      await fillAdmins()
++      expect(await adminsOf(rumah)).toEqual([ani])
++    })
++  })
++
+   test('is none while an admin is there who cannot sign in, or who has never set up and has a valid code', async () => {
+     const away = await addAdminWhoIsAway(rumah)
+     await fillAdmins()
+diff --git a/src/modules/access/succession.test.ts b/src/modules/access/succession.test.ts
+--- a/src/modules/access/succession.test.ts
++++ b/src/modules/access/succession.test.ts
+@@ -230,6 +230,26 @@ describe('when the only admin of a household is switched off', () => {
+     expect(await events('role_set')).toEqual([{ actor: null, subject: ari, detail: after() }])
+   })
+ 
++  test('the heir and not the one longest there becomes one when the other admin is switched off', async () => {
++    await setSuccessor(siti, ari)
++    await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
++    await addUser(household, { switched_off_at: new Date() })
++    await sitiIsSwitchedOff()
++    expect([await role(ari), await role(budi)]).toEqual(['admin', 'manager'])
++    expect(await events('role_set')).toEqual([{ actor: null, subject: ari, detail: after() }])
++  })
++
++  test('the one longest there and not the heir becomes one after a member who could not sign in', async () => {
++    await setSuccessor(siti, ari)
++    await db.updateTable('users').set({ password_hash: null, role: 'manager' }).where('id', '=', siti).execute()
++    const code = { setup_code_hash: Buffer.from('code'), setup_code_expires_at: new Date(Date.now() + 60_000) }
++    await addUser(household, { added_by: budi, ...code })
++    await sitiIsSwitchedOff()
++    expect([await role(ari), await role(budi)]).toEqual(['reader', 'admin'])
++    const detail = { household, role: 'admin', longest: true }
++    expect(await events('role_set')).toEqual([{ actor: null, subject: budi, detail }])
++  })
++
+   test('the heir is the first able user along the chain', async () => {
+     const gone = await addAbleUser(elsewhere, { switched_off_at: new Date(), successor_user_id: ari })
+     await setSuccessor(siti, gone)
+```
+
+- [ ] **Step 2: Run them and see which fail**
+
+Run: `npm test -- src/modules/access/roles src/modules/access/succession src/modules/access/people-pages src/modules/access/request-kinds`
+Expected: 2 failed. In `roles.test.ts` "the next one gets it, unless nobody else is able, and that does not put them first again": the one whose role was taken away is admin. In `people-pages.test.tsx` "the bar about a new admin: for them and for their household …": the old text.
+
+The other new tests hold conditions that are right already, so they pass; Step 5 shows each of them failing.
+
+- [ ] **Step 3: The order, the texts and the circuit**
+
+```diff
+diff --git a/docs/circuit/sectors/access.md b/docs/circuit/sectors/access.md
+--- a/docs/circuit/sectors/access.md
++++ b/docs/circuit/sectors/access.md
+@@ -20,7 +20,7 @@ Users, sign-in, households, taxpayers, and who may do what.
+ - Access is given by policies, down to the single action on the single kind of record, and also to a user of another household. A grant covers one taxpayer or one single record, lists its exact actions, and lasts until it is taken back or until its end date. (ruled 2026-12-23, #1, #12)
+ - A taxpayer's keeper and the admins of its household give and take back access to its books; for a private account, only its owner; for a personal document, only the keeper. Access cannot be passed on. (ruled 2026-12-23, #12; 2026-12-30, #63)
+ - A household's documents are corrected and removed by its admins and its members who manage; only an admin gives and takes back access to them. (ruled 2026-12-30, #63)
+-- An admin makes a member an admin and gives up their own role while another able admin is there; a household's only admin who is switched off is followed as admin by their heir in the household. A household that has users who can sign in, and no admin who is not switched off, gets one at once and by itself: the one of them who has been in it longest. An admin who has never set up counts only while their setup code is valid. Every member adds the one taxpayer record that is themselves; only an admin adds another. A keeper keeps what a keeper may do, whatever their role. (ruled 2026-12-30, #63, #87)
++- An admin makes a member an admin and gives up their own role while another able admin is there; a household's only admin who is switched off is followed as admin by their heir in the household. A household that has users who can sign in, and no admin who is not switched off, gets one at once and by itself: the one of them who has been in it longest, and somebody whose admin role was taken away there only when nobody else can sign in. An admin who has never set up counts only while their setup code is valid. Every member adds the one taxpayer record that is themselves; only an admin adds another. A keeper keeps what a keeper may do, whatever their role. (ruled 2026-12-30 and 2026-12-31, #63, #87)
+ - Related people take the admin role from an admin by approval, never from the household's only admin who can act; that person is then a member who manages. (ruled 2026-12-30, #64)
+ 
+ ## How it is built
+diff --git a/messages/en/people.json b/messages/en/people.json
+--- a/messages/en/people.json
++++ b/messages/en/people.json
+@@ -8,8 +8,8 @@
+     "save": "Save the role",
+     "of": "Role of {name}",
+     "lastAdmin": "A household needs at least one admin. Make somebody else an admin first.",
+-    "nowAdmin": "You are now an admin of your household: it had none left, and of those who can sign in, you have been in it longest.",
+-    "nowAdminOf": "{name} is now an admin of your household: it had none left, and of those who can sign in, {name} has been in it longest."
++    "nowAdmin": "You are now an admin of your household: it had none left, and of those who can take the role, you have been in it longest.",
++    "nowAdminOf": "{name} is now an admin of your household: it had none left, and of those who can take the role, {name} has been in it longest."
+   },
+   "users": {
+     "add": "Add a user",
+diff --git a/messages/id/people.json b/messages/id/people.json
+--- a/messages/id/people.json
++++ b/messages/id/people.json
+@@ -8,8 +8,8 @@
+     "save": "Simpan peran",
+     "of": "Peran {name}",
+     "lastAdmin": "Rumah tangga harus punya setidaknya satu admin. Jadikan orang lain admin dahulu.",
+-    "nowAdmin": "Anda sekarang admin rumah tangga Anda: rumah tangga ini tidak punya admin lagi, dan di antara yang bisa masuk, Anda yang paling lama berada di dalamnya.",
+-    "nowAdminOf": "{name} sekarang admin rumah tangga Anda: rumah tangga ini tidak punya admin lagi, dan di antara yang bisa masuk, {name} yang paling lama berada di dalamnya."
++    "nowAdmin": "Anda sekarang admin rumah tangga Anda: rumah tangga ini tidak punya admin lagi, dan di antara yang bisa mengambil peran itu, Anda yang paling lama berada di dalamnya.",
++    "nowAdminOf": "{name} sekarang admin rumah tangga Anda: rumah tangga ini tidak punya admin lagi, dan di antara yang bisa mengambil peran itu, {name} yang paling lama berada di dalamnya."
+   },
+   "users": {
+     "add": "Tambah pengguna",
+diff --git a/messages/zh/people.json b/messages/zh/people.json
+--- a/messages/zh/people.json
++++ b/messages/zh/people.json
+@@ -8,8 +8,8 @@
+     "save": "保存角色",
+     "of": "{name} 的角色",
+     "lastAdmin": "家庭至少需要一名管理员。请先将其他人设为管理员。",
+-    "nowAdmin": "您现在是您家庭的管理员：该家庭已没有管理员，而在能登录的成员中，您在其中时间最长。",
+-    "nowAdminOf": "{name} 现在是您家庭的管理员：该家庭已没有管理员，而在能登录的成员中，{name} 在其中时间最长。"
++    "nowAdmin": "您现在是您家庭的管理员：该家庭已没有管理员，而在可以担任此职的成员中，您在其中时间最长。",
++    "nowAdminOf": "{name} 现在是您家庭的管理员：该家庭已没有管理员，而在可以担任此职的成员中，{name} 在其中时间最长。"
+   },
+   "users": {
+     "add": "添加用户",
+diff --git a/src/modules/access/roles.ts b/src/modules/access/roles.ts
+--- a/src/modules/access/roles.ts
++++ b/src/modules/access/roles.ts
+@@ -65,7 +65,8 @@ export async function adminAfter(
+ 
+ /**
+  * Who becomes admin of each household, or of the one given, that has able users and no admin who counts: the able user who
+- * has been in it longest. An admin counts who is not switched off, and before their first setup only while their code works.
++ * has been in it longest, and one whose admin role was taken away there only when nobody else is able. An admin counts who
++ * is not switched off, and before their first setup only while their code works.
+  */
+ async function nextAdmins(on: Kysely<DB>, household: string | null = null) {
+   const { rows } = await sql<{ user: string; household: string }>`
+@@ -79,6 +80,18 @@ async function nextAdmins(on: Kysely<DB>, household: string | null = null) {
+           and (admins.added_by is null or admins.setup_code_expires_at > now())
+       )
+     order by household_id,
++      -- Whom an admin of the household has made admin again since, or who followed one, is like anybody else.
++      exists (
++        select from access_requests as taken
++        where taken.kind = 'role_take' and taken.outcome = 'done'
++          and taken.subject_user_id = users.id and taken.household_id = users.household_id
++          and not exists (
++            select from access_events
++            where kind = 'role_set' and subject_user_id = users.id and at > taken.closed_at
++              and detail @> jsonb_build_object('household', users.household_id, 'role', 'admin')
++              and not detail @> '{"longest": true}'
++          )
++      ),
+       coalesce((select max(at) from access_events where kind = 'user_moved' and subject_user_id = users.id), created_at),
+       created_at, id`.execute(on)
+   return rows
+```
+
+- [ ] **Step 4: Run the tests again**
+
+Run the command of Step 2, then `npx tsc --noEmit`, `npx eslint src/modules/access`, `npx prettier --check .` and `python3 <pitcall>/scripts/circuit.py check`.
+Expected: all pass.
+
+- [ ] **Step 5: Each condition once without it**
+
+Take one out, run the test file, put it back. Each turns the named test red.
+
+| Without | Red |
+|---|---|
+| `switched_off_at is null` in `hasOtherAdmin` | "the heir and not the one longest there becomes one when the other admin is switched off" |
+| `user.role === 'admin' &&` in `adminAfter` | "the one longest there and not the heir becomes one after a member who could not sign in" |
+| the `orderBy` in `newAdmins`; or `min` for its `max`; or `access_events.id` added to its `groupBy` | "two new admins have one bar each, the newer first, also when one became admin twice" |
+| in the new term: the subject of the request, `at > taken.closed_at`, the household, the role, the subject or `longest` of the event | "the next one gets it, unless nobody else is able, and that does not put them first again" |
+| in the new term: the whole `not exists` | "they get it when an admin has made them one again since" |
+| in the new term: the kind, the outcome or the household of the request | "they get it when it was taken away in another household, or a request had another end or aim" |
+
+- [ ] **Step 6: The whole suite, then commit**
+
+Run: `npm test`
+Expected: all pass.
+
+```bash
+git add docs/circuit messages src
+git commit -m "feat: whoever had the admin role taken away gets it back last (#87)"
+```
+
 ## Laps
 
 | Lap | Tasks | Rationale |
 |---|---|---|
 | 1 | 1 | the step and every fixture it needs, or the unit tests fail in between |
 | 2 | 2 | reads the events of Task 1 and shares `people-pages.test.tsx` with it |
+| 3 | 3 | the sweep: one task, for its parts share `roles.ts` and the test files |
