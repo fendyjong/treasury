@@ -6,7 +6,6 @@ import {
   makeSetupCode,
   proposeDeletion,
   proposeJoin,
-  proposeRoleTake,
   proposeSwitch,
   proposeUser,
   startHousehold,
@@ -31,7 +30,6 @@ export async function addUser(_: unknown, form: FormData): Promise<MaybeDone> {
 export async function switchUser(_: unknown, form: FormData): Promise<MaybeDone> {
   return acted(async () => {
     const to = text(form, 'to')
-    if (to === 'take') return proposeRoleTake(text(form, 'username'))
     if (to !== 'off' && to !== 'on') throw new AccessDenied('no such change')
     return proposeSwitch(text(form, 'username'), to)
   })

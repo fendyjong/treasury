@@ -11,28 +11,12 @@ import { createTranslator, NextIntlClientProvider } from 'next-intl'
 import { randomUUID } from 'node:crypto'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
-import {
-  proposeDeletion,
-  proposeJoin,
-  proposeRoleTake,
-  proposeSwitch,
-  proposeUser,
-  startHousehold,
-} from './request-kinds'
-import { answer, object, settle } from './requests'
+import { proposeDeletion, proposeJoin, proposeUser, startHousehold } from './request-kinds'
+import { answer, settle } from './requests'
 import { setRole } from './roles'
 import { removeAdmin } from './server'
 import { handOver, nameSuccessor } from './succession'
-import {
-  addAbleUser,
-  addHousehold,
-  addTaxpayerOf,
-  addUser,
-  newBrowser,
-  passDays,
-  signInAs,
-  withoutAbleAdmin,
-} from './test-support'
+import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
@@ -139,27 +123,27 @@ test('the people page shows the role of each user, and the choices to an admin o
   expect(theirs).not.toContain('<form')
 })
 
-test('an admin adds a user alone, the others do not, and where no admin can act everybody proposes', async () => {
-  const HINT = "Adding a member and switching one off or on is done by the household's admin."
+test('an admin has the forms to add a user and to switch one off or on, and a member has neither', async () => {
   const joko = await addAbleUser(household, { role: 'manager' })
   const own = await html(PeoplePage())
   expect(own).toMatch(/aria-label="Add a user".*>Add<\/button>/)
-  expect(own).not.toContain('Propose</button>')
-  expect(own).not.toContain(HINT)
+  for (const to of ['off', 'on']) expect(own).toContain(`value="${to}"`)
+  expect(own).not.toContain('value="take"')
 
-  await signInAs(joko)
+  // Also while no admin can sign in.
+  for (const password_hash of ['set', null]) {
+    await db.updateTable('users').set({ password_hash }).where('id', 'in', [budi, siti]).execute()
+    await signInAs(joko)
+    const theirs = await html(PeoplePage())
+    for (const text of ['Add a user', 'Switch a user off or on', 'name="to"', 'Switched off'])
+      expect(theirs).not.toContain(text)
+  }
+
+  await addUser(household, { username: 'pergi', display_name: 'Tidak Aktif', switched_off_at: new Date() })
   const theirs = await html(PeoplePage())
-  expect(theirs).not.toContain('Add a user')
-  expect(theirs).toContain(HINT)
-  // Steps against an admin are still theirs to propose.
-  for (const page of [own, theirs]) for (const to of ['off', 'on', 'take']) expect(page).toContain(`value="${to}"`)
-  expect(theirs).toContain('Take the admin role away')
-
-  // An admin who cannot sign in does not count.
-  await db.updateTable('users').set({ password_hash: null }).where('id', 'in', [budi, siti]).execute()
-  const alone = await html(PeoplePage())
-  expect(alone).toMatch(/aria-label="Add a user".*>Propose<\/button>/)
-  expect(alone).not.toContain(HINT)
+  expect(theirs).toContain('>Switched off</h2>')
+  expect(theirs).toContain('Tidak Aktif (pergi)')
+  expect(theirs).not.toContain('name="to"')
 })
 
 test('after a move, the own record and the one left behind are both listed with their households', async () => {
@@ -192,54 +176,8 @@ test('an empty household is listed by its day and not by its name, for the peopl
   expect(await html(PeoplePage())).not.toContain('Empty households')
 })
 
-test('switching somebody off, as the proposer, the person and the people asked read it', async () => {
-  await addAbleUser(household, { username: 'joko', display_name: 'Joko Contoh' })
-  await proposeSwitch('siti', 'off')
-  const joko = (await db.selectFrom('users').select('id').where('username', '=', 'joko').executeTakeFirstOrThrow()).id
-
-  const own = await requestsAs(budi)
-  expect(own).toContain('Budi Contoh wants to switch off Siti Contoh (siti).')
-  expect(own).toContain('Withdraw')
-  expect(own).not.toContain('Rumah Contoh')
-
-  const theirs = await requestsAs(siti)
-  expect(listed(theirs, 'About you')).toContain('Budi Contoh wants to switch off Siti Contoh (siti) of Rumah Contoh.')
-  expect(theirs).toContain('Your objection stops this request at once.')
-  expect(theirs).not.toContain('There is nobody else')
-  expect(theirs).toContain('I object')
-
-  const asked = listed(await requestsAs(joko), 'Waiting for your answer')
-  expect(asked).toContain('Budi Contoh wants to switch off Siti Contoh (siti) of Rumah Contoh.')
-  expect(asked).toContain(`0 of 1 approvals · Until ${dayIn(14)}`)
-  expect(asked).toContain('Approve')
-
-  const { id } = await db.selectFrom('access_requests').select('id').executeTakeFirstOrThrow()
-  await signInAs(siti)
-  await object(id)
-  for (const user of [siti, joko, budi]) expect(await requestsAs(user)).not.toContain('wants to switch off')
-})
-
-test('taking the admin role away, as the person and the people asked read it', async () => {
-  const joko = await addAbleUser(household, { role: 'reader' })
-  await proposeRoleTake('siti')
-  const text = 'Budi Contoh wants to take the admin role away from Siti Contoh (siti)'
-  expect(await requestsAs(budi)).toContain(`${text}.`)
-  const theirs = listed(await requestsAs(siti), 'About you')
-  expect(theirs).toContain(`${text} of Rumah Contoh.`)
-  expect(theirs).toContain('Your objection stops this request at once.')
-  expect(theirs).toContain('I object')
-  const bars = await html(Notices())
-  expect(bars).toMatch(/<a [^>]*bg-red-500[^>]*>Somebody has asked to take your admin role away\./)
-  expect(bars).not.toContain('switch your account off')
-  expect(listed(await requestsAs(joko), 'Waiting for your answer')).toContain(`${text} of Rumah Contoh.`)
-  expect(await html(Notices())).not.toContain('admin role')
-
-  await passDays(20)
-  expect(await requestsAs(joko)).toContain(`Nobody has answered. It takes effect on ${dayIn(40)} at the latest`)
-})
-
 test('the requests page has an empty place for a refusal above its lists and outside every form', async () => {
-  await proposeSwitch('siti', 'off')
+  await proposeDeletion(await addHousehold(household))
   const page = await html(RequestsPage())
   expect(page).toContain('<form')
   const above = page.split('<section')[0]
@@ -247,27 +185,13 @@ test('the requests page has an empty place for a refusal above its lists and out
   expect(above).not.toContain('<form')
 })
 
-test('without anybody to ask, and after 14 days of silence, it tells the 60th day', async () => {
-  await proposeSwitch('siti', 'off')
-  const alone = await requestsAs(siti)
-  expect(alone).toContain('There is nobody else who can approve. Your objection stops this request at once.')
-  expect(alone).toContain(`There is nobody else who can approve. It takes effect on ${dayIn(60)} unless`)
-
-  await db.deleteFrom('access_requests').execute()
-  const joko = await addAbleUser(household)
-  await signInAs(budi)
-  await proposeSwitch('siti', 'off')
-  await passDays(20)
-  expect(await requestsAs(joko)).toContain(`Nobody has answered. It takes effect on ${dayIn(40)} at the latest`)
-})
-
-test('a request that time will not carry out promises no day when nobody is left to answer', async () => {
-  await withoutAbleAdmin()
-  await proposeUser('Ari Contoh', 'ari')
+test('a request promises no day when nobody is left to answer', async () => {
+  await proposeDeletion(await addHousehold(household))
+  expect(await html(RequestsPage())).toContain(`0 of 1 approvals · Until ${dayIn(14)}`)
   await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
   const page = await html(RequestsPage())
-  expect(page).toContain('wants to add Ari Contoh')
-  expect(page).not.toMatch(/takes effect|Until/)
+  expect(page).toContain('wants to delete an empty household')
+  expect(page).not.toMatch(/approvals|Until/)
 })
 
 test('who asks to join reads the name they typed, and the people asked read the household', async () => {
@@ -305,31 +229,32 @@ test('a hand-over names who gives and who receives, never the taxpayer', async (
   expect(receiver).not.toContain('<button')
 })
 
-test('switching on again names the household for the people asked', async () => {
-  await addAbleUser(household, { username: 'pergi', display_name: 'Tidak Aktif', switched_off_at: new Date() })
-  await proposeSwitch('pergi', 'on')
-  expect(await html(RequestsPage())).toContain('Budi Contoh wants to switch Tidak Aktif (pergi) on again.')
-  expect(await requestsAs(siti)).toContain('wants to switch Tidak Aktif (pergi) of Rumah Contoh on again.')
-})
-
-test('an answered request leaves the list and the count, and a new user gets a button for the code', async () => {
-  await withoutAbleAdmin()
-  await proposeUser('Ari Contoh', 'ari')
-  const asked = await requestsAs(siti)
-  expect(asked).toContain('Budi Contoh wants to add Ari Contoh (ari) to Rumah Contoh.')
+test('an answered request leaves the list and the count', async () => {
+  await addAbleUser(household)
+  await proposeDeletion(await addHousehold(household))
+  expect(await requestsAs(siti)).toContain('wants to delete the household')
   expect(await html(Notices())).toContain('1 request waits for your answer.')
   await answer((await db.selectFrom('access_requests').select('id').executeTakeFirstOrThrow()).id, 'approve')
   expect(listed(await html(RequestsPage()), 'Waiting for your answer')).toContain('No requests.')
   expect(await html(Notices())).not.toContain('for your answer')
-
-  await passDays(14)
-  await settle()
-  const own = await requestsAs(budi)
-  expect(own).toContain('Ari Contoh</strong> (ari)')
-  expect(own).toContain('Make a setup code')
 })
 
-test('the bars: each when it has something to say, the one about being switched off first and in red', async () => {
+test('a new user gets a button for the code on the page of an admin, and of nobody else', async () => {
+  await proposeUser('Ari Contoh', 'ari')
+  for (const admin of [budi, siti]) {
+    const page = await requestsAs(admin)
+    expect(page).toContain('Ari Contoh</strong> (ari)')
+    expect(page).toContain('Make a setup code')
+  }
+  // Also when the member is the one who added them.
+  const joko = await addAbleUser(household, { role: 'manager' })
+  await db.updateTable('users').set({ added_by: joko }).where('username', '=', 'ari').execute()
+  const theirs = await requestsAs(joko)
+  expect(theirs).not.toContain('Ari Contoh')
+  expect(theirs).not.toContain('Make a setup code')
+})
+
+test('the bars: each when it has something to say, the one about a new admin before what waits', async () => {
   expect(await html(Notices())).toContain('You have no successor. Name one now.')
   await nameSuccessor('siti')
   expect(await html(Notices())).toBe('')
@@ -338,27 +263,16 @@ test('the bars: each when it has something to say, the one about being switched 
   expect(await html(Notices())).toContain('You have no successor.')
   await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', siti).execute()
 
-  await withoutAbleAdmin()
   await signInAs(siti)
-  await proposeSwitch('budi', 'off')
-  await proposeUser('Ari Contoh', 'ari')
-  await proposeUser('Tuti Contoh', 'tuti')
+  for (let count = 0; count < 2; count++) await proposeDeletion(await addHousehold(household))
+  await db.updateTable('users').set({ role: 'manager' }).where('household_id', '=', household).execute()
   await signInAs(budi)
   const bars = await html(Notices())
-  expect(bars.match(/<a /g)).toHaveLength(2)
-  expect(bars.indexOf('Somebody has asked to switch your account off.')).toBeLessThan(
-    bars.indexOf('2 requests wait for your answer.')
-  )
-  expect(bars.match(/bg-red-500/g)).toHaveLength(2)
-
-  // The one about a new admin stands between them.
-  await db.updateTable('users').set({ role: 'manager' }).where('role', '=', 'admin').execute()
-  const texts = [...(await html(Notices())).matchAll(/<a [^>]*>([^<]*)/g)].map(([, text]) => text)
-  expect(texts).toEqual([
-    expect.stringContaining('switch your account off'),
+  expect([...bars.matchAll(/<a [^>]*>([^<]*)/g)].map(([, text]) => text)).toEqual([
     expect.stringContaining('You are now an admin'),
     expect.stringContaining('2 requests wait'),
   ])
+  expect(bars).not.toContain('bg-red-500')
 })
 
 test('the bar about a new admin: for them and for their household, for 30 days and while they are one', async () => {

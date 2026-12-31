@@ -4,7 +4,7 @@ import { DatabaseError } from 'pg'
 import 'server-only'
 import { AccessDenied, requireServerAdmin } from './check'
 import { countries } from './countries'
-import { allOrNothing, isId, makeWay, openRequest, Refusal, writePeopleEvent } from './requests'
+import { allOrNothing, isId, openRequest, Refusal, writePeopleEvent } from './requests'
 import { ableUsersOf, lockHousehold, type Role } from './roles'
 import { hashSetupCode, newSetupCode, setupCodeExpiry } from './setup-code'
 import { cleanName, cleanUsername } from './username'
@@ -91,7 +91,7 @@ export async function removeAdmin(user: string, what: 'off' | 'take') {
   const kind = what === 'off' ? 'user_off' : 'role_take'
 
   await allOrNothing('removing an admin', async (trx) => {
-    // The user's row first and then the household, in the order in which a proposal holds them.
+    // The user's row first and then the household, in the order in which an admin's step holds them.
     const subject = await trx
       .selectFrom('users')
       .innerJoin('households', 'households.id', 'household_id')
@@ -109,7 +109,6 @@ export async function removeAdmin(user: string, what: 'off' | 'take') {
     await lockHousehold(trx, household)
     if (what === 'take' && !(await ableUsersOf(trx, household)).some((able) => able.id !== id))
       throw new Refusal('role.lastAdmin')
-    await makeWay(kind, id, actor, trx, true)
 
     const detail = { person, username, household: subject.household }
     const about = { subject: id, household, detail, once: id }

@@ -8,7 +8,7 @@ import { loadMessages } from '@/i18n/messages'
 import { createFormatter, createTranslator, NextIntlClientProvider } from 'next-intl'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { proposeSwitch } from './request-kinds'
+import { proposeDeletion } from './request-kinds'
 import { approve, ask, codeOf, refuse } from './reset'
 import { addAbleUser, addHousehold, ageResets, cookieOf, newBrowser, setCookie, signInAs } from './test-support'
 
@@ -149,8 +149,7 @@ test('a person asked sees one line with a field for the code, and the bar counts
   expect(await barsOf(siti)).toContain('1 request waits for your answer.')
 
   // Another request beside it is counted and listed as before.
-  await addAbleUser(household, { username: 'joko' })
-  await as(budi, () => proposeSwitch('joko', 'off'))
+  await as(budi, async () => proposeDeletion(await addHousehold(household)))
   expect(await barsOf(siti)).toContain('2 requests wait for your answer.')
   expect(listed(await requestsOf(siti), 'Waiting for your answer').match(/<strong/g)).toHaveLength(2)
 
@@ -162,18 +161,18 @@ test('a person asked sees one line with a field for the code, and the bar counts
 test('the person it is about sees it once, in red and first, with a button to stop it', async () => {
   await askFromNew()
   await askFromNew()
-  await as(siti, () => proposeSwitch('budi', 'off'))
+  await as(siti, async () => proposeDeletion(await addHousehold(household)))
   const bars = await barsOf(budi)
   expect(bars).toContain(BAR)
-  expect(bars.indexOf(BAR)).toBeLessThan(bars.indexOf('Somebody has asked to switch your account off.'))
+  expect(bars.indexOf(BAR)).toBeLessThan(bars.indexOf('1 request waits for your answer.'))
   expect(bars).toMatch(new RegExp(`<a [^>]*bg-red-500[^>]*href="/households/requests"[^>]*>${BAR}`))
 
   const page = await requestsOf(budi)
   const about = listed(page, 'About you')
   expect(about.split(`<strong class="font-medium text-zinc-950 dark:text-white">${ABOUT}`)).toHaveLength(2)
   expect(about).toContain('Stop it')
-  expect(about).toContain('wants to switch off Budi Contoh')
-  for (const name of ['Waiting for your answer', 'Your requests']) expect(listed(page, name)).toContain('No requests.')
+  expect(listed(page, 'Waiting for your answer')).toContain('wants to delete the household')
+  expect(listed(page, 'Your requests')).toContain('No requests.')
 
   for (const text of [BAR, ABOUT]) {
     expect(await barsOf(siti)).not.toContain(text)

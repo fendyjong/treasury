@@ -9,12 +9,11 @@ import {
   newUsers,
   proposeDeletion,
   proposeJoin,
-  proposeRoleTake,
   proposeSwitch,
   proposeUser,
   startHousehold,
 } from './request-kinds'
-import { answer, object, openRequests, settle, type Proposed } from './requests'
+import { answer, openRequests, settle, type Proposed } from './requests'
 import { hashSetupCode, newSetupCode, setupCodeExpiry } from './setup-code'
 import { finishSetup } from './sign-in'
 import { nameSuccessor } from './succession'
@@ -28,7 +27,6 @@ import {
   newBrowser,
   passDays,
   signInAs,
-  withoutAbleAdmin,
 } from './test-support'
 import { codeAt, newKey, stepAt, toBase32 } from './totp'
 
@@ -107,20 +105,23 @@ const finish = (username: string, setupCode: string) => {
   return finishSetup(null, form)
 }
 
-test('without an admin who can act a user alone adds another at once, and with a second one it waits', async () => {
-  await withoutAbleAdmin()
-  expect(await proposeUser(' Siti Contoh ', ' SITI ')).toEqual(atOnce)
-  const siti = await named('siti')
-  expect(siti).toMatchObject({ display_name: 'Siti Contoh', household_id: household, added_by: budi, role: 'reader' })
-  expect(await events()).toEqual([['user_added', budi, siti.id, { household }]])
-
-  // Siti has not set up, so she cannot be asked yet.
-  expect(await proposeUser('Joko Contoh', 'joko')).toEqual(atOnce)
-  await db.updateTable('users').set({ password_hash: 'set' }).where('added_by', 'is not', null).execute()
-  expect(await proposeUser('Wati Contoh', 'wati')).toEqual(waits)
-  expect(await asked()).toEqual([siti.id, (await named('joko')).id].sort())
-  await everybodyApproves()
-  expect((await named('wati')).added_by).toBe(budi)
+test('while no admin can sign in, nobody is added, switched off or on, or let in, and no member becomes admin', async () => {
+  const joko = await addAbleUser(household, { username: 'joko', role: 'manager' })
+  await addAbleUser(household, { username: 'siti', role: 'reader' })
+  await addAbleUser(household, { username: 'pergi', role: 'reader', switched_off_at: new Date() })
+  const jauh = await addAbleUser(await addHousehold())
+  await db.updateTable('users').set({ password_hash: null }).where('id', '=', budi).execute()
+  await signInAs(joko)
+  for (const act of [
+    () => proposeUser('Ari Contoh', 'ari'),
+    () => proposeSwitch('siti', 'off'),
+    () => proposeSwitch('pergi', 'on'),
+  ])
+    await expect(act()).rejects.toMatchObject(key('users.adminOnly'))
+  await signInAs(jauh)
+  await expect(proposeJoin('joko')).rejects.toMatchObject(key('requests.nobody'))
+  expect(await requests()).toEqual([])
+  expect((await user(joko))!.role).toBe('manager')
 })
 
 test('a user is not added with a bad or a taken name, and nothing is stored', async () => {
@@ -130,21 +131,7 @@ test('a user is not added with a bad or a taken name, and nothing is stored', as
   expect(await requests()).toEqual([])
 })
 
-test('adding a user lapses when the proposer has moved away', async () => {
-  const siti = await addAbleUser(household)
-  await withoutAbleAdmin()
-  await proposeUser('Joko Contoh', 'joko')
-  await db
-    .updateTable('users')
-    .set({ household_id: await addHousehold() })
-    .where('id', '=', budi)
-    .execute()
-  await signInAs(siti)
-  await answer((await requests())[0].id, 'approve')
-  expect((await requests())[0].outcome).toBe('lapsed')
-})
-
-test('the code of the one who added a user finishes the setup, a second one replaces it, and nobody else makes one', async () => {
+test('the code of an admin finishes the setup, a second one replaces it, and nobody else makes one', async () => {
   await proposeUser('Siti Contoh', 'siti')
   const { id } = await named('siti')
   expect(await newUsers()).toEqual([{ id, username: 'siti', name: 'Siti Contoh' }])
@@ -154,6 +141,8 @@ test('the code of the one who added a user finishes the setup, a second one repl
   expect((await events()).slice(1)).toEqual(Array(2).fill(['setup_code_made', budi, id, null]))
 
   const others = [await addAbleUser(household, { role: 'manager' }), await addAbleUser(await addHousehold(household))]
+  // Whoever added the user makes no code either, once they are no admin.
+  await db.updateTable('users').set({ added_by: others[0] }).where('id', '=', id).execute()
   for (const other of others) {
     await signInAs(other)
     expect(await newUsers()).toEqual([])
@@ -180,121 +169,34 @@ test('a newcomer who sets up in a household without an admin becomes its admin',
   expect(await currentUser()).toMatchObject({ id: ari, role: 'admin' })
 })
 
-test('who may propose to switch a user off: a related person or the successor they named', async () => {
-  const child = await addHousehold(household)
-  await addAbleUser(child, { username: 'siti' })
-  await addAbleUser(await addHousehold(), { username: 'jauh', successor_user_id: budi })
-  await addAbleUser(await addHousehold(), { username: 'asing' })
-
-  expect(await proposeSwitch('siti', 'off')).toEqual(waits)
-  expect(await proposeSwitch('jauh', 'off')).toEqual(waits)
-  for (const name of ['asing', 'nobody', 'x!'])
-    await expect(proposeSwitch(name, 'off')).rejects.toMatchObject(key('users.notFound'))
-  await expect(proposeSwitch(' BUDI ', 'off')).rejects.toMatchObject(key('users.self'))
-  await expect(proposeSwitch('siti', 'on')).rejects.toMatchObject(key('users.alreadySo'))
-  await expect(proposeSwitch('siti', 'off')).rejects.toMatchObject(key('users.alreadyOpen'))
-  expect(await asked()).toEqual([])
-})
-
-test('switching off asks everybody related to the person, without the proposer and the person', async () => {
-  const parent = await addHousehold()
-  const beside = await addHousehold(parent)
-  await db.updateTable('households').set({ parent_id: parent }).where('id', '=', household).execute()
-  const [ayu, dewi] = [await addAbleUser(parent), await addAbleUser(beside)]
-  const siti = await addAbleUser(household, { username: 'siti' })
-  await addUser(household)
-  expect(await proposeSwitch('siti', 'off')).toEqual(waits)
-  expect(await asked()).toEqual([ayu, dewi].sort())
-  const [request] = await requests()
-  expect(request).toMatchObject({ subject_user_id: siti, household_id: household, once: siti })
-  await everybodyApproves()
-  expect(await user(siti)).toBeUndefined()
-})
-
-test('a person nobody is related to is switched off by their successor after 60 days, who does not bring them back', async () => {
-  const jauh = await addAbleUser(await addHousehold(), { username: 'jauh', successor_user_id: budi })
-  await addTaxpayerOf(jauh, (await user(jauh))!.household_id)
-  expect(await proposeSwitch('jauh', 'off')).toEqual(waits)
-  await passDays(59)
-  await settle()
-  expect((await user(jauh))!.switched_off_at).toBeNull()
-  await passDays(1)
-  await settle()
-  expect((await user(jauh))!.switched_off_at).not.toBeNull()
-
-  // Nobody of that household can agree, and nobody else is asked.
-  await expect(proposeSwitch('jauh', 'on')).rejects.toThrow(AccessDenied)
-  const rini = await addAbleUser((await user(jauh))!.household_id, { role: 'manager' })
-  expect(await proposeSwitch('jauh', 'on')).toEqual(waits)
-  expect(await asked()).toEqual([rini])
-  await everybodyApproves()
-  // They had been in, so nobody becomes the one who makes their code.
-  expect(await user(jauh)).toMatchObject({ switched_off_at: null, password_hash: 'set', added_by: null })
-  await expect(makeSetupCode(jauh)).rejects.toThrow(AccessDenied)
-})
-
-test('switching on again asks the users of the household and nobody related to it', async () => {
-  const child = await addHousehold(household)
-  const ayu = await addAbleUser(child)
+test('somebody who was an admin comes back as a member who manages', async () => {
   const siti = await addAbleUser(household, { username: 'siti', switched_off_at: new Date() })
-  const joko = await addAbleUser(household)
-  // Siti's stored role is admin, so Budi, who is one too, does not do it alone.
-  expect(await proposeSwitch('siti', 'on')).toEqual(waits)
-  expect(await asked()).toEqual([joko])
-  await everybodyApproves()
-  expect((await user(siti))!.switched_off_at).toBeNull()
-  expect(await events()).toEqual([['user_switched_on', null, siti, { household }]])
-
-  // Somebody related proposes it, and only the household's own users are asked.
-  await db.deleteFrom('access_request_people').execute()
-  await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', siti).execute()
-  await signInAs(ayu)
-  expect(await proposeSwitch('siti', 'on')).toEqual(waits)
-  expect(await asked()).toEqual([budi, joko].sort())
-})
-
-test('the only able user left in a household switches a former admin on alone', async () => {
-  const siti = await addAbleUser(household, { username: 'siti', switched_off_at: new Date() })
-  await addAbleUser(await addHousehold(household))
+  await addAbleUser(household)
   expect(await proposeSwitch('siti', 'on')).toEqual(atOnce)
-  expect(await switchedOff(siti)).toBe(false)
+  expect(await user(siti)).toMatchObject({ switched_off_at: null, role: 'manager', password_hash: 'set' })
+  expect(await events()).toEqual([
+    ['user_switched_on', budi, siti, { household }],
+    ['role_set', budi, siti, { household, role: 'manager' }],
+  ])
 })
 
-test('without an admin who can act adding a user asks the users of the household and nobody related to it', async () => {
+test('a user who never set up and has a record goes off, on again, and gets a code from any admin', async () => {
   const joko = await addAbleUser(household)
-  await addAbleUser(await addHousehold(household))
-  await withoutAbleAdmin()
-  expect(await proposeUser('Ari Contoh', 'ari')).toEqual(waits)
-  expect(await asked()).toEqual([joko])
-})
-
-test('a user who never set up and has a record goes off, on again, and gets the code of the new proposer', async () => {
-  const joko = await addAbleUser(household)
-  await withoutAbleAdmin()
   await proposeUser('Siti Contoh', 'siti')
-  await everybodyApproves()
   const { id } = await named('siti')
   await sql`insert into test_notes (user_id) values (${id})`.execute(db)
 
   await signInAs(joko)
-  for (const to of ['off', 'on'] as const) {
-    await signInAs(joko)
-    await db.deleteFrom('access_request_people').execute()
-    await proposeSwitch('siti', to)
-    await everybodyApproves()
-  }
-  expect(await user(id)).toMatchObject({ added_by: joko, switched_off_at: null })
-  await signInAs(joko)
+  for (const to of ['off', 'on'] as const) expect(await proposeSwitch('siti', to)).toEqual(atOnce)
+  expect(await user(id)).toMatchObject({ switched_off_at: null, role: 'reader' })
   await expect(finish('siti', await makeSetupCode(id))).rejects.toThrow('redirect to /')
   expect((await user(id))!.added_by).toBeNull()
 })
 
 test('a user whose sign-in the command on the server cleared stays without somebody who can make their code', async () => {
-  const siti = await addUser(household, { username: 'siti' })
+  const siti = await addUser(household, { username: 'siti', role: 'reader' })
   await addTaxpayerOf(siti, household)
   await proposeSwitch('siti', 'off')
-  await passDays(60)
-  await settle()
   expect(await proposeSwitch('siti', 'on')).toEqual(atOnce)
   expect(await newUsers()).toEqual([])
   await expect(makeSetupCode(siti)).rejects.toThrow(AccessDenied)
@@ -333,136 +235,49 @@ test('an admin switches a member off and on at once, which ends their sessions',
   ])
 })
 
-test('an admin alone closes an older request that waits for approvals, whoever made it', async () => {
-  const siti = await addAbleUser(household, { username: 'siti' })
-  const joko = await addAbleUser(household, { username: 'joko', role: 'manager' })
-  await addTaxpayerOf(siti, household)
-  // Siti is an admin, so it waits, and then is none any more; nobody can act alone when Joko adds Ari.
-  expect(await proposeSwitch('siti', 'off')).toEqual(waits)
-  await withoutAbleAdmin()
-  await signInAs(joko)
-  expect(await proposeUser('Ari Contoh', 'ari')).toEqual(waits)
-  await setRoleOf(budi, 'admin')
-
-  await signInAs(budi)
-  expect(await proposeSwitch('siti', 'off')).toEqual(atOnce)
-  expect(await proposeUser('Ari Lain', 'ari')).toEqual(atOnce)
-  expect((await requests()).map(({ kind, outcome }) => [kind, outcome])).toEqual([
-    ['user_off', 'lapsed'],
-    ['user_add', 'lapsed'],
-    ['user_off', 'done'],
-    ['user_add', 'done'],
-  ])
-  expect(await switchedOff(siti)).toBe(true)
-  expect(await named('ari')).toMatchObject({ display_name: 'Ari Lain' })
-})
-
-test('an objection holds for 60 days against an admin alone too, when the person is a member by now', async () => {
-  const siti = await addAbleUser(household, { username: 'siti' })
-  expect(await proposeSwitch('siti', 'off')).toEqual(waits)
-  await signInAs(siti)
-  await object((await requests())[0].id)
-  await setRoleOf(siti, 'manager')
-  await signInAs(budi)
-  await expect(proposeSwitch('siti', 'off')).rejects.toMatchObject(key('users.objectedLately'))
-  expect(await switchedOff(siti)).toBe(false)
-  expect(await requests()).toHaveLength(1)
-})
-
-test('an objection holds although the proposer was switched off before it', async () => {
-  const siti = await addAbleUser(household, { username: 'siti' })
-  const joko = await addAbleUser(household, { username: 'joko', role: 'manager' })
-  await addTaxpayerOf(joko, household)
-  await signInAs(joko)
-  for (const propose of [() => proposeSwitch('siti', 'off'), () => proposeRoleTake('siti')]) await propose()
-  await signInAs(budi)
-  expect(await proposeSwitch('joko', 'off')).toEqual(atOnce)
-  await signInAs(siti)
-  for (const { id } of (await requests()).filter(({ subject_user_id }) => subject_user_id === siti)) await object(id)
-
-  await signInAs(budi)
-  for (const propose of [() => proposeSwitch('siti', 'off'), () => proposeRoleTake('siti')])
-    await expect(propose()).rejects.toMatchObject(key('users.objectedLately'))
-})
-
-test('an older request that was objected to and is still open holds an admin alone up too', async () => {
-  const siti = await addAbleUser(household, { username: 'siti', role: 'manager' })
-  // As the rules before this one left it.
-  await db
-    .insertInto('access_requests')
-    .values({
-      kind: 'user_off',
-      once: siti,
-      subject_user_id: siti,
-      household_id: household,
-      proposer_user_id: budi,
-      objected_at: new Date(),
-    })
-    .execute()
-  await expect(proposeSwitch('siti', 'off')).rejects.toMatchObject(key('users.objectedLately'))
-  expect(await switchedOff(siti)).toBe(false)
-  expect((await requests()).map(({ closed_at }) => closed_at)).toEqual([null])
-})
-
-test('where an admin can act nobody else adds a user or switches a member off or on', async () => {
+test('nobody but an admin of the household adds a user or switches a member off or on', async () => {
   const siti = await addAbleUser(household, { username: 'siti', role: 'manager' })
   const off = await addAbleUser(household, { username: 'pergi', role: 'reader', switched_off_at: new Date() })
-  const child = await addHousehold(household)
-  const others = [
-    await addAbleUser(household, { role: 'manager' }),
-    await addAbleUser(household, { role: 'reader' }),
-    // An admin, but of a related household; and somebody named as the successor.
-    await addAbleUser(child),
-    await addAbleUser(await addHousehold()),
-  ]
-  await db.updateTable('users').set({ successor_user_id: others[3] }).where('id', 'in', [siti, off]).execute()
-  for (const other of others) {
-    await signInAs(other)
+  const successor = await addAbleUser(await addHousehold())
+  await db.updateTable('users').set({ successor_user_id: successor }).where('id', 'in', [siti, off]).execute()
+  for (const role of ['manager', 'reader']) {
+    await signInAs(await addAbleUser(household, { role }))
     await expect(proposeSwitch('siti', 'off')).rejects.toMatchObject(key('users.adminOnly'))
     await expect(proposeSwitch('pergi', 'on')).rejects.toMatchObject(key('users.adminOnly'))
+    // Not even whether a user name is taken.
+    for (const name of ['ari', 'budi'])
+      await expect(proposeUser('Ari Contoh', name)).rejects.toMatchObject(key('users.adminOnly'))
   }
-  for (const other of others.slice(0, 2)) {
+  // Admins too, but of a household that comes from this one, of one that is not related, and named as the successor.
+  for (const other of [
+    await addAbleUser(await addHousehold(household)),
+    await addAbleUser(await addHousehold()),
+    successor,
+  ]) {
     await signInAs(other)
-    await expect(proposeUser('Ari Contoh', 'ari')).rejects.toMatchObject(key('users.adminOnly'))
+    await expect(proposeSwitch('siti', 'off')).rejects.toMatchObject(key('users.notFound'))
+    await expect(proposeSwitch('pergi', 'on')).rejects.toMatchObject(key('users.notFound'))
   }
-  // An admin of a household that is not related learns nothing.
-  await signInAs(await addAbleUser(await addHousehold()))
-  await expect(proposeSwitch('siti', 'off')).rejects.toMatchObject(key('users.notFound'))
   expect(await requests()).toEqual([])
   expect([await switchedOff(siti), await switchedOff(off)]).toEqual([false, true])
 })
 
-test.each([
-  ['has no password', { password_hash: null }],
-  ['is switched off while the other cannot sign in', { switched_off_at: new Date() }],
-])('an admin who %s leaves the household to approvals', async (_, changes) => {
-  await addAdminWhoIsAway(household)
-  const joko = await addAbleUser(household, { role: 'manager' })
+test('an admin is told of a name that is unknown, their own, or switched that way already', async () => {
   await addAbleUser(household, { username: 'siti', role: 'manager' })
-  await db.updateTable('users').set(changes).where('id', '=', budi).execute()
-  await signInAs(joko)
-  expect(await proposeUser('Ari Contoh', 'ari')).toEqual(waits)
-  expect(await proposeSwitch('siti', 'off')).toEqual(waits)
-  expect((await requests()).map(({ admin_decides }) => admin_decides)).toEqual([false, false])
+  for (const name of ['nobody', 'x!'])
+    await expect(proposeSwitch(name, 'off')).rejects.toMatchObject(key('users.notFound'))
+  await expect(proposeSwitch(' BUDI ', 'off')).rejects.toMatchObject(key('users.self'))
+  await expect(proposeSwitch('siti', 'on')).rejects.toMatchObject(key('users.alreadySo'))
+  expect(await requests()).toEqual([])
 })
 
-test('an admin switches another admin off by approval only, on day 14 at the earliest', async () => {
+test('an admin does not switch another admin off, able to sign in or not', async () => {
   const siti = await addAbleUser(household, { username: 'siti' })
-  await addTaxpayerOf(siti, household)
-  const joko = await addAbleUser(household, { role: 'reader' })
-  expect(await proposeSwitch('siti', 'off')).toEqual(waits)
-  expect(await asked()).toEqual([joko])
-  await signInAs(joko)
-  await answer((await requests())[0].id, 'approve')
-  await passDays(13)
-  await settle()
-  expect(await switchedOff(siti)).toBe(false)
-  await passDays(1)
-  await settle()
-  expect(await switchedOff(siti)).toBe(true)
-  // Switching the former admin on again is no step for an admin alone either.
-  await signInAs(budi)
-  expect(await proposeSwitch('siti', 'on')).toEqual(waits)
+  const joko = await addUser(household, { username: 'joko' })
+  for (const name of ['siti', 'joko'])
+    await expect(proposeSwitch(name, 'off')).rejects.toMatchObject(key('users.byServerAdmin'))
+  expect(await requests()).toEqual([])
+  expect([await switchedOff(siti), await switchedOff(joko)]).toEqual([false, false])
 })
 
 test('somebody who was switched off or lost the role and still has a session open does nothing alone', async () => {
@@ -495,15 +310,15 @@ test.each([
   expect(await switchedOff(siti)).toBe(false)
 })
 
-test('a member who becomes an admin at that moment is not switched off by another admin alone', async () => {
+test('a member who becomes an admin at that moment is not switched off', async () => {
   const siti = await addAbleUser(household, { username: 'siti', role: 'manager' })
   let switching
   await db.transaction().execute(async (trx) => {
     await trx.updateTable('users').set({ role: 'admin' }).where('id', '=', siti).execute()
-    switching = proposeSwitch('siti', 'off')
+    switching = expect(proposeSwitch('siti', 'off')).rejects.toMatchObject(key('users.byServerAdmin'))
     await connectionsWait(1)
   })
-  expect(await switching).toEqual(waits)
+  await switching
   expect(await user(siti)).toMatchObject({ switched_off_at: null, role: 'admin' })
 })
 
@@ -562,7 +377,7 @@ describe('whoever added a user and then leaves the household', () => {
     ['start one of their own', () => startHousehold('Rumah Baru', 'ID')],
     ['join another', joinAnother],
   ] as const
-  // An admin alone switches off no other admin, so the one who made the code has lost the role since.
+  // An admin switches off no other admin, so the one who made the code has lost the role since.
   const switchOffTheMaker = async () => {
     await db.updateTable('users').set({ role: 'manager' }).where('id', '=', second).execute()
     await signInAs(budi)
@@ -620,11 +435,15 @@ describe('joining a household that has admins', () => {
   const joining = async () => (await requests())[0]
 
   test('asks them only, and one of them lets the user in at once, who only reads there', async () => {
+    const self = await addTaxpayerOf(budi, household)
+    await db.updateTable('taxpayers').set({ is_self: true }).execute()
     expect(await asked()).toEqual([tuti, wati].sort())
     await signInAs(wati)
     await answer((await joining()).id, 'approve')
     expect(await joining()).toMatchObject({ admin_decides: true, outcome: 'done' })
     expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
+    const own = db.selectFrom('taxpayers').select('household_id').where('id', '=', self)
+    expect(await own.executeTakeFirstOrThrow()).toEqual({ household_id: there })
   })
 
   test('one refusal ends it', async () => {
@@ -674,116 +493,6 @@ describe('joining a household that has admins', () => {
     await passDays(14)
     await settle()
     expect((await joining()).outcome).toBe('lapsed')
-  })
-})
-
-describe('taking the admin role away', () => {
-  let siti: string
-  let joko: string
-  beforeEach(async () => {
-    siti = await addAbleUser(household, { username: 'siti' })
-    joko = await addAbleUser(household, { username: 'joko', role: 'reader' })
-  })
-
-  test('goes by the approval of related people, and leaves a member who manages', async () => {
-    await signInAs(joko)
-    expect(await proposeRoleTake('siti')).toEqual(waits)
-    const [request] = await requests()
-    expect(request).toMatchObject({ kind: 'role_take', admin_decides: false, once: siti, household_id: household })
-    expect(await asked()).toEqual([budi])
-    await signInAs(budi)
-    await answer(request.id, 'approve')
-    await passDays(13)
-    await settle()
-    expect((await user(siti))!.role).toBe('admin')
-    await passDays(1)
-    await settle()
-    expect((await user(siti))!.role).toBe('manager')
-    expect(await events()).toEqual([['role_set', null, siti, { household, role: 'manager' }]])
-  })
-
-  test('an admin alone does not take it from another admin', async () => {
-    expect(await proposeRoleTake('siti')).toEqual(waits)
-    expect(await asked()).toEqual([joko])
-    expect((await user(siti))!.role).toBe('admin')
-  })
-
-  test('is refused for a member, for a user who is switched off, for the only admin and by a stranger', async () => {
-    await expect(proposeRoleTake('joko')).rejects.toMatchObject(key('users.notAdmin'))
-    await expect(proposeRoleTake('budi')).rejects.toMatchObject(key('users.self'))
-    await signInAs(await addAbleUser(await addHousehold()))
-    for (const name of ['siti', 'nobody'])
-      await expect(proposeRoleTake(name)).rejects.toMatchObject(key('users.notFound'))
-    await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', siti).execute()
-    await signInAs(joko)
-    await expect(proposeRoleTake('siti')).rejects.toMatchObject(key('users.notAdmin'))
-    await expect(proposeRoleTake('budi')).rejects.toMatchObject(key('role.lastAdmin'))
-    expect(await requests()).toEqual([])
-  })
-
-  test('the successor the person named may propose it', async () => {
-    const heir = await addAbleUser(await addHousehold())
-    await db.updateTable('users').set({ successor_user_id: heir }).where('id', '=', siti).execute()
-    await signInAs(heir)
-    expect(await proposeRoleTake('siti')).toEqual(waits)
-  })
-
-  test('the person sees it, their objection ends it at once, and it is not proposed again for 60 days', async () => {
-    await signInAs(joko)
-    await proposeRoleTake('siti')
-    const [{ id }] = await requests()
-    await signInAs(budi)
-    await answer(id, 'approve')
-    await signInAs(siti)
-    expect(await openRequests()).toMatchObject([{ kind: 'role_take', role: 'subject', approvals: { approved: 1 } }])
-    await object(id)
-    expect((await requests())[0].outcome).toBe('objected')
-    for (const proposer of [joko, budi]) {
-      await signInAs(proposer)
-      await expect(proposeRoleTake('siti')).rejects.toMatchObject(key('users.objectedLately'))
-    }
-    // The other step against the same person is another one.
-    expect(await proposeSwitch('siti', 'off')).toEqual(waits)
-  })
-
-  test('unanswered it takes effect after 60 days, and the page tells that day', async () => {
-    await signInAs(joko)
-    await proposeRoleTake('siti')
-    await passDays(59)
-    await settle()
-    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
-    expect(await openRequests()).toMatchObject([{ kind: 'role_take', approvals: null, until: tomorrow }])
-    expect((await user(siti))!.role).toBe('admin')
-    await passDays(1)
-    await settle()
-    expect((await user(siti))!.role).toBe('manager')
-  })
-
-  test('lapses when the person has become the only admin, so of two against each other one stays', async () => {
-    expect(await proposeRoleTake('siti')).toEqual(waits)
-    await signInAs(siti)
-    expect(await proposeRoleTake('budi')).toEqual(waits)
-    await passDays(60)
-    await settle()
-    expect((await requests()).map(({ outcome }) => outcome)).toEqual(['done', 'lapsed'])
-    expect([(await user(budi))!.role, (await user(siti))!.role]).toEqual(['admin', 'manager'])
-  })
-
-  test('does not count an admin who gives up the role at that moment', async () => {
-    await signInAs(joko)
-    await proposeRoleTake('siti')
-    await passDays(60)
-    let settling
-    await db.transaction().execute(async (trx) => {
-      await trx.selectFrom('households').select('id').where('id', '=', household).forNoKeyUpdate().execute()
-      await trx.updateTable('users').set({ role: 'manager' }).where('id', '=', budi).execute()
-      settling = settle()
-      // Without the lock it would end here, having counted Budi.
-      await Promise.race([settling, connectionsWait(1)])
-    })
-    await settling
-    expect((await user(siti))!.role).toBe('admin')
-    expect((await requests())[0].outcome).toBe('lapsed')
   })
 })
 
@@ -855,32 +564,13 @@ test('of two calls by one user at once, one starts a household', async () => {
   expect(await db.selectFrom('households').selectAll().execute()).toHaveLength(2)
 })
 
-test('joining a household without an admin who can act asks its own users and nobody related to it, and they let the user move', async () => {
-  const parent = await addHousehold()
-  const there = await addHousehold(parent)
-  for (const related of [parent, await addHousehold(parent), await addHousehold(there)]) await addAbleUser(related)
-  const self = await addTaxpayerOf(budi, household)
-  await db.updateTable('taxpayers').set({ is_self: true }).execute()
-  const tuti = await addAbleUser(there, { username: 'tuti', role: 'manager' })
-  const tono = await addAbleUser(there, { role: 'reader' })
-  await addUser(there, { username: 'baru' })
-  await addUser(household, { username: 'siti' })
-
-  await expect(proposeJoin('baru')).rejects.toMatchObject(key('users.notFound'))
+test('nobody asks to join by a name that is unknown, cannot sign in, is their own or of their household', async () => {
+  await addUser(await addHousehold(), { username: 'baru' })
+  await addAbleUser(household, { username: 'siti' })
+  for (const name of ['nobody', 'baru']) await expect(proposeJoin(name)).rejects.toMatchObject(key('users.notFound'))
   await expect(proposeJoin('budi')).rejects.toMatchObject(key('users.self'))
-  await db.updateTable('users').set({ password_hash: 'set' }).where('username', '=', 'siti').execute()
   await expect(proposeJoin('siti')).rejects.toMatchObject(key('move.sameHousehold'))
-  expect(await proposeJoin('Tuti')).toEqual(waits)
-  expect(await asked()).toEqual([tuti, tono].sort())
-
-  await everybodyApproves()
-  expect(await user(budi)).toMatchObject({ household_id: there, role: 'reader' })
-  const { household_id } = await db
-    .selectFrom('taxpayers')
-    .select('household_id')
-    .where('id', '=', self)
-    .executeTakeFirstOrThrow()
-  expect(household_id).toBe(there)
+  expect(await requests()).toEqual([])
 })
 
 test('the only admin moves away only when nobody who can sign in is left behind', async () => {
@@ -1009,7 +699,6 @@ test('nobody signed in proposes anything', async () => {
   for (const act of [
     () => proposeUser('Siti Contoh', 'siti'),
     () => proposeSwitch('budi', 'off'),
-    () => proposeRoleTake('budi'),
     () => proposeJoin('budi'),
     () => proposeDeletion(household),
     () => startHousehold('Rumah Baru', 'ID'),

@@ -5,8 +5,8 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AccessDenied } from './check'
 import { byServer } from './people-data'
-import { proposeRoleTake, proposeSwitch } from './request-kinds'
-import { settle } from './requests'
+import { makeSetupCode, proposeJoin, proposeSwitch, proposeUser } from './request-kinds'
+import { answer, settle } from './requests'
 import { everyone, removeAdmin, startFor } from './server'
 import * as actions from './server-actions'
 import { finishSetup } from './sign-in'
@@ -338,15 +338,35 @@ test('the role of an admin is not taken when nobody else there can sign in', asy
   expect(await events('admin_removed')).toEqual([])
 })
 
-test.each(['off', 'take'] as const)('an open request by approval about the same step ends: %s', async (what) => {
-  await addTaxpayerOf(budi, household)
-  const propose = () => (what === 'off' ? proposeSwitch('budi', 'off') : proposeRoleTake('budi'))
-  // By the server admin too, whose own request gives way as well.
+test('the mark alone gives no step of a household: nobody is added, switched, given a code or let in by it', async () => {
+  const baru = await addUser(household, { username: 'baru', role: 'reader', added_by: budi })
+  await expect(proposeSwitch('joko', 'off')).rejects.toMatchObject(key('users.notFound'))
+  await expect(makeSetupCode(baru)).rejects.toThrow(AccessDenied)
+  const tono = await addAbleUser(await addHousehold(), { username: 'tono' })
+  await signInAs(tono)
+  await proposeJoin('budi')
+  const [{ id }] = await requests()
+  await signInAs(ani)
+  await expect(answer(id, 'approve')).rejects.toThrow(AccessDenied)
+  // Nor in the server admin's own household, as a member of it.
   await change(ani, { household_id: household, role: 'manager' })
-  await propose()
-  expect(await requests()).toMatchObject([{ proposer_user_id: ani, closed_at: null }])
-  await removeAdmin(budi, what)
-  expect((await requests()).map(({ outcome }) => outcome)).toEqual(['lapsed', 'done'])
+  await expect(proposeSwitch('joko', 'off')).rejects.toMatchObject(key('users.adminOnly'))
+  await expect(proposeUser('Ari Contoh', 'ari')).rejects.toMatchObject(key('users.adminOnly'))
+  await expect(makeSetupCode(baru)).rejects.toThrow(AccessDenied)
+})
+
+test('a household whose only admin is gone: a server admin removes them, and the next one adds somebody', async () => {
+  // Siti is a member and longest there; Budi can sign in no more.
+  await change(siti, { role: 'manager', created_at: sql`now() - interval '1 day'` })
+  await change(budi, { password_hash: null })
+  await signInAs(siti)
+  await expect(proposeUser('Ari Contoh', 'ari')).rejects.toMatchObject(key('users.adminOnly'))
+  await signInAs(ani)
+  await removeAdmin(budi, 'off')
+  await settle()
+  await signInAs(siti)
+  expect((await user(siti))!.role).toBe('admin')
+  expect(await proposeUser('Ari Contoh', 'ari')).toEqual({ ok: true, done: true })
 })
 
 describe('what a server admin did is told', () => {

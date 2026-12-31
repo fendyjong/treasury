@@ -5,18 +5,15 @@ import 'server-only'
 import { AccessDenied, requireUser } from './check'
 import { countries } from './countries'
 import { clearSetupCodes } from './credentials'
-import { SILENCE_TIME } from './request-outcome'
 import {
   allOrNothing,
   CannotCarryOut,
   isAble,
   isId,
-  makeWay,
   propose,
   Refusal,
   tryDelete,
   writePeopleEvent,
-  type NewRequest,
   type Proposed,
   type Request,
   type RequestDetail,
@@ -62,7 +59,7 @@ export async function otherUser(trx: Trx, typed: string, self: string) {
       .selectFrom('users')
       .innerJoin('households', 'households.id', 'household_id')
       .select(['users.id', 'username', 'display_name as person', 'household_id', 'households.name as household'])
-      .select(['role', 'successor_user_id', 'switched_off_at', isAble.as('able')])
+      .select(['role', 'switched_off_at', isAble.as('able')])
       .where('username', '=', username)
       .executeTakeFirst())
   if (!found) throw new Refusal('users.notFound')
@@ -71,8 +68,8 @@ export async function otherUser(trx: Trx, typed: string, self: string) {
 }
 
 /**
- * The user a step is about, with the able admins of their household. Both rows are held, the user's first, so neither the
- * role, the household nor the admins change before the commit.
+ * The user of the proposer's household whom a step is about. Both rows are held, the user's first, so neither the role, the
+ * household nor its admins change before the commit.
  */
 async function subjectOf(trx: Trx, typed: string, proposer: string) {
   const { id } = await otherUser(trx, typed, proposer)
@@ -80,10 +77,9 @@ async function subjectOf(trx: Trx, typed: string, proposer: string) {
   // Again: before the row was held it could still change.
   const user = await otherUser(trx, typed, proposer)
   await lockHousehold(trx, user.household_id)
-  const related = await approversOf(trx, id)
-  // Whether the name exists is not told to somebody who has nothing to do with the user.
-  if (!related.includes(proposer) && user.successor_user_id !== proposer) throw new Refusal('users.notFound')
-  return { ...user, related, admins: await ableAdmins(trx, user.household_id) }
+  // Whether the name exists is not told to somebody of another household.
+  if ((await householdOf(trx, proposer)).id !== user.household_id) throw new Refusal('users.notFound')
+  return user
 }
 
 /** The household of a user, as it is now. */
@@ -95,6 +91,7 @@ export const householdOf = (trx: Trx, user: string) =>
     .where('users.id', '=', user)
     .executeTakeFirstOrThrow()
 
+/** Adds a user to the signed-in admin's household, at once. */
 export async function proposeUser(displayName: string, typed: string): Promise<Proposed> {
   const { id: proposer } = await requireUser()
   const person = cleanName(displayName)
@@ -103,17 +100,14 @@ export async function proposeUser(displayName: string, typed: string): Promise<P
   if (!username) throw new Refusal('users.usernameInvalid')
 
   return allOrNothing('adding a user', async (trx) => {
-    const taken = await trx.selectFrom('users').select('id').where('username', '=', username).executeTakeFirst()
-    if (taken) throw new Refusal('users.usernameTaken')
     const { id: household, name } = await householdOf(trx, proposer)
     await lockHousehold(trx, household)
-    const admins = await ableAdmins(trx, household)
-    const adminDecides = admins.length > 0
-    if (adminDecides && !admins.includes(proposer)) throw new Refusal('users.adminOnly')
-    if (adminDecides) await makeWay('user_add', username, proposer, trx, true)
-    const detail = { person, username, household: name }
-    const asked = adminDecides ? [] : (await ableUsersOf(trx, household)).map(({ id }) => id)
-    return propose({ kind: 'user_add', proposer, household, detail, once: username, asked, adminDecides }, trx)
+    // Before the name is looked up: whether it is taken is told to an admin only.
+    if (!(await ableAdmins(trx, household)).includes(proposer)) throw new Refusal('users.adminOnly')
+    const taken = await trx.selectFrom('users').select('id').where('username', '=', username).executeTakeFirst()
+    if (taken) throw new Refusal('users.usernameTaken')
+    const about = { household, detail: { person, username, household: name }, once: username }
+    return propose({ kind: 'user_add', proposer, ...about, asked: [], adminDecides: true }, trx)
   })
 }
 
@@ -132,67 +126,23 @@ async function addUser({ proposer_user_id, household_id, detail }: Request, trx:
 }
 
 /**
- * `propose` for a step that the person can object to. An objection holds for 60 days. It is looked for after the request is
- * stored, because storing waits for an objection that ends the request before this one at the same moment.
- */
-async function proposeAgainst(input: NewRequest & { subject: string }, trx: Trx) {
-  const proposed = await propose(input, trx)
-  const objected = await trx
-    .selectFrom('access_requests')
-    .select('id')
-    .where('kind', '=', input.kind)
-    .where('subject_user_id', '=', input.subject)
-    // Not by the outcome: one whose proposer was switched off meanwhile ends as `lapsed`, and the objection holds.
-    .where('objected_at', 'is not', null)
-    .where('outcome', '<>', 'done')
-    .where('closed_at', '>', new Date(Date.now() - SILENCE_TIME))
-    .executeTakeFirst()
-  if (objected) throw new Refusal('users.objectedLately')
-  return proposed
-}
-
-/**
- * Switches a user off, or on again. An able admin of the household does it alone to a member; about an admin, and where no
- * admin can act, a person related to the user or the successor they named proposes it. Related people are asked about
- * switching off, the household's own users about switching on.
+ * Switches a member of the household off, or anybody of it on again, at once. For its admins alone; another admin is
+ * switched off by a server admin only.
  */
 export async function proposeSwitch(typed: string, to: 'off' | 'on'): Promise<Proposed> {
   const { id: proposer } = await requireUser()
   return allOrNothing('switching a user', async (trx) => {
-    const { id: subject, person, username, related, admins, ...user } = await subjectOf(trx, typed, proposer)
+    const { id: subject, person, username, ...user } = await subjectOf(trx, typed, proposer)
+    if (!(await ableAdmins(trx, user.household_id)).includes(proposer)) throw new Refusal('users.adminOnly')
     if ((user.switched_off_at === null) === (to === 'on')) throw new Refusal('users.alreadySo')
-    const adminDecides = user.role !== 'admin' && admins.length > 0
-    if (adminDecides && !admins.includes(proposer)) throw new Refusal('users.adminOnly')
-    if (adminDecides) await makeWay(`user_${to}`, subject, proposer, trx, true)
+    if (to === 'off' && user.role === 'admin') throw new Refusal('users.byServerAdmin')
     const detail = { person, username, household: user.household }
     const about = { subject, household: user.household_id, detail, once: subject }
-    if (to === 'off')
-      return proposeAgainst(
-        { kind: 'user_off', proposer, ...about, asked: adminDecides ? [] : related, adminDecides },
-        trx
-      )
-
-    // Who comes back into a household is for its own users alone. One who is the only one of them does it at once.
-    const own = (await ableUsersOf(trx, user.household_id)).map(({ id }) => id)
-    if (own.length === 0) throw new AccessDenied('nobody of the household can agree')
-    return propose({ kind: 'user_on', proposer, ...about, asked: adminDecides ? [] : own, adminDecides }, trx)
+    return propose({ kind: `user_${to}`, proposer, ...about, asked: [], adminDecides: true }, trx)
   })
 }
 
-/** Proposes to make an admin a member who manages. For a person related to them, or the successor they named. */
-export async function proposeRoleTake(typed: string): Promise<Proposed> {
-  const { id: proposer } = await requireUser()
-  return allOrNothing('taking the admin role', async (trx) => {
-    const { id: subject, person, username, related, admins, ...user } = await subjectOf(trx, typed, proposer)
-    if (user.role !== 'admin' || user.switched_off_at) throw new Refusal('users.notAdmin')
-    if (admins.length === 1 && admins[0] === subject) throw new Refusal('role.lastAdmin')
-    const detail = { person, username, household: user.household }
-    const about = { subject, household: user.household_id, detail, once: subject }
-    return proposeAgainst({ kind: 'role_take', proposer, ...about, asked: related }, trx)
-  })
-}
-
-async function takeRole({ subject_user_id, household_id, admin_decides }: Request, trx: Trx, actor: string | null) {
+async function takeRole({ subject_user_id, household_id }: Request, trx: Trx, actor: string | null) {
   const [subject, household] = [subject_user_id!, household_id!]
   const user = await trx
     .selectFrom('users')
@@ -203,30 +153,32 @@ async function takeRole({ subject_user_id, household_id, admin_decides }: Reques
     .forNoKeyUpdate()
     .executeTakeFirst()
   await lockHousehold(trx, household)
-  // A server admin may take the only admin's role: one of the others then follows by themself, see `fillAdmins`.
-  const others = (await ableUsersOf(trx, household)).filter(
-    ({ id, role }) => id !== subject && (admin_decides || role === 'admin')
-  )
-  if (!user || others.length === 0) throw new CannotCarryOut('no admin of the household, or nobody who can follow')
+  // It may be the only admin's: one of the others then follows by themself, see `fillAdmins`.
+  if (!user || !(await ableUsersOf(trx, household)).some(({ id }) => id !== subject))
+    throw new CannotCarryOut('no admin of the household, or nobody who can follow')
   await trx.updateTable('users').set({ role: 'manager' }).where('id', '=', subject).execute()
   await writePeopleEvent(trx, { kind: 'role_set', actor, subject, detail: { household, role: 'manager' } })
 }
 
+/** Whoever was an admin comes back as a member who manages. */
 async function switchOn({ subject_user_id, proposer_user_id }: Request, trx: Trx, actor: string | null) {
   const user = await trx
     .updateTable('users')
     .set({
       switched_off_at: null,
-      // Somebody who has never been in needs a code, which the proposer makes. For anyone else it stays null.
+      // Set while somebody has never been in and needs a code. For anyone else it stays null.
       added_by: sql`case when added_by is not null then ${proposer_user_id}::uuid end`,
     })
     .where('id', '=', subject_user_id)
     .where('switched_off_at', 'is not', null)
-    .returning(['id', 'household_id as household'])
+    .returning(['id', 'household_id as household', 'role'])
     .executeTakeFirst()
   if (!user) throw new CannotCarryOut('the user is gone or switched on already')
   const { id: subject, household } = user
   await writePeopleEvent(trx, { kind: 'user_switched_on', actor, subject, detail: { household } })
+  if (user.role !== 'admin') return
+  await trx.updateTable('users').set({ role: 'manager' }).where('id', '=', subject).execute()
+  await writePeopleEvent(trx, { kind: 'role_set', actor, subject, detail: { household, role: 'manager' } })
 }
 
 /** Whether the household would be left with able users and no able admin. */
@@ -276,7 +228,7 @@ export async function startHousehold(typed: string, country: string) {
   })
 }
 
-/** Asks to join the household of the user whose name was typed. Its admins let the user in, or its users where none can act. */
+/** Asks to join the household of the user whose name was typed. One of its admins lets the user in, and nobody else. */
 export async function proposeJoin(typed: string): Promise<Proposed> {
   const { id: proposer } = await requireUser()
   return allOrNothing('joining a household', async (trx) => {
@@ -288,12 +240,10 @@ export async function proposeJoin(typed: string): Promise<Proposed> {
     if (await leavesNoAdmin(trx, proposer, own)) throw new Refusal('role.lastAdmin')
     const detail = { username: there.username, household: there.household }
     await lockHousehold(trx, there.household_id)
-    const admins = await ableAdmins(trx, there.household_id)
-    const adminDecides = admins.length > 0
-    // Whoever joins reads the household's books, so nobody of a related household is asked.
-    const asked = adminDecides ? admins : (await ableUsersOf(trx, there.household_id)).map(({ id }) => id)
+    const asked = await ableAdmins(trx, there.household_id)
+    if (asked.length === 0) throw new Refusal('requests.nobody')
     const about = { household: there.household_id, detail, once: proposer }
-    return propose({ kind: 'household_join', proposer, ...about, asked, adminDecides }, trx)
+    return propose({ kind: 'household_join', proposer, ...about, asked, adminDecides: true }, trx)
   })
 }
 
@@ -345,14 +295,15 @@ async function deleteHousehold({ household_id }: Request, trx: Trx, actor: strin
   await writePeopleEvent(trx, { kind: 'household_deleted', actor, detail: { household: there.id } })
 }
 
-/** The users of the household who have never been in: those the signed-in user added, and for an admin all of them. */
+/** The users of the signed-in admin's household who have never been in; none for anybody else. */
 export async function newUsers() {
-  const { id, householdId, role } = await requireUser()
+  const { householdId, role } = await requireUser()
+  if (role !== 'admin') return []
   return db
     .selectFrom('users')
     .select(['id', 'username', 'display_name as name'])
     .where('household_id', '=', householdId)
-    .where('added_by', role === 'admin' ? 'is not' : '=', role === 'admin' ? null : id)
+    .where('added_by', 'is not', null)
     .where('switched_off_at', 'is', null)
     .orderBy('display_name')
     .execute()
@@ -366,7 +317,7 @@ export async function makeSetupCode(id: string) {
   await allOrNothing('making a setup code', async (trx) => {
     const user = await trx
       .selectFrom('users')
-      .select(['id', 'household_id', 'added_by'])
+      .select(['id', 'household_id'])
       .where('id', '=', id)
       .where('added_by', 'is not', null)
       .where('switched_off_at', 'is', null)
@@ -374,10 +325,8 @@ export async function makeSetupCode(id: string) {
       .executeTakeFirst()
     if (!user) throw new AccessDenied('not a new user')
     await lockHousehold(trx, user.household_id)
-    // Read under the lock, so whoever added the user and moves away at this moment is no longer among them.
-    const maker = (await ableUsersOf(trx, user.household_id)).find((able) => able.id === actor)
-    if (!maker || (user.added_by !== actor && maker.role !== 'admin'))
-      throw new AccessDenied('not of the household, or neither its admin nor the one who added the user')
+    // Read under the lock, so an admin who moves away or gives up the role at this moment is no longer among them.
+    if (!(await ableAdmins(trx, user.household_id)).includes(actor)) throw new AccessDenied('no admin of the household')
     await trx
       .updateTable('users')
       .set({ setup_code_hash: hashSetupCode(code), setup_code_expires_at: setupCodeExpiry() })
