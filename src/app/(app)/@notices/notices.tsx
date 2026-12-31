@@ -13,14 +13,12 @@ export async function Notices() {
   const others = requests.filter(({ role, kind }) => role === 'asked' && kind !== 'sign_in_reset')
   const count = others.length + (await resetsToAnswer()).length
   const isReset = requests.some(({ role, kind }) => role === 'subject' && kind === 'sign_in_reset')
-  const isToGo = requests.some(({ role, kind }) => role === 'subject' && kind === 'user_off')
-  const isToLoseRole = requests.some(({ role, kind }) => role === 'subject' && kind === 'role_take')
   const served = await byServer()
   const admins = await newAdmins()
   const isReminded = await lacksSuccessor()
   const documents = await getTranslations('documents')
   const ending = await runningOut()
-  const isAnyRed = isReset || isToGo || isToLoseRole || served.length > 0
+  const isAnyRed = isReset || served.length > 0
   if (!isAnyRed && count === 0 && admins.length === 0 && !isReminded && ending === 0) return null
 
   return (
@@ -28,16 +26,6 @@ export async function Notices() {
       {isReset && (
         <NoticeBar href="/households/requests" red>
           {account('reset.notice')}
-        </NoticeBar>
-      )}
-      {isToGo && (
-        <NoticeBar href="/households/requests" red>
-          {t('requests.offNotice')}
-        </NoticeBar>
-      )}
-      {isToLoseRole && (
-        <NoticeBar href="/households/requests" red>
-          {t('requests.roleNotice')}
         </NoticeBar>
       )}
       {served.map(({ kind, name, by, at: date, own }, index) => (

@@ -10,7 +10,7 @@ import {
   proposeUser,
   startHousehold,
 } from './request-kinds'
-import { answer, object, Refusal, withdraw, type Proposed } from './requests'
+import { answer, Refusal, withdraw, type Proposed } from './requests'
 import { setRole } from './roles'
 import { handOver, nameSuccessor } from './succession'
 
@@ -80,13 +80,6 @@ export async function answerRequest(_: unknown, form: FormData): Promise<Done> {
     const given = text(form, 'answer')
     if (given !== 'approve' && given !== 'refuse') throw new AccessDenied('no answer')
     await answer(text(form, 'request'), given)
-    return { ok: true }
-  })
-}
-
-export async function objectToRequest(_: unknown, form: FormData): Promise<Done> {
-  return acted(async () => {
-    await object(text(form, 'request'))
     return { ok: true }
   })
 }
