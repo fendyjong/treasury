@@ -5,10 +5,13 @@ import { cancelEntry } from '@/modules/books/entries'
 import { openBooks } from '@/modules/books/ledger'
 import {
   accountId,
+  addForeignCash,
   addPrivateCash,
+  buy,
   carry,
   closeIntoOther,
   enter,
+  enterForeign,
   openBooksOfKeeper,
   openSecond,
 } from '@/modules/books/test-support'
@@ -382,4 +385,11 @@ test('it goes on through books that closed too, and stops at the last ones the u
   const html = await home()
   expect(html).toContain('These books closed on 2025-12-31 and were carried into the books of Warung Contoh.')
   expect(html).not.toContain(into)
+})
+
+test('the foreign amount stands under the name of its account', async () => {
+  await addForeignCash(taxpayer, keeper)
+  await enterForeign(taxpayer, '2026-01-05', [buy('1010', '100', '14000'), ['1000', -1400000]])
+  expect(block(await home(), 'Cash and bank balances')).toContain('1010 Kas USD $100.00 IDR 1,400,000.00')
+  expect(await home()).toMatch(/<div class="text-xs[^"]*">\$100\.00<\/div>/)
 })

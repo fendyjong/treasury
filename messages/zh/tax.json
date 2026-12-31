@@ -50,7 +50,9 @@
     "code": "代码",
     "name": "名称",
     "amount": "金额",
-    "sold": "售出年份"
+    "sold": "售出年份",
+    "boughtOn": "买入日期",
+    "rate": "汇率"
   },
   "total": "合计",
   "madeOn": "生成日期 {date}"

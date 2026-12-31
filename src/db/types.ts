@@ -142,6 +142,7 @@ export interface BooksAccounts {
   archived_at: Timestamp | null
   code: string
   created_at: Generated<Timestamp>
+  currency: string | null
   flow: string
   id: Generated<string>
   is_cash: Generated<boolean>
@@ -189,11 +190,14 @@ export interface BooksLedgers {
 export interface BooksLines {
   account_id: string
   asset_id: string | null
+  bought_on: Timestamp | null
   credit: Generated<Numeric>
   debit: Generated<Numeric>
+  foreign_amount: Numeric | null
   id: Generated<string>
   memo: string | null
   position: number
+  rate: Numeric | null
   version_id: string
 }
 

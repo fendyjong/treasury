@@ -5,7 +5,7 @@ import { refresh } from 'next/cache'
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as actions from './actions'
 import { openBooks } from './ledger'
-import { accountId, addPrivateCash, openBooksOfKeeper } from './test-support'
+import { accountId, addForeignCash, addPrivateCash, openBooksOfKeeper } from './test-support'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
@@ -179,6 +179,29 @@ test("an account of somebody else's books is not given away under a taxpayer the
   for (const named of [theirs, taxpayer])
     expect(await actions.giveAccountAccess(null, formOf({ ...fields, taxpayer: named }))).toEqual(denied)
   expect(await db.selectFrom('access_grants').select('id').execute()).toEqual([])
+})
+
+test('the form sends foreign money as JSON, for saving and for the button', async () => {
+  const usd = await addForeignCash(taxpayer, keeper)
+  const bought = { what: 'bought', amount: '100', rate: '14000', day: '' }
+  const lines = (foreign: string[], more = {}) => ({ account: [usd, cash], foreign, ...more })
+  const purchase = { debit: ['1400000', ''], credit: ['', '1400000'] }
+  for (const broken of ['x', '{', '[]', '{"what":1}', ''])
+    expect(await save(lines([broken, ''], purchase))).toEqual({ ok: false, error: 'entry.foreignInvalid' })
+  await expect(save(lines([JSON.stringify(bought), ''], purchase))).rejects.toThrow('redirect to')
+
+  const form = formOf({
+    taxpayer,
+    date: '2026-03-02',
+    description: '',
+    ...lines([JSON.stringify({ what: 'out', amount: '50', rate: '', day: '' }), '']),
+    debit: ['', ''],
+    credit: ['', ''],
+    memo: ['', ''],
+  })
+  expect(await actions.workOutEntry(null, form)).toEqual({ ok: true, values: ['700000.00', null] })
+  expect(refresh).not.toHaveBeenCalled()
+  expect(await entries()).toHaveLength(1)
 })
 
 test('giving an account away reads the form and shows the page again, and not after a refusal', async () => {

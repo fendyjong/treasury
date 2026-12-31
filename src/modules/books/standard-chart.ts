@@ -28,3 +28,9 @@ export const standardChart: { code: string; name: string; type: AccountType; isC
   { code: '5000', name: 'expenses', type: 'expense', flow: 'operating' },
   { code: '5100', name: 'taxes', type: 'expense', flow: 'operating' },
 ]
+
+/** What the first account in another currency brings along: where a gain and a loss from its rates go. */
+export const exchangeAccounts = [
+  { code: '4900', name: 'exchangeGain', type: 'income', flow: 'operating' },
+  { code: '5900', name: 'exchangeLoss', type: 'expense', flow: 'operating' },
+] as const

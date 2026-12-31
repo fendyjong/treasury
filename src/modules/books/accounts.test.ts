@@ -68,7 +68,15 @@ const give = (to_user_id: string, actions: string[], record_id?: string, given_b
     { to_user_id, given_by, taxpayer_id: taxpayer, ...(record_id && { record_kind: 'books.account', record_id }) },
     actions
   )
-const fresh = { code: '1300', name: 'Piutang Lain', flow: 'operating', type: 'asset', isCash: false, owner: '' }
+const fresh = {
+  code: '1300',
+  name: 'Piutang Lain',
+  flow: 'operating',
+  type: 'asset',
+  isCash: false,
+  owner: '',
+  currency: '',
+}
 const add = (more: Partial<typeof fresh> = {}) => addAccount(taxpayer, { ...fresh, ...more })
 const stored = async (code: string) => storedAccount(taxpayer, await accountId(taxpayer, code))
 
@@ -374,6 +382,65 @@ test('an account that took over a balance is not made private, and the others ar
   expect(await storedAccount(into, cash)).toMatchObject({ private: false })
   expect(await setPrivate(into, cash, false)).toEqual(ok)
   expect(await setPrivate(into, bank, true)).toEqual(ok)
+})
+
+const codes = async () =>
+  (
+    await db.selectFrom('books_accounts').select(['code', 'name', 'type', 'flow', 'currency']).orderBy('code').execute()
+  ).map(({ code, name, type, flow, currency }) => [code, name, type, flow, currency])
+
+test('a cash account can be in another currency, and the first one brings the accounts for gain and loss', async () => {
+  const usd = { code: '1010', name: 'Dolar', isCash: true, currency: ' usd ' }
+  expect(await add(usd)).toEqual(ok)
+  expect(await stored('1010')).toMatchObject({ currency: 'USD', is_cash: true })
+  const all = await codes()
+  expect(all).toHaveLength(15)
+  expect(all).toContainEqual(['4900', 'Gain from currency exchange', 'income', 'operating', null])
+  expect(all).toContainEqual(['5900', 'Loss from currency exchange', 'expense', 'operating', null])
+
+  // They come once: whoever removed one does not get it back.
+  await removeAccount(taxpayer, await accountId(taxpayer, '5900'))
+  expect(await add({ ...usd, code: '1020', currency: 'AUD' })).toEqual(ok)
+  expect((await codes()).map(([code]) => code)).not.toContain('5900')
+})
+
+test("the books' own currency, or none, is stored as none, and only a cash account has one", async () => {
+  expect(await add({ code: '1010', isCash: true, currency: 'idr' })).toEqual(ok)
+  expect(await add({ code: '1020', isCash: true, currency: ' ' })).toEqual(ok)
+  expect(await add({ code: '1030', currency: 'USD' })).toEqual(ok)
+  for (const code of ['1010', '1020', '1030']) expect(await stored(code)).toMatchObject({ currency: null })
+  expect(await db.selectFrom('books_accounts').select('id').execute()).toHaveLength(15)
+  for (const currency of ['XYZ', 'US', 'DOLLAR'])
+    expect(await add({ code: '1040', isCash: true, currency })).toEqual(refused('open.currencyInvalid'))
+})
+
+test('a code for gain or loss that is taken stays as it is', async () => {
+  await add({ code: '4900', name: 'Sewa', type: 'income' })
+  expect(await add({ code: '5900', name: 'Dolar', isCash: true, currency: 'USD' })).toEqual(ok)
+  const all = await codes()
+  expect(all).toHaveLength(14)
+  expect(all).toContainEqual(['4900', 'Sewa', 'income', 'operating', null])
+  expect(all).toContainEqual(['5900', 'Dolar', 'asset', 'operating', 'USD'])
+})
+
+test('a line of an account in another currency has its amount there, below zero for what goes out', async () => {
+  await enter(taxpayer, '2026-03-01', [
+    ['1000', 5],
+    ['4000', -5],
+  ])
+  await enter(taxpayer, '2026-03-02', [
+    ['4000', 2],
+    ['1000', -2],
+  ])
+  const cash = (await stored('1000'))!
+  // A saved line is never changed, so a copy of each with an amount in another currency is put beside it.
+  const lines = await db.selectFrom('books_lines').selectAll().where('account_id', '=', cash.id).execute()
+  await db
+    .insertInto('books_lines')
+    .values(lines.map(({ id: _, position, ...line }) => ({ ...line, position: position + 10, foreign_amount: '0.50' })))
+    .execute()
+  const { lines: shown } = await ledgerOf(cash, {}, 1)
+  expect(shown.map((line) => line.foreign)).toEqual([null, '0.50', null, '-0.50'])
 })
 
 /** Somebody of the household who is switched off, with a private, a plain and an archived cash account. */

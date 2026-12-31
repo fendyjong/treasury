@@ -8,8 +8,8 @@ import { cleanName } from '@/modules/access/username'
 import { sql, type Transaction } from 'kysely'
 import { DatabaseError } from 'pg'
 import 'server-only'
-import { booksOf, closed, lockBooks, refused, type Answer } from './ledger'
-import { flows, types, type Flow } from './standard-chart'
+import { booksOf, chartNames, closed, isCurrency, lockBooks, refused, type Answer } from './ledger'
+import { exchangeAccounts, flows, types, type Flow } from './standard-chart'
 import type { Period } from './today'
 import {
   accountsOf,
@@ -70,6 +70,8 @@ export async function ledgerOf(account: Account, { from, to }: Period, page: num
     .select([
       sql<string>`v.entry_date::text`.as('date'),
       visible.as('visible'),
+      // Of an account in another currency: its amount there, below zero for what goes out.
+      sql<string | null>`case when l.debit > 0 then l.foreign_amount else -l.foreign_amount end`.as('foreign'),
       // Over every line, also those before `from` and on earlier pages.
       sql<string>`sum(${change}) over (order by v.entry_date, e.number, l.position)`.as('balance'),
     ])
@@ -137,10 +139,13 @@ async function underLock(
   }
 }
 
-/** `owner` is empty when the form does not ask for it, and then the keeper. */
+/**
+ * `owner` is empty when the form does not ask for it, and then the keeper. `currency` counts for a cash account alone; an
+ * empty one is that of the books. The first account in another currency brings the accounts for gain and loss along.
+ */
 export async function addAccount(
   taxpayer: string,
-  fields: AccountFields & { type: string; isCash: boolean; owner: string }
+  fields: AccountFields & { type: string; isCash: boolean; owner: string; currency: string }
 ): Promise<Answer> {
   const user = await requireUser()
   const books = await booksOf(taxpayer)
@@ -156,8 +161,19 @@ export async function addAccount(
   if (is_cash ? owner !== keeperId && owner !== user.id : !isFlow(fields.flow)) return refused('denied')
   const clean = cleanFields(fields)
   if (!clean) return refused('accounts.invalid')
+  const asked = is_cash ? fields.currency.trim().toUpperCase() : ''
+  if (asked && !isCurrency(asked)) return refused('open.currencyInvalid')
 
+  const t = await chartNames()
   return underLock(taxpayer, async (trx) => {
+    // Read under the lock: the currency of the books may be corrected until the first entry.
+    const { currency: own } = await trx
+      .selectFrom('books_ledgers')
+      .select('currency')
+      .where('taxpayer_id', '=', taxpayer)
+      .executeTakeFirstOrThrow()
+    const currency = asked && asked !== own ? asked : null
+    const isFirst = currency !== null && !(await accountsOf(taxpayer, trx)).some((account) => account.currency)
     await trx
       .insertInto('books_accounts')
       .values({
@@ -169,8 +185,15 @@ export async function addAccount(
         owner_user_id: is_cash ? owner : null,
         // The household and the keeper's grants would open it otherwise, and only its owner may do that.
         private: is_cash && owner !== keeperId,
+        currency,
       })
       .execute()
+    if (isFirst)
+      await trx
+        .insertInto('books_accounts')
+        .values(exchangeAccounts.map(({ name, ...account }) => ({ ...account, name: t(name), taxpayer_id: taxpayer })))
+        .onConflict((conflict) => conflict.constraint('books_accounts_code_once').doNothing())
+        .execute()
     return { ok: true }
   })
 }

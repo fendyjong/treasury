@@ -48,7 +48,7 @@ export default async function AccountsPage({ params }: { params: Promise<{ taxpa
               </TableRow>
             </TableHead>
             <TableBody>
-              {accounts.map(({ id, code, name, type, is_cash, archived_at, ...account }) => (
+              {accounts.map(({ id, code, name, type, is_cash, currency, archived_at, ...account }) => (
                 <TableRow key={id}>
                   <TableCell>{code}</TableCell>
                   <TableCell className="whitespace-normal">
@@ -59,6 +59,7 @@ export default async function AccountsPage({ params }: { params: Promise<{ taxpa
                   <TableCell>
                     {t(`type.${type}`)}
                     {is_cash && ` · ${t('accounts.isCash')}`}
+                    {currency && ` · ${currency}`}
                   </TableCell>
                 </TableRow>
               ))}

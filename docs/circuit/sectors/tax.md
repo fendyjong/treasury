@@ -19,6 +19,7 @@ The figures a person needs for the monthly and the yearly tax report, as a sprea
 - Every account, of assets and debts too, either counts for tax or does not, and starts as counting. One that counts goes into the file with its totals as they are; one that does not stays in the books, which are always complete, and is left out of the file. An asset follows its account. (ruled 2026-12-30, #8)
 - The page always shows the accounts left out, with their totals and with who set each and when; the file holds only what counts. Whoever may manage an account sets it. (ruled 2026-12-30, #8)
 - An archived account counts as unassigned only when it has movement in the year. (ruled 2026-12-30, #8)
+- Foreign money is listed purchase by purchase, each on a row of its own with its day, foreign amount, rate and value, at the rate of the purchase and without a total in the foreign currency. These rows come from every line on an account the user may view, also of entries they may not open. (ruled 2026-12-31, #111)
 
 ## How it is built
 

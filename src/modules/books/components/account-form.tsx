@@ -101,6 +101,12 @@ function AddAccountFields({ action, taxpayer, owners }: AddProps) {
           </Select>
         </Field>
       )}
+      {isCash && (
+        <Field>
+          <Label>{t('open.currency')}</Label>
+          <Input name="currency" maxLength={3} autoCapitalize="characters" />
+        </Field>
+      )}
       <FormError text={refusal} />
       <PendingButton pending={pending}>{t('accounts.add')}</PendingButton>
     </form>
