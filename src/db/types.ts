@@ -156,6 +156,22 @@ export interface BooksAccounts {
   type: string
 }
 
+export interface BooksCombinings {
+  accounts: Json
+  agreed_by: Generated<string[]>
+  created_at: Generated<Timestamp>
+  day: Timestamp
+  ended_as: string | null
+  ended_at: Timestamp | null
+  ended_by: string | null
+  from_taxpayer_id: string
+  held: string
+  id: Generated<string>
+  proposed_by: string
+  result_account_id: string | null
+  to_taxpayer_id: string
+}
+
 export interface BooksEntries {
   carried: Generated<boolean>
   created_at: Generated<Timestamp>
@@ -300,6 +316,7 @@ export interface DB {
   assistant_settings: AssistantSettings
   assistant_usage: AssistantUsage
   books_accounts: BooksAccounts
+  books_combinings: BooksCombinings
   books_entries: BooksEntries
   books_entry_versions: BooksEntryVersions
   books_ledgers: BooksLedgers

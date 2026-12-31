@@ -29,6 +29,10 @@ type Event = {
     | 'assistant_key_removed'
     | 'assistant_model_set'
     | 'account_given'
+    | 'combining_proposed'
+    | 'combining_agreed'
+    | 'combining_ended'
+    | 'books_combined'
   actor?: string
   subject?: string
   detail?: JsonObject
