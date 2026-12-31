@@ -1,13 +1,14 @@
 import { db } from '@/db/client'
 import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
 import { assetsOf, saveAsset } from '@/modules/assets/assets'
-import { makeAsset } from '@/modules/assets/test-support'
+import { makeAsset, pass } from '@/modules/assets/test-support'
 import { getTranslations } from 'next-intl/server'
 import { refresh } from 'next/cache'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as actions from './actions'
 import { assetChoice, cancelEntry, entryOf, saveEntry, type EntryFields } from './entries'
+import { openBooks } from './ledger'
 import { accountId, enterWith, fieldsWith, openBooksOfKeeper, type Lines } from './test-support'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
@@ -249,4 +250,15 @@ test('the form of the browser says it with one field for each line', async () =>
   expect(await send({ entry: [entry], version: ['3'], position: ['0', '1'], asset: ['{', ''] })).toEqual(denied)
   expect(await send({ entry: [entry], version: ['3'], position: ['0', '1'], asset: ['', ''] })).toEqual({ ok: true })
   expect(await kept(entry)).toEqual([null, null])
+})
+
+test('a line may name an asset that left the books, and in other books only once it is there', async () => {
+  const to = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  await openBooks(to, 'IDR')
+  const there = async () => saveEntry(await fieldsWith(to, '2026-01-01', purchase(asset)))
+  expect(await there()).toEqual(denied)
+  await pass(asset, taxpayer, to, '2026-01-01', keeper)
+  // The line that takes its cost off.
+  expect(await save([['1000', 5], ['1500', -5, asset]])).toMatchObject({ ok: true }) // prettier-ignore
+  expect(await there()).toMatchObject({ ok: true })
 })

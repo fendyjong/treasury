@@ -1,7 +1,8 @@
+import { db } from '@/db/client'
 import { loadMessages } from '@/i18n/messages'
-import { addGrant, addTaxpayerOf, addUser, signInAs } from '@/modules/access/test-support'
+import { addGrant, addHousehold, addTaxpayerOf, addUser, signInAs } from '@/modules/access/test-support'
 import { saveAsset } from '@/modules/assets/assets'
-import { makeAsset, tamper } from '@/modules/assets/test-support'
+import { makeAsset, pass, tamper } from '@/modules/assets/test-support'
 import { putFileRow, setUpAssistant } from '@/modules/assistant/test-support'
 import { openBooks } from '@/modules/books/ledger'
 import { addPrivateCash, enter, enterWith, openBooksOfKeeper } from '@/modules/books/test-support'
@@ -105,7 +106,7 @@ test('the list of a year has the asset with what describes it, its amounts and t
     'IDR 90.00',
     'IDR 105.00',
     'Not given to an asset: 1600 Investments',
-    'Each asset is described as it is today.',
+    'Each asset is described as it is today, and one that went into other books as it was then.',
   ])
     // prettier-ignore
     expect(belowBoxes(html)).toContain(text)
@@ -324,4 +325,75 @@ test('what the year before hides is counted under the boxes, and without the amo
   const theirs = await list({ year: '2025' })
   expect(theirs).toContain(NO_AMOUNTS)
   for (const sign of ['<dl', BEFORE]) expect(theirs).not.toContain(sign)
+})
+
+test('an asset that went into other books is shown there whole, and here as it was, without form and files', async () => {
+  const to = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  await openBooks(to, 'IDR')
+  await bought()
+  const payment = await paid()
+  await pass(asset, taxpayer, to, '2024-01-01', keeper)
+  const file = { id: randomUUID(), record_kind: 'assets.asset', record_id: asset, name: 'surat-contoh.pdf' }
+  const content = { type: 'application/pdf', size: 1, sha256: randomBytes(32), uploaded_by: keeper }
+  await db
+    .insertInto('files')
+    .values({ ...file, ...content })
+    .execute()
+  await bought('2024-01-01', -100)
+  await enterWith(to, '2024-01-01', [['1500', 100, asset], ['1000', -100]]) // prettier-ignore
+  await saveAsset(asset, 2, { name: 'Tanah Baru', year: '2020', place: '-6.1,106.8' })
+
+  const TO = 'This asset went into the books of '
+  const REST = ' on 2024-01-01. Shown here is its record as these books last had it.'
+  const FILES = /type="file"|Add a photo or a file|No files yet|surat-contoh/
+  const there = (of: string, name: string) => new RegExp(`<a [^>]*href="/books/${of}/assets/${asset}"[^>]*>${name}</a>`)
+
+  const reader = async (...taxpayers: string[]) => {
+    const user = await addUser(await addHousehold())
+    for (const taxpayer_id of taxpayers)
+      await addGrant({ to_user_id: user, given_by: keeper, taxpayer_id }, ['assets.asset.view', 'assets.asset.edit', 'books.report.view', 'books.entry.view', 'books.account.view']) // prettier-ignore
+    await signInAs(user)
+  }
+
+  await reader(taxpayer)
+  const old = await page()
+  expect(old).toContain(`${TO}Warung Contoh${REST}`)
+  for (const text of [
+    'Tanah Contoh</h1>',
+    '1.5',
+    'IDR 100.00',
+    `/entries/${payment}">Pajak Contoh</a>`,
+    'This history is intact.',
+  ])
+    // prettier-ignore
+    expect(old).toContain(text)
+  for (const absent of ['Tanah Baru', '<form', 'Sold in', 'Version 2', 'google', `/books/${to}`])
+    expect(old).not.toContain(absent)
+  expect(old).not.toMatch(FILES)
+  expect(await page(asset, to)).toContain(DENIED)
+  expect(await list({ year: '2023' })).toContain('Tanah Contoh</a>')
+  const later = await list({ year: '2024' })
+  for (const absent of ['Tanah', 'Sold in', 'No assets yet.']) expect(later).not.toContain(absent)
+
+  await reader(to)
+  const now = await page(asset, to)
+  for (const text of ['Tanah Baru</h1>', 'IDR 100.00', 'Version 1, ', 'Version 3, ', '<form', 'google'])
+    expect(now).toContain(text)
+  for (const text of ['type="file"', 'surat-contoh.pdf']) expect(now).toContain(text)
+  expect(now).toContain('Went from the books of Toko Contoh into those of ')
+  expect(now).toMatch(there(to, 'Warung Contoh'))
+  for (const absent of [TO, 'Pajak Contoh', `/books/${taxpayer}`]) expect(now).not.toContain(absent)
+  expect(await page()).toContain(DENIED)
+
+  await reader(taxpayer, to)
+  const both = await page()
+  expect(both).toMatch(there(to, 'Warung Contoh'))
+  expect(both).not.toMatch(FILES)
+  expect(await page(asset, to)).toMatch(there(taxpayer, 'Toko Contoh'))
+
+  await reader()
+  for (const html of [await page(), await page(asset, to)]) {
+    expect(html).toContain(DENIED)
+    expect(html).not.toContain('Contoh')
+  }
 })

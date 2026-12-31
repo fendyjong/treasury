@@ -1,7 +1,8 @@
 import { db } from '@/db/client'
 import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
-import { makeAsset, tamper } from '@/modules/assets/test-support'
+import { makeAsset, pass, tamper } from '@/modules/assets/test-support'
 import { cancelEntry } from '@/modules/books/entries'
+import { openBooks } from '@/modules/books/ledger'
 import { balanceSheet } from '@/modules/books/reports'
 import { addPrivateCash, enter, enterWith, openBooksOfKeeper, type Lines } from '@/modules/books/test-support'
 import { sql } from 'kysely'
@@ -358,4 +359,31 @@ test('nobody gets figures without both rights, without open books, or in a count
   await signInAs(keeper)
   await db.updateTable('households').set({ country: 'AU' }).execute()
   expect(await figures(taxpayer, '2026')).toBeNull()
+})
+
+test('an asset that went into other books is in the file of who held it at the end of the year', async () => {
+  const to = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  await openBooks(to, 'IDR')
+  const asset = await makeAsset(taxpayer, keeper)
+  await enterWith(taxpayer, '2024-05-01', [['1500', 100, asset], ['2000', -100]]) // prettier-ignore
+  await pass(asset, taxpayer, to, '2026-01-01', keeper)
+  // Before the cost is taken off it is still an amount of the old books, which no asset of theirs has.
+  expect(assetsOf(await of('2026'))).toEqual([['rest 1500', '100.00', '100.00']])
+  await enterWith(taxpayer, '2026-01-01', [['1500', -100, asset], ['2000', 100]]) // prettier-ignore
+  await enterWith(to, '2026-01-01', [['1500', 100, asset], ['2000', -100]]) // prettier-ignore
+
+  const inFile = async (books: string, year: string) => assetsOf((await figures(books, year))!)
+  const held = [['Tanah Contoh', '100.00', '100.00']]
+  expect(await inFile(taxpayer, '2025')).toEqual(held)
+  expect(await inFile(taxpayer, '2026')).toEqual([])
+  expect(await inFile(to, '2025')).toEqual([])
+  expect(await inFile(to, '2026')).toEqual(held)
+
+  await pass(asset, to, taxpayer, '2027-03-01', keeper)
+  await enterWith(to, '2027-03-01', [['1500', -100, asset], ['2000', 100]]) // prettier-ignore
+  await enterWith(taxpayer, '2027-03-01', [['1500', 100, asset], ['2000', -100]]) // prettier-ignore
+  expect(await inFile(taxpayer, '2026')).toEqual([])
+  expect(await inFile(taxpayer, '2027')).toEqual(held)
+  expect(await inFile(to, '2026')).toEqual(held)
+  expect(await inFile(to, '2027')).toEqual([])
 })

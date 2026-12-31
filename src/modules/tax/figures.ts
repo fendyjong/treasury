@@ -1,7 +1,7 @@
 import { db } from '@/db/client'
 import { can } from '@/modules/access/check'
 import { assetLines, standingAt, type AssetLine } from '@/modules/assets/amounts'
-import { assetsOf, type NamedAsset } from '@/modules/assets/assets'
+import { assetsOf, isHeldAt, type NamedAsset } from '@/modules/assets/assets'
 import { booksOf } from '@/modules/books/ledger'
 import { sumOf } from '@/modules/books/money'
 import type { AccountType } from '@/modules/books/standard-chart'
@@ -128,13 +128,17 @@ async function sumsOf(lines: Lines, accounts: Counted[], listed: string[]) {
 const byGroup = ({ record }: NamedAsset, { record: other }: NamedAsset) =>
   Number(!record?.group) - Number(!other?.group) || (record?.group ?? '').localeCompare(other?.group ?? '')
 
-/** The assets that count at the end of the year. One follows its account: a single line on one left out leaves it out. */
+/**
+ * The assets that count at the end of the year, of those these books held then. One follows its account: a single line on
+ * one left out leaves it out.
+ */
 async function assetsAt(taxpayer: string, year: string, accounts: Counted[]) {
   const day = `${year}-12-31`
   const leftOut = new Set(accounts.filter(({ line }) => line === NOT_FOR_TAX).map(({ id }) => id))
   const lines = Map.groupBy((await assetLines(taxpayer)) ?? [], ({ asset }) => asset)
   const isLeftOut = ({ type, date, account }: AssetLine) => type === 'asset' && date <= day && leftOut.has(account)
-  const counting = (await assetsOf(taxpayer)).filter(({ id }) => !lines.get(id)?.some(isLeftOut))
+  const held = (await assetsOf(taxpayer)).filter((asset) => isHeldAt(asset, taxpayer, day))
+  const counting = held.filter(({ id }) => !lines.get(id)?.some(isLeftOut))
   const rows = counting.sort(byGroup).flatMap((asset): AssetRow[] => {
     const standing = standingAt(lines.get(asset.id) ?? [], day)
     if (standing.is === 'owned') return [{ of: 'asset', ...asset, cost: standing.cost, amount: standing.cost }]

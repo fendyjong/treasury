@@ -12,4 +12,5 @@ const may = async (action: string, asset: string) => {
 export const assetFiles: FileOwner = {
   mayView: (asset) => may('assets.asset.view', asset),
   mayChange: (asset) => may('assets.asset.edit', asset),
+  booksOf: taxpayerOf,
 }

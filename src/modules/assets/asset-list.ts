@@ -2,7 +2,7 @@ import { can } from '@/modules/access/check'
 import { sumOf } from '@/modules/books/money'
 import 'server-only'
 import { assetLines, hiddenAmong, standingAt, unnamedAt } from './amounts'
-import { assetsOf, type NamedAsset } from './assets'
+import { assetsOf, isHeldAt, type NamedAsset } from './assets'
 
 /** The year an address asks for, from 1900 to the current one; else the last full year. */
 export function listYear(asked: unknown, day: string): string {
@@ -23,14 +23,17 @@ const byGroup = ({ record }: ListRow, { record: other }: ListRow) =>
   Number(!record?.group) - Number(!other?.group) || (record?.group ?? '').localeCompare(other?.group ?? '')
 
 /**
- * The assets of a taxpayer at the end of a year. `amounts` is null for a user who may not see figures; then every asset
- * is among `others`, which else has those without a row.
+ * The assets that the books of a taxpayer held at the end of a year. `amounts` is null for a user who may not see
+ * figures; then every asset is among `others`, which else has those without a row. `isEmpty` says that these books never
+ * had an asset.
  */
 export async function assetList(taxpayer: string, year: string) {
-  const assets = await assetsOf(taxpayer)
-  if (!(await can('books.report.view', { taxpayer }))) return { amounts: null, others: assets }
-
   const day = `${year}-12-31`
+  const all = await assetsOf(taxpayer)
+  const isEmpty = all.length === 0
+  const assets = all.filter((asset) => isHeldAt(asset, taxpayer, day))
+  if (!(await can('books.report.view', { taxpayer }))) return { amounts: null, others: assets, isEmpty }
+
   const lines = Map.groupBy((await assetLines(taxpayer)) ?? [], ({ asset }) => asset)
   const rows = assets.flatMap((asset): ListRow[] => {
     const standing = standingAt(lines.get(asset.id) ?? [], day)
@@ -40,7 +43,8 @@ export async function assetList(taxpayer: string, year: string) {
     return []
   })
   rows.sort(byGroup)
-  const unnamed = await unnamedAt(taxpayer, day)
+  const held = assets.map(({ id }) => id)
+  const unnamed = await unnamedAt(taxpayer, day, held)
   const total = (figures: { cost: string; amount: string }[]) => {
     const left = unnamed.map(({ amount }) => amount)
     return {
@@ -52,5 +56,6 @@ export async function assetList(taxpayer: string, year: string) {
   return {
     amounts: { rows, unnamed, total: total(rows), hidden: await hiddenAmong(taxpayer, { day }) },
     others: assets.filter(({ id }) => !listed.has(id)),
+    isEmpty,
   }
 }

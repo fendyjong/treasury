@@ -129,7 +129,7 @@ test('a year with nothing in it has four sheets with their tops, heads and zeros
     ],
     ['Total', null, null, null, null, 0],
     [],
-    ['Each asset is described as it is today.'],
+    ['Each asset is described as it is today, and one that went into other books as it was then.'],
   ])
   expect(sheets.Debts.slice(6)).toEqual([
     ['Code', 'Name', 'Amount'],
@@ -205,8 +205,8 @@ test('assets of each kind, and debts', async () => {
     assets: {
       rows: [
         { of: 'cash', account: account('1000', 'Kas', 'asset'), cost: '7.00', amount: '7.00' },
-        { of: 'asset', id: 'a', record, cost: '100.00', amount: '0.00', sold: '2026' },
-        { of: 'asset', id: 'b', record: null, cost: '3.00', amount: '3.00' },
+        { of: 'asset', id: 'a', record, passes: [], cost: '100.00', amount: '0.00', sold: '2026' },
+        { of: 'asset', id: 'b', record: null, passes: [], cost: '3.00', amount: '3.00' },
         { of: 'rest', account: account('1200', 'Piutang', 'asset'), cost: '4.00', amount: '4.00' },
       ],
       total: '14.00',
