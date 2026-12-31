@@ -1,6 +1,7 @@
 import { can } from '@/modules/access/check'
 import 'server-only'
 import { fromHundredths, sumOf, toHundredths } from './money'
+import { foreignBalances } from './purchases'
 import { balanceSheet, byMonth, profitLoss, type Section } from './reports'
 import { yearBefore, yearOf } from './today'
 import { hiddenCount, viewableAccounts } from './visible'
@@ -55,14 +56,17 @@ export async function dashboardOf(taxpayer: string, year: string, today: string)
   const standing = async (day: string) =>
     new Map((await balanceSheet(taxpayer, day))!.asset.rows.map(({ account, amount }) => [account.id, amount]))
   const [cashNow, cashBefore] = [await standing(period.to), await standing(lastPeriod.to)]
+  const foreign = await foreignBalances(taxpayer, period.to)
   const accounts = (await viewableAccounts(taxpayer))
     .filter(({ id, is_cash, archived_at }) => is_cash && (!archived_at || cashNow.has(id) || cashBefore.has(id)))
-    .map(({ id, code, name }) => ({
+    .map(({ id, code, name, currency }) => ({
       id,
       code,
       name,
       now: cashNow.get(id) ?? '0.00',
       before: cashBefore.get(id) ?? '0.00',
+      /** What it holds in its own currency; null for one in the currency of the books. */
+      foreign: currency ? { currency, amount: foreign.get(id) ?? '0.00' } : null,
     }))
 
   const thisMonth = isCurrent ? Number(today.slice(5, 7)) : 12

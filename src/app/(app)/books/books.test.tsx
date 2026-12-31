@@ -10,12 +10,16 @@ import { cancelEntry, saveEntry } from '@/modules/books/entries'
 import { openBooks } from '@/modules/books/ledger'
 import {
   accountId,
+  addForeignCash,
   addPrivateCash,
+  buy,
   closeIntoOther,
   enter,
+  enterForeign,
   enterWith,
   fieldsOf,
   openBooksOfKeeper,
+  out,
   type Lines,
 } from '@/modules/books/test-support'
 import { NextIntlClientProvider } from 'next-intl'
@@ -804,4 +808,30 @@ test('who may create accounts and see none finds no way to the accounts of close
   await signInAs(other)
   expect(await books()).not.toContain(`href="/books/${taxpayer}/accounts"`)
   expect(await accounts()).toContain(DENIED)
+})
+
+test('the page of an account in another currency lists its foreign amounts and every purchase still held', async () => {
+  const usd = await addForeignCash(taxpayer, keeper)
+  await enterForeign(taxpayer, '2026-01-05', [buy('1010', '100', '14000'), ['1000', -1400000]])
+  await enterForeign(taxpayer, '2026-02-10', [buy('1010', '100', '16000.5'), ['1000', -1600050]])
+  await enterForeign(taxpayer, '2026-03-01', [out('1010', '150', '2200025'), ['5000', 2200025]])
+  const textOf = (html: string) =>
+    html
+      .split(/<[^>]*>/)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+  const html = await account(usd)
+  expect(html).toContain('Assets · Cash or bank · USD')
+  const text = textOf(html)
+  // 50 at 16,000.5 are 800,025.
+  expect(text).toContain('Still held, each purchase at its own rate Bought on USD Rate Value')
+  expect(text).toContain('2026-02-10 $50.00 16000.5 IDR 800,025.00 Total $50.00 IDR 800,025.00')
+  expect(html.indexOf('Still held')).toBeLessThan(html.lastIndexOf('<table'))
+  expect(text).toContain('-$150.00')
+  const january = textOf(await account(usd, { to: '2026-01-31' }))
+  expect(january).toContain('2026-01-05 $100.00 14000 IDR 1,400,000.00 Total $100.00 IDR 1,400,000.00')
+  const cash = await account(await accountId(taxpayer, '1000'))
+  for (const words of ['Still held', '· USD']) expect(cash).not.toContain(words)
+  // An amount in dollars; a script of React holds a `$` of its own.
+  expect(cash).not.toMatch(/\$\d/)
 })

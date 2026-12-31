@@ -11,6 +11,7 @@ import { StatBoxes } from '@/components/ui/stat-boxes'
 import { can, requireUser } from '@/modules/access/check'
 import { grantFormData } from '@/modules/access/grant-form-data'
 import { grantsOf, mayGive } from '@/modules/access/grants'
+import { numberFormat } from '@/modules/assets/assets'
 import { accountOf, ledgerOf, ledgerTotals, recordOf } from '@/modules/books/accounts'
 import {
   changeAccount,
@@ -26,10 +27,57 @@ import { pageOf, Pager, PeriodForm, type Address } from '@/modules/books/compone
 import { PrivateForm } from '@/modules/books/components/private-form'
 import { RemoveAccountForm } from '@/modules/books/components/remove-account-form'
 import { booksOf } from '@/modules/books/ledger'
-import { amountFormat } from '@/modules/books/money'
+import { amountFormat, sumOf } from '@/modules/books/money'
+import { heldOn, type Purchase } from '@/modules/books/purchases'
 import { periodOf } from '@/modules/books/today'
 import { hiddenCount, resourceOf, type Account } from '@/modules/books/visible'
 import { getLocale, getTranslations } from 'next-intl/server'
+
+type Show = (amount: string) => string
+
+/** What an account in another currency still holds, purchase by purchase, with its foreign balance. */
+async function Held({ purchases, currency, show }: { purchases: Purchase[]; currency: string; show: Show }) {
+  const t = await getTranslations('books')
+  const locale = await getLocale()
+  const showForeign = amountFormat(locale, currency)
+  const rateOf = numberFormat(locale)
+
+  return (
+    <div className="space-y-2">
+      <Subheading>{t('accounts.held')}</Subheading>
+      <Table dense>
+        <TableHead>
+          <TableRow>
+            <TableHeader>{t('accounts.boughtOn')}</TableHeader>
+            <TableHeader className="text-right">{currency}</TableHeader>
+            <TableHeader className="text-right">{t('accounts.rate')}</TableHeader>
+            <TableHeader className="text-right">{t('accounts.value')}</TableHeader>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {purchases.map(({ day, amount, rate, value }, index) => (
+            <TableRow key={index}>
+              <TableCell>{day}</TableCell>
+              <TableCell className="text-right tabular-nums">{showForeign(amount)}</TableCell>
+              <TableCell className="text-right tabular-nums">{rateOf(rate)}</TableCell>
+              <TableCell className="text-right tabular-nums">{show(value)}</TableCell>
+            </TableRow>
+          ))}
+          <TableRow className="font-semibold">
+            <TableCell>{t('report.total')}</TableCell>
+            <TableCell className="text-right tabular-nums">
+              {showForeign(sumOf(purchases.map(({ amount }) => amount)))}
+            </TableCell>
+            <TableCell />
+            <TableCell className="text-right tabular-nums">
+              {show(sumOf(purchases.map(({ value }) => value)))}
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
 
 /** Who else may use the account, for a user who gives access to it. */
 async function Access({ account }: { account: Account }) {
@@ -84,7 +132,9 @@ export default async function AccountPage({ params, searchParams }: Props) {
         ['stat.balanceEnd', 'end'],
       ] as const
     ).map(([label, key]) => statOf({ label: t(label), now: totals[key], before: last?.[key] }, show, percent))
-  const { code, name, type, is_cash, flow, owner_user_id, archived_at } = account
+  const { code, name, type, is_cash, flow, owner_user_id, archived_at, currency } = account
+  const purchases = await heldOn(account, period.to)
+  const showForeign = currency ? amountFormat(locale, currency) : null
   const archived = archived_at !== null
   // The balance rests on everything before, so what is hidden is counted from the beginning.
   const hidden = is_cash ? 0 : await hiddenCount({ taxpayer, account: id, to: period.to })
@@ -96,7 +146,8 @@ export default async function AccountPage({ params, searchParams }: Props) {
         <ClosedInto closed={books.closed} />
         <Text>
           {t('accounts.type')}: {t(`type.${type}`)}
-          {is_cash && ` · ${t('accounts.isCash')}`} {archived && <Badge>{t('accounts.archived')}</Badge>}
+          {is_cash && ` · ${t('accounts.isCash')}`}
+          {currency && ` · ${currency}`} {archived && <Badge>{t('accounts.archived')}</Badge>}
         </Text>
 
         <section className="space-y-6">
@@ -106,6 +157,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
             <HiddenBefore count={await hiddenCount({ taxpayer, account: id, to: lastPeriod.to })} />
           )}
           <Hidden count={hidden} />
+          {purchases && currency && <Held purchases={purchases} currency={currency} show={show} />}
           {lines.length === 0 && hidden === 0 && <Text>{t('journal.empty')}</Text>}
           {lines.length > 0 && (
             <Table>
@@ -117,27 +169,33 @@ export default async function AccountPage({ params, searchParams }: Props) {
                   <TableHeader>{t('entry.memo')}</TableHeader>
                   <TableHeader className="text-right">{t('entry.debit')}</TableHeader>
                   <TableHeader className="text-right">{t('entry.credit')}</TableHeader>
+                  {showForeign && <TableHeader className="text-right">{currency}</TableHeader>}
                   <TableHeader className="text-right">{t('accounts.balance')}</TableHeader>
                 </TableRow>
               </TableHead>
               <TableBody>
-                {lines.map(({ id, entry, number, date, description, memo, debit, credit, balance, visible }) => (
-                  <TableRow key={id}>
-                    <TableCell>
-                      {visible && maySeeEntries ? (
-                        <TextLink href={`/books/${taxpayer}/entries/${entry}`}>{number}</TextLink>
-                      ) : (
-                        number
+                {lines.map(
+                  ({ id, entry, number, date, description, memo, debit, credit, foreign, balance, visible }) => (
+                    <TableRow key={id}>
+                      <TableCell>
+                        {visible && maySeeEntries ? (
+                          <TextLink href={`/books/${taxpayer}/entries/${entry}`}>{number}</TextLink>
+                        ) : (
+                          number
+                        )}
+                      </TableCell>
+                      <TableCell>{date}</TableCell>
+                      <TableCell className="whitespace-normal">{description}</TableCell>
+                      <TableCell className="whitespace-normal">{memo}</TableCell>
+                      <TableCell className="text-right tabular-nums">{debit !== '0.00' && show(debit)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{credit !== '0.00' && show(credit)}</TableCell>
+                      {showForeign && (
+                        <TableCell className="text-right tabular-nums">{foreign && showForeign(foreign)}</TableCell>
                       )}
-                    </TableCell>
-                    <TableCell>{date}</TableCell>
-                    <TableCell className="whitespace-normal">{description}</TableCell>
-                    <TableCell className="whitespace-normal">{memo}</TableCell>
-                    <TableCell className="text-right tabular-nums">{debit !== '0.00' && show(debit)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{credit !== '0.00' && show(credit)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{show(balance)}</TableCell>
-                  </TableRow>
-                ))}
+                      <TableCell className="text-right tabular-nums">{show(balance)}</TableCell>
+                    </TableRow>
+                  )
+                )}
               </TableBody>
             </Table>
           )}
