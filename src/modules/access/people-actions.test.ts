@@ -11,6 +11,7 @@ import {
   makeCode,
   objectToRequest,
   saveSuccessor,
+  setRoleAction,
   startOwnHousehold,
   switchUser,
   withdrawRequest,
@@ -51,7 +52,7 @@ test('a form with nothing in it is refused by every action, and no page is made 
   expect(await saveSuccessor(null, empty)).toEqual(refused('users.notFound'))
   for (const action of [startOwnHousehold, joinHousehold, handTaxpayerOver])
     expect(await action(null, empty)).toEqual(refused('move.confirmNeeded'))
-  for (const action of [deleteHousehold, answerRequest, objectToRequest, withdrawRequest, makeCode])
+  for (const action of [deleteHousehold, answerRequest, objectToRequest, withdrawRequest, makeCode, setRoleAction])
     expect(await action(null, empty)).toEqual(refused('denied'))
   expect(revalidatePath).not.toHaveBeenCalled()
 })
@@ -59,12 +60,13 @@ test('a form with nothing in it is refused by every action, and no page is made 
 test('each action does its step and makes the pages and the bars anew', async () => {
   const shop = await addTaxpayerOf(budi, household)
   const confirm = 'on'
+  expect(await switchUser(null, formOf({ username: 'siti', to: 'take' }))).toEqual({ ok: true, done: false })
+  expect(await withdrawRequest(null, formOf({ request: await newest() }))).toEqual({ ok: true })
   expect(await saveSuccessor(null, formOf({ username: 'siti' }))).toEqual({ ok: true })
   expect(await switchUser(null, formOf({ username: 'siti', to: 'off' }))).toEqual({ ok: true, done: false })
   expect(await withdrawRequest(null, formOf({ request: await newest() }))).toEqual({ ok: true })
-  expect(await addUser(null, formOf({ displayName: 'Ari Contoh', username: 'ari' }))).toEqual({ ok: true, done: false })
+  expect(await addUser(null, formOf({ displayName: 'Ari Contoh', username: 'ari' }))).toEqual({ ok: true, done: true })
   await signInAs(siti)
-  expect(await answerRequest(null, formOf({ request: await newest(), answer: 'approve' }))).toEqual({ ok: true })
   expect(await switchUser(null, formOf({ username: 'budi', to: 'off' }))).toEqual({ ok: true, done: false })
   await signInAs(budi)
   expect(await objectToRequest(null, formOf({ request: await newest() }))).toEqual({ ok: true })
@@ -79,11 +81,14 @@ test('each action does its step and makes the pages and the bars anew', async ()
   })
   const empty = await addHousehold(household)
   expect(await deleteHousehold(null, formOf({ household: empty }))).toEqual({ ok: true, done: false })
+  await signInAs(siti)
+  expect(await answerRequest(null, formOf({ request: await newest(), answer: 'approve' }))).toEqual({ ok: true })
+  await signInAs(budi)
   await addAbleUser(await addHousehold(), { username: 'jauh' })
   expect(await joinHousehold(null, formOf({ username: 'jauh', confirm }))).toEqual({ ok: true, done: false })
   expect(await startOwnHousehold(null, formOf({ name: 'Rumah Baru', country: 'ID', confirm }))).toEqual({ ok: true })
 
-  expect(vi.mocked(revalidatePath).mock.calls).toEqual(Array(12).fill(['/', 'layout']))
+  expect(vi.mocked(revalidatePath).mock.calls).toEqual(Array(14).fill(['/', 'layout']))
 })
 
 test('a hand-over with the box for an own record makes it one', async () => {
@@ -94,7 +99,8 @@ test('a hand-over with the box for an own record makes it one', async () => {
 })
 
 test('an answer to a request that is closed already is refused, and the pages are made anew without it', async () => {
-  await addUser(null, formOf({ displayName: 'Ari Contoh', username: 'ari' }))
+  await addAbleUser(household, { username: 'joko' })
+  await switchUser(null, formOf({ username: 'joko', to: 'off' }))
   const request = await newest()
   await signInAs(siti)
   await answerRequest(null, formOf({ request, answer: 'refuse' }))
@@ -103,8 +109,19 @@ test('an answer to a request that is closed already is refused, and the pages ar
   expect(vi.mocked(revalidatePath).mock.calls).toEqual([['/', 'layout']])
 })
 
+test('sets a role and makes the pages anew, and a refusal is an answer', async () => {
+  await db.updateTable('users').set({ role: 'reader' }).where('id', '=', siti).execute()
+  expect(await setRoleAction(null, formOf({ user: budi, role: 'manager' }))).toEqual(refused('role.lastAdmin'))
+  expect(revalidatePath).not.toHaveBeenCalled()
+  expect(await setRoleAction(null, formOf({ user: siti, role: 'manager' }))).toEqual({ ok: true })
+  expect(revalidatePath).toHaveBeenCalledTimes(1)
+  const { role } = await db.selectFrom('users').select('role').where('id', '=', siti).executeTakeFirstOrThrow()
+  expect(role).toBe('manager')
+})
+
 test('an answer that is neither yes nor no is refused, and the request stays unanswered', async () => {
-  await addUser(null, formOf({ displayName: 'Ari Contoh', username: 'ari' }))
+  await addAbleUser(household, { username: 'joko' })
+  await switchUser(null, formOf({ username: 'joko', to: 'off' }))
   const request = await newest()
   await signInAs(siti)
   expect(await answerRequest(null, formOf({ request, answer: 'maybe' }))).toEqual(refused('denied'))

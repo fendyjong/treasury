@@ -9,7 +9,7 @@
     "lint": "eslint . && prettier --check .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "bash scripts/with-env.sh vitest run",
-    "test:e2e": "bash scripts/with-env.sh node scripts/e2e.mjs",
+    "test:e2e": "bash scripts/with-env.sh node scripts/apart.mjs node scripts/e2e.mjs",
     "db:migrate": "bash scripts/with-env.sh node scripts/migrate.mjs",
     "db:types": "bash scripts/with-env.sh node scripts/db-types.mjs",
     "db:reset": "bash scripts/with-env.sh node scripts/db-admin.mjs reset",
@@ -27,7 +27,8 @@
     "qrcode": "1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "server-only": "0.0.1"
+    "server-only": "0.0.1",
+    "write-excel-file": "4.1.24"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
@@ -43,6 +44,7 @@
     "prettier": "3.10.3",
     "prettier-plugin-organize-imports": "4.3.0",
     "prettier-plugin-tailwindcss": "0.8.1",
+    "read-excel-file": "9.3.33",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vitest": "5.1.2"

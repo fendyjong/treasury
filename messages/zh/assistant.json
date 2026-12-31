@@ -1,0 +1,93 @@
+{
+  "title": "助手",
+  "privacy": "仅使用不保留数据、也不用数据训练的服务商。您提出的问题以及助手为回答而读取的记录会离开家庭服务器；证件的号码和备注绝不会发送，除非它们出现在您选择的文件中。您为某个问题选择的文件会随该问题一并发送。其余内容都留在这里。",
+  "noKey": "本家庭尚未启用助手。请输入 OpenRouter 密钥以启用。",
+  "key": {
+    "label": "OpenRouter 密钥",
+    "save": "保存密钥",
+    "replace": "更换密钥",
+    "remove": "删除密钥",
+    "removeConfirm": "删除密钥？整个家庭的助手将停止工作。",
+    "set": "以 {end} 结尾的密钥由 {name} 于 {date} 设置。",
+    "empty": "请输入密钥。",
+    "invalid": "OpenRouter 不接受此密钥。",
+    "unreachable": "无法连接 OpenRouter，请重试。",
+    "unreadable": "已保存的密钥无法读取，请重新输入。"
+  },
+  "cancel": "取消",
+  "model": {
+    "label": "模型",
+    "save": "保存模型",
+    "loading": "正在加载模型列表…",
+    "pick": "请选择模型以使用助手。",
+    "price": "输入 ${prompt} · 输出 ${completion}，每百万词元",
+    "readsImage": "可读取图片",
+    "readsFile": "可读取 PDF",
+    "gone": "模型 {model} 已不再由不保留数据的服务商提供，请另选。",
+    "listFailed": "无法从 OpenRouter 获取模型列表，请稍后重试。"
+  },
+  "spent": {
+    "title": "已用金额",
+    "none": "尚无支出。",
+    "total": "合计"
+  },
+  "ask": {
+    "label": "您的问题",
+    "send": "提问",
+    "working": "正在查找答案…",
+    "empty": "请先输入问题。",
+    "tooLong": "问题最多 4,000 个字符。",
+    "failed": "助手没有回答，未保存任何内容。请重试。",
+    "busy": "服务商繁忙，请稍后重试。",
+    "noCredits": "OpenRouter 账户余额不足。",
+    "noProvider": "此模型当前没有不保留数据的服务商应答。请重试，或选择其他模型。",
+    "tooManySteps": "此问题需要的步骤过多，请缩小问题范围。",
+    "full": "此对话已过长，请开始新的对话。",
+    "changed": "此对话已在另一个窗口中更改。请刷新页面后再提问。",
+    "unreadable": "由于服务器密钥已更换，此对话无法再打开。您可以将其删除。"
+  },
+  "file": {
+    "label": "文件（可选）",
+    "notice": "您选择的文件仅随这一个问题发送给模型。助手不会保存它。",
+    "kept": "文件：{name}",
+    "other": "不使用此文件",
+    "sent": "附带文件：{name}",
+    "cannotRead": "所选模型无法读取此类文件，或目前无法得知它能读取什么。请在助手页面选择其他模型，或稍后重试。"
+  },
+  "chat": {
+    "you": "您"
+  },
+  "conversations": {
+    "title": "您的对话",
+    "none": "还没有对话。",
+    "unreadable": "无法打开的对话",
+    "delete": "删除",
+    "deleteConfirm": "删除此对话？此操作无法撤销。"
+  },
+  "read": {
+    "title": "已读取：",
+    "noLonger": "您已无法查看的记录",
+    "list_taxpayers": "纳税人列表",
+    "list_accounts": "{taxpayer} 的科目",
+    "journal": "{taxpayer} 的日记账，{period}",
+    "entry": "{taxpayer} 的一笔分录",
+    "ledger": "{taxpayer} 的 {account} 分类账，{period}",
+    "report": "{taxpayer} 的{report}，{period}",
+    "asset_list": "{taxpayer} 的资产清单，{year}",
+    "list_documents": "证件列表",
+    "allTime": "全部时间",
+    "from": "自 {from} 起",
+    "until": "截至 {to}"
+  },
+  "proposal": {
+    "entry": "{date} 的分录：{description}",
+    "entryNoDate": "分录：{description}",
+    "noDescription": "无摘要",
+    "document": "文件：{name}",
+    "incomplete": "部分字段留空。",
+    "open": "检查并保存",
+    "notice": "由助手填写。保存前请检查每个字段。再次打开该链接会再次填入相同的表单。",
+    "noticeFile": "助手没有保存该文件。保存后，请在随后打开的页面上添加它。",
+    "booked": "似乎已入账：分录 {number}"
+  }
+}

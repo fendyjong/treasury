@@ -1,0 +1,58 @@
+{
+  "title": "Aset",
+  "none": "Belum ada aset.",
+  "year": "Akhir tahun",
+  "field": {
+    "name": "Nama aset",
+    "year": "Tahun perolehan",
+    "group": "Kelompok",
+    "status": "Status",
+    "documentType": "Jenis dokumen",
+    "documentNumber": "Nomor dokumen",
+    "documentPlace": "Tempat dokumen asli",
+    "quantity": "Jumlah",
+    "unit": "Satuan",
+    "country": "Negara",
+    "place": "Letak di peta (lintang, bujur)",
+    "checkedOn": "Terakhir diperiksa",
+    "checkedBy": "Diperiksa oleh",
+    "taxNumber": "Nomor objek pajak",
+    "taxName": "Nama pada tagihan pajak",
+    "taxAddress": "Alamat pada tagihan pajak",
+    "notes": "Catatan"
+  },
+  "openMap": "Buka di Google Maps",
+  "cost": "Harga perolehan",
+  "amount": "Nilai akhir tahun",
+  "assessed": "Nilai menurut kantor pajak",
+  "assessedYear": "Tahun",
+  "paid": "Jumlah",
+  "addYear": "Tambah tahun",
+  "sold": "Dijual pada {year}",
+  "payments": "Pembayaran",
+  "noPayments": "Belum ada pembayaran.",
+  "history": "Riwayat perubahan",
+  "chainGood": "Riwayat ini utuh.",
+  "chainBroken": "Riwayat ini telah diubah di luar aplikasi, mulai versi {version}.",
+  "unnamed": "Belum dikaitkan dengan aset: {account}",
+  "asToday": "Setiap aset digambarkan seperti keadaannya hari ini, dan yang masuk ke pembukuan lain seperti keadaannya saat itu.",
+  "passedTo": "Aset ini masuk ke pembukuan <books>{name}</books> pada {date}. Yang tampil di sini adalah catatan terakhir pembukuan ini.",
+  "passedFrom": "Berpindah dari pembukuan <old>{from}</old> ke pembukuan <new>{to}</new> pada {date}.",
+  "others": "Aset lainnya",
+  "more": "Keterangan lain",
+  "unreadable": "Catatan aset ini tidak dapat dibaca: {id}",
+  "amountsHidden": "Anda tidak memiliki akses ke angka-angkanya.",
+  "save": "Simpan",
+  "asset": {
+    "invalid": "Ada isian yang tidak sah: {field}.",
+    "stale": "Aset ini sudah diubah orang lain. Muat ulang halaman."
+  },
+  "actions": {
+    "asset": {
+      "title": "Aset",
+      "view": "Lihat aset",
+      "create": "Tambah aset",
+      "edit": "Ubah aset"
+    }
+  }
+}

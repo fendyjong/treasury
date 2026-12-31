@@ -7,7 +7,9 @@
 > 2. On paper: the values of `RESTIC_PASSWORD` and `SECRET_KEY` from the file `settings.env` in that folder.
 >
 > Never put either on Google Drive. Whoever has `RESTIC_PASSWORD` can read every backup. **Without it nobody can read any
-> backup, ever.** Without `SECRET_KEY` everything can be restored, but no authenticator app works any more.
+> backup, ever.** Without `SECRET_KEY` everything can be restored, but no authenticator app works any more,
+> the history of every asset shows as changed, each household has to enter its OpenRouter key again, and no kept conversation
+> with the assistant can be read, only deleted.
 
 Treasury runs in containers on one server at home. Nobody reaches it from the internet: each user's device joins a private
 network, made with Tailscale, on which there is nothing but treasury's page. Every night an encrypted backup goes to a
@@ -64,10 +66,55 @@ ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scri
   --household "<name>" --country <two letters, such as ID> --username <user name> --display-name "<name>"
 ```
 
-Then see that treasury tells devices apart. On one device, signed out, sign in with a wrong password until it says that there
+This first user is a server admin too.
+
+### The server admins
+
+A server admin is a user like any other, with one more page, "Server". It shows every household and its users, never their
+books, documents or assets. There a server admin
+
+- starts a household for somebody who is in none yet, and tells its first user the setup code;
+- takes the admin role from a household's admin, or switches that admin off, at once.
+
+Every user of the household concerned sees a step against an admin above every page for 30 days, and all of it is in the
+audit log. This command gives the page to a user, and with `--off` at its end takes it away again:
+
+```bash
+ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts server-admin --username <user name>
+```
+
+### After the first sign-in
+
+See that treasury tells devices apart. On one device, signed out, sign in with a wrong password until it says that there
 were too many attempts; this ends by itself after 15 minutes. On another device the same user must still be able to sign in.
 When that one is locked too, Tailscale does not pass on who is asking, and anybody on the network could lock everybody out:
 report it before you enter anything real.
+
+### The assistant
+
+It is off until a household enters an OpenRouter key of its own on the page `/assistant`, and it needs no setting. The
+server must be able to reach `openrouter.ai` on port 443, and nothing else that is new.
+
+The key is stored in the database, so it is in every backup too, sealed with `SECRET_KEY`. After a restore with another
+`SECRET_KEY` nobody can open it: the page says so, and each household enters its key again. The setting `OPENROUTER_URL`
+that the code knows is for tests, and it is not one of the server's settings.
+
+The conversations with the assistant are kept in the database too, sealed with the same key, each for its user alone.
+After a restore with another `SECRET_KEY` none of them can be read, only deleted.
+
+**With the first key:**
+
+1. In the privacy settings of the OpenRouter account, choose "ZDR only". Treasury asks only for providers that keep
+   nothing; this is a second wall behind it.
+2. Enter the key on `/assistant` and pick a model.
+3. Tell the maintainer when the page says that the list of models could not be fetched, or when the first question to the
+   assistant is answered with the text that no provider is there. OpenRouter's documentation leaves two points open that
+   only a real key can settle: whether an ordinary key may fetch the list, and whether the names of the providers in it
+   are the ones that a question may be limited to. Until it is mended nothing is sent to any other provider.
+4. Send one photo and one PDF of no value to a model whose line in the picker says that it reads pictures and PDFs, and
+   tell the maintainer what the page says each time. The documentation also leaves open how a picture is sent and how
+   large a request may be. Then send the PDF to a model whose line says nothing of PDFs: the page has to say that the
+   model cannot read this kind of file, and nothing is sent.
 
 ## The private network
 
@@ -99,14 +146,18 @@ the link. They then see that one machine only.
 Tailscale account of their own is not in your list: they remove it in their own console, or you end the share of `treasury`
 with them and make a new one. Then the user signs in to treasury on another device.
 
-When the authenticator was on the lost phone, their sign-in has to be reset. This prints a new setup code, and ends every
-sign-in of that user:
+When the authenticator was on the lost phone, their sign-in has to be reset. They ask for that themselves on the page
+`/sign-in/reset`. An admin of their household approves it; for an admin, and where no admin can act, the people related to
+them do. Then it can be used after 7 days. In an urgent case this prints a new setup code at once, and ends every sign-in of
+that user and every reset of theirs that waits:
 
 ```bash
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts reset --username <user name>
 ```
 
-It refuses while another user could approve the reset; the page for that comes with issue #15.
+It asks nobody and works for every user who is not switched off. Whoever holds the code gets that user's sign-in, so use it
+only when the person asks you themselves in a way you can be sure of, face to face or by a voice you know, and tell them the
+code the same way. It is also the way for a newcomer whose first setup code ran out.
 
 **The page cannot be reached and Tailscale's volume or key is lost.** Nothing of treasury is lost. In this order:
 
@@ -160,6 +211,12 @@ It gets the newest version from `main` and builds it while the old one runs. The
 new version is tried on a copy of the database, where no user can reach it, and takes the old one's place only when it
 works. When anything fails before that, the old version goes on with its own database, and the message says what failed.
 After a power cut, run it again.
+
+After the update that brings the roles, each household's admin is whoever started it, and that admin sets the others under
+"Orang dan perubahan". Until then everybody else in the household manages.
+
+After the update that brings the page "Server", no user has it yet. Give it to whoever is to be a server admin with the
+command under [The server admins](#the-server-admins).
 
 **Going back to the version from before the last update.** The database from before is kept under the name
 `treasury_before` until the next update or restore. **Whatever was entered since the update is then no longer seen.**
@@ -223,7 +280,8 @@ A restore puts the whole of treasury back to the time of the backup: **whatever 
 page.** The present database is kept under the name `treasury_before` until the next update or restore.
 
 **What was taken away since then counts again too:** a user who was switched off, access that was taken back, a sign-in that
-was reset. Do each of these again right after the restore.
+was reset, a password or an authenticator that was changed, a reset that was stopped. Do each of these again right after
+the restore.
 
 **On the same server:**
 

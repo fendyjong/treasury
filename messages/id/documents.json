@@ -1,0 +1,52 @@
+{
+  "title": "Dokumen",
+  "ofHousehold": "Dokumen rumah tangga",
+  "none": "Belum ada dokumen.",
+  "noRecord": "Untuk menyimpan dokumen pribadi Anda, tambahkan dahulu diri Anda sebagai wajib pajak di halaman rumah tangga. Jika orang lain sudah mengurus catatan Anda, mintalah agar diserahkan kepada Anda.",
+  "add": "Tambah dokumen",
+  "field": {
+    "kind": "Jenis",
+    "name": "Nama",
+    "number": "Nomor",
+    "issuedOn": "Tanggal terbit",
+    "expiresOn": "Berlaku sampai",
+    "notes": "Catatan",
+    "old": "Dokumen lama, tidak perlu diingatkan"
+  },
+  "old": "Lama",
+  "runsOut": "Berakhir pada {date}",
+  "ranOut": "Sudah berakhir pada {date}",
+  "notice": "{count} dokumen akan atau sudah berakhir.",
+  "save": "Simpan",
+  "remove": "Hapus dokumen",
+  "removeSure": "Dokumen ini dan berkasnya dihapus. Ini tidak dapat dibatalkan.",
+  "invalid": "Isian tidak sah: {field}.",
+  "kind": {
+    "identity_card": "KTP",
+    "birth_certificate": "Akta kelahiran",
+    "household_register": "KK",
+    "passport": "Paspor",
+    "driving_licence": "SIM",
+    "tax_card": "NPWP",
+    "marriage_certificate": "Akta perkawinan",
+    "diploma": "Ijazah",
+    "insurance": "Polis asuransi",
+    "residence_permit": "Izin tinggal",
+    "other": "Lainnya"
+  },
+  "actions": {
+    "personal": {
+      "title": "Dokumen pribadi",
+      "view": "Lihat dokumen",
+      "create": "Tambah dokumen",
+      "edit": "Ubah dokumen",
+      "delete": "Hapus dokumen"
+    },
+    "household": {
+      "title": "Dokumen rumah tangga",
+      "view": "Lihat dokumen",
+      "edit": "Ubah dokumen",
+      "delete": "Hapus dokumen"
+    }
+  }
+}

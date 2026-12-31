@@ -11,13 +11,14 @@ vi.mock('next/navigation', () => import('@/modules/access/test-support'))
 vi.mock('next-intl/server', () => import('./test-support'))
 
 let household: string
+let elsewhere: string
 let keeper: string
 let owner: string
 let other: string
 let taxpayer: string
 
 beforeEach(async () => {
-  ;({ household, keeper, owner, other, taxpayer } = await openBooksOfKeeper())
+  ;({ household, elsewhere, keeper, owner, other, taxpayer } = await openBooksOfKeeper())
 })
 
 const year = { from: '2026-01-01', to: '2026-12-31' }
@@ -171,7 +172,7 @@ test('the combined view adds up one currency, and gives another its own table', 
     await addTaxpayerOf(keeper, household, 'Bengkel Contoh'),
   ]
   // Open to nobody else, and not open at all.
-  const hidden = await addTaxpayerOf(other, household, 'Rahasia Contoh')
+  const hidden = await addTaxpayerOf(other, elsewhere, 'Rahasia Contoh')
   await addTaxpayerOf(keeper, household, 'Belum Contoh')
   await openBooks(warung, 'IDR')
   await openBooks(bengkel, 'AUD')

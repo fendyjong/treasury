@@ -1,9 +1,10 @@
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
 import { hashSetupCode } from '@/modules/access/setup-code'
-import { addHousehold, addUser, signInAs } from '@/modules/access/test-support'
+import { addAbleUser, addHousehold, addUser, signInAs } from '@/modules/access/test-support'
 import { sql } from 'kysely'
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { text } from 'node:stream/consumers'
 import { beforeEach, expect, test, vi } from 'vitest'
 
@@ -31,7 +32,13 @@ test('init creates the first household and its user, prints a setup code, and wo
   const [household] = await db.selectFrom('households').selectAll().execute()
   expect(household).toMatchObject({ name: 'Rumah Contoh', country: 'ID', parent_id: null })
   const [user] = await users()
-  expect(user).toMatchObject({ username: 'budi', display_name: 'Budi Contoh', household_id: household.id })
+  expect(user).toMatchObject({
+    username: 'budi',
+    display_name: 'Budi Contoh',
+    household_id: household.id,
+    role: 'admin',
+    server_admin: true,
+  })
   expect(user.password_hash).toBeNull()
 
   const [code] = stdout.match(/\w{4}-\w{4}-\w{4}/)!
@@ -88,14 +95,17 @@ test.each([
   ['a missing option', ['init', '--household', 'Contoh'], 'missing'],
   ['an unknown command', ['delete', '--username', 'budi'], 'usage:'],
   ['no command', [], 'usage:'],
+  ['server-admin without a user', ['server-admin', '--off'], 'missing'],
   ['an unknown option', ['reset', '--user', 'budi'], '--user'],
+  ['--off for init', ['init', '--off'], '--off belongs to server-admin'],
+  ['--off for reset', ['reset', '--username', 'budi', '--off'], '--off belongs to server-admin'],
 ])('refuses %s', async (_, args, reason) => {
   const { status, stderr } = await admin(...args)
   expect(status).toBe(1)
   expect(stderr).toContain(reason)
 })
 
-test('reset gives a user alone in the related households a new setup code and ends every session', async () => {
+test('reset gives a user a new setup code at once and ends every session, whoever could approve a reset', async () => {
   const household = await addHousehold()
   const id = await addUser(household, {
     username: 'budi',
@@ -103,9 +113,8 @@ test('reset gives a user alone in the related households a new setup code and en
     totp_secret: Buffer.from('x'),
     totp_last_step: 1,
   })
-  // Neither can sign in, so neither could approve.
-  await addUser(household, { setup_code_hash: Buffer.from('x') })
-  await addUser(household, { password_hash: 'set', switched_off_at: new Date() })
+  await addAbleUser(household)
+  await addAbleUser(await addHousehold(household))
   await signInAs(id)
   await db.insertInto('sign_in_attempts').values({ user_id: id, address: 'unknown', attempts: 5 }).execute()
 
@@ -121,19 +130,87 @@ test('reset gives a user alone in the related households a new setup code and en
   expect(await events()).toEqual([{ kind: 'admin_reset', actor_user_id: null, subject_user_id: id, detail: null }])
 })
 
-test('reset refuses when another user could approve it, for an unknown user and for a switched-off one', async () => {
-  const household = await addHousehold()
-  await addUser(household, { username: 'budi', password_hash: 'set' })
-  await addUser(await addHousehold(household), { password_hash: 'set' })
+test('reset refuses an unknown user and one who is switched off', async () => {
   await addUser(await addHousehold(), { username: 'siti', password_hash: 'set', switched_off_at: new Date() })
   const before = await users()
-
   for (const [username, reason] of [
-    ['budi', '1 other user(s) could approve'],
     ['nobody', 'no such user'],
     ['siti', 'switched off'],
   ]) {
     const { status, stdout, stderr } = await admin('reset', '--username', username)
+    expect({ status, stdout }).toEqual({ status: 1, stdout: '' })
+    expect(stderr).toContain(reason)
+  }
+  expect(await users()).toEqual(before)
+  expect(await events()).toEqual([])
+})
+
+test("reset ends every reset of the user that waits, open or approved, and nobody else's", async () => {
+  const household = await addHousehold()
+  const budi = await addAbleUser(household, { username: 'budi' })
+  const siti = await addAbleUser(household)
+  const add = async (subject_user_id: string, more: object, usable_from: Date | null) => {
+    const request = { kind: 'sign_in_reset', subject_user_id, ...more }
+    const { id } = await db.insertInto('access_requests').values(request).returning('id').executeTakeFirstOrThrow()
+    const reset = { request_id: id, token_hash: randomBytes(32), code_hash: randomBytes(32), usable_from }
+    await db.insertInto('access_resets').values(reset).execute()
+    return id
+  }
+  const open = await add(budi, {}, null)
+  const approved = await add(budi, { outcome: 'done', closed_at: new Date() }, new Date())
+  const theirs = await add(siti, {}, null)
+  const other = { kind: 'user_off', subject_user_id: budi }
+  const { id: off } = await db.insertInto('access_requests').values(other).returning('id').executeTakeFirstOrThrow()
+
+  expect((await admin('reset', '--username', 'budi')).status).toBe(0)
+  const requests = await db.selectFrom('access_requests').select(['id', 'outcome']).execute()
+  expect(new Map(requests.map(({ id, outcome }) => [id, outcome]))).toEqual(
+    new Map([
+      [open, 'lapsed'],
+      [approved, 'done'],
+      [theirs, null],
+      [off, null],
+    ])
+  )
+  const resets = await db.selectFrom('access_resets').select(['request_id', 'ended_at']).execute()
+  expect(new Map(resets.map(({ request_id, ended_at }) => [request_id, ended_at !== null]))).toEqual(
+    new Map([
+      [open, true],
+      [approved, true],
+      [theirs, false],
+    ])
+  )
+  expect((await events()).map(({ kind }) => kind)).toEqual(['admin_reset'])
+})
+
+test('server-admin sets the mark and takes it, also from a user who is switched off, each with its event', async () => {
+  const household = await addHousehold()
+  const budi = await addAbleUser(household, { username: 'budi' })
+  const siti = await addAbleUser(household, { username: 'siti' })
+  const marked = async () =>
+    (await db.selectFrom('users').select('id').where('server_admin', '=', true).execute()).map(({ id }) => id)
+
+  expect(await admin('server-admin', '--username', ' Budi ')).toMatchObject({ status: 0 })
+  expect(await marked()).toEqual([budi])
+  await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', budi).execute()
+  expect(await admin('server-admin', '--username', 'budi', '--off')).toMatchObject({ status: 0 })
+  expect(await marked()).toEqual([])
+  const of = { kind: 'server_admin_set', actor_user_id: null, subject_user_id: budi }
+  expect(await events()).toEqual([
+    { ...of, detail: { on: true } },
+    { ...of, detail: { on: false } },
+  ])
+  expect((await users()).find(({ id }) => id === siti)).toMatchObject({ role: 'admin', password_hash: 'set' })
+})
+
+test('server-admin refuses an unknown user, and gives the mark to nobody who is switched off', async () => {
+  await addUser(await addHousehold(), { username: 'siti', switched_off_at: new Date() })
+  const before = await users()
+  for (const [username, reason] of [
+    ['nobody', 'no such user'],
+    ['siti', 'switched off'],
+  ]) {
+    const { status, stdout, stderr } = await admin('server-admin', '--username', username)
     expect({ status, stdout }).toEqual({ status: 1, stdout: '' })
     expect(stderr).toContain(reason)
   }

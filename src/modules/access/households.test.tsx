@@ -30,7 +30,7 @@ beforeEach(async () => {
   newBrowser()
   household = await addHousehold(await addHousehold())
   budi = await addUser(household, { display_name: 'Budi Contoh' })
-  siti = await addUser(household, { display_name: 'Siti Contoh' })
+  siti = await addUser(household, { display_name: 'Siti Contoh', role: 'reader' })
   await signInAs(budi)
 })
 
@@ -61,9 +61,11 @@ const taxpayers = () =>
 const events = () => db.selectFrom('access_events').select(['kind', 'actor_user_id', 'detail']).orderBy('id').execute()
 const denied = { ok: false, error: 'denied' }
 
-test('without a grant, shows the household, its users and only the taxpayers the user keeps', async () => {
+test('shows the household, its users and its taxpayers, and nothing of another household', async () => {
   await addTaxpayerOf(budi, household, 'Toko Contoh')
-  await addTaxpayerOf(siti, household, 'Rahasia Contoh')
+  await addTaxpayerOf(siti, household, 'Warung Contoh')
+  const elsewhere = await addHousehold()
+  await addTaxpayerOf(await addUser(elsewhere), elsewhere, 'Rahasia Contoh')
   await addUser(household, { display_name: 'Tidak Aktif', switched_off_at: new Date() })
   await addUser(await addHousehold(), { display_name: 'Orang Lain' })
 
@@ -74,6 +76,7 @@ test('without a grant, shows the household, its users and only the taxpayers the
     'Budi Contoh',
     'Siti Contoh',
     'Toko Contoh',
+    'Warung Contoh',
     'This is me',
   ]) {
     expect(html).toContain(text)
@@ -89,6 +92,9 @@ test('without a taxpayer it says so, and with a record of oneself the box is gon
   const html = await page()
   expect(html).not.toContain('No taxpayers yet.')
   expect(html).not.toContain('This is me')
+  // An admin goes on adding others, of either kind.
+  const form = html.split('aria-label="Add taxpayer"')[1].split('</form>')[0]
+  expect(form).toMatch(/<select[^>]* name="kind"/)
 })
 
 test('whoever may not see the household gets the refusal and nothing else', async () => {
@@ -106,7 +112,7 @@ test('whoever may not see the users gets no name of one', async () => {
   expect(html).not.toContain('Siti Contoh')
 })
 
-test('whoever may not add a taxpayer is denied, and nothing is stored', async () => {
+test('whoever is no admin is denied the record of somebody else, and nothing is stored', async () => {
   vi.mocked(decide).mockResolvedValueOnce(false)
   expect(await add({ name: 'Contoh', kind: 'person' })).toEqual(denied)
   expect(await taxpayers()).toEqual([])
@@ -121,21 +127,22 @@ test('each rename form carries the name of its taxpayer', async () => {
     expect(html).toMatch(new RegExp(`<form[^>]* aria-label="${name}"`))
 })
 
-test('links to the access page of each taxpayer the user keeps', async () => {
+test('links to the access page of each taxpayer whose access the user gives', async () => {
   const own = await addTaxpayerOf(budi, household, 'Toko Contoh')
   const other = await addTaxpayerOf(siti, household, 'Warung Contoh')
-  await addGrant({ to_user_id: budi, given_by: siti, taxpayer_id: other }, ['access.taxpayer.view'])
-  const html = await page()
-  expect(html).toMatch(
-    new RegExp(`<a[^>]* aria-label="Access: Toko Contoh"[^>]* href="/households/taxpayers/${own}/access"`)
-  )
-  expect(html).not.toContain(`/households/taxpayers/${other}/access`)
+  const links = async () =>
+    [...(await page()).matchAll(/href="\/households\/taxpayers\/([^"]*)\/access"/g)].map(([, id]) => id)
+  expect(await links()).toEqual([own, other])
+  expect(await page()).toMatch(/<a[^>]* aria-label="Access: Toko Contoh"/)
+  await signInAs(siti)
+  expect(await links()).toEqual([other])
 })
 
 test('a user of the household who may only view a taxpayer sees it without the form to rename it', async () => {
-  const other = await addTaxpayerOf(siti, household, 'Warung Contoh')
+  const other = await addTaxpayerOf(budi, household, 'Warung Contoh')
+  await signInAs(siti)
   expect(await page()).not.toContain('Given to you')
-  await addGrant({ to_user_id: budi, given_by: siti, taxpayer_id: other }, ['access.taxpayer.view'])
+  await addGrant({ to_user_id: siti, given_by: budi, taxpayer_id: other }, ['access.taxpayer.view'])
   const html = await page()
   // In the list of the household, and under "Given to you".
   expect(html.match(/>Warung Contoh</g)).toHaveLength(2)
@@ -163,6 +170,16 @@ test('shows what was given in another household, and renames the taxpayer there 
   expect(await page()).toContain('Toko Baru')
 })
 
+test('shows what was given of a household with its name and the record', async () => {
+  const elsewhere = await addHousehold()
+  await db.updateTable('households').set({ name: 'Rumah Jauh' }).where('id', '=', elsewhere).execute()
+  const joko = await addUser(elsewhere)
+  const record = { record_kind: 'documents.household', record_id: randomUUID() }
+  await addGrant({ to_user_id: budi, given_by: joko, household_id: elsewhere, ...record }, ['documents.household.view'])
+  const html = await page()
+  for (const text of ['Given to you', 'Rumah Jauh', 'Kas Contoh', 'View the document']) expect(html).toContain(text)
+})
+
 test('adds a person and a business, kept by the user, and writes the events', async () => {
   expect(await add({ name: ' Budi Contoh ', kind: 'person', isSelf: 'on' })).toEqual({ ok: true })
   // The box is ignored for a business.
@@ -182,6 +199,26 @@ test('adds a person and a business, kept by the user, and writes the events', as
   expect(written[0].detail).toEqual({ taxpayer: id })
 })
 
+test.each(['reader', 'manager'])('a %s adds the record that is themselves, once, and nothing else', async (role) => {
+  await db.updateTable('users').set({ role }).where('id', '=', siti).execute()
+  await signInAs(siti)
+  const form = await page()
+  expect(form).toContain('<input type="hidden" name="kind" value="person"/>')
+  expect(form).toContain('<input type="hidden" name="isSelf" value="on"/>')
+  expect(form).not.toContain('<select')
+  expect(form).not.toContain('This is me')
+
+  expect(await add({ name: 'Joko Contoh', kind: 'person' })).toEqual(denied)
+  expect(await add({ name: 'Toko Contoh', kind: 'business', isSelf: 'on' })).toEqual(denied)
+  expect(await taxpayers()).toEqual([])
+  expect(await add({ name: 'Siti Contoh', kind: 'person', isSelf: 'on' })).toEqual({ ok: true })
+  expect(await add({ name: 'Siti Lagi', kind: 'person', isSelf: 'on' })).toEqual(denied)
+  expect(await taxpayers()).toEqual([
+    { household_id: household, keeper_user_id: siti, name: 'Siti Contoh', kind: 'person', is_self: true },
+  ])
+  expect(await page()).not.toContain('Add taxpayer')
+})
+
 test('a second record of oneself and an unknown kind are denied, and nothing is stored', async () => {
   await add({ name: 'Budi Contoh', kind: 'person', isSelf: 'on' })
   expect(await add({ name: 'Budi Lagi', kind: 'person', isSelf: 'on' })).toEqual(denied)
@@ -191,15 +228,22 @@ test('a second record of oneself and an unknown kind are denied, and nothing is 
   expect(await events()).toHaveLength(1)
 })
 
-test('without a grant, renames a taxpayer the user keeps and no other', async () => {
-  const own = await addTaxpayerOf(budi, household, 'Lama')
-  const other = await addTaxpayerOf(siti, household, 'Rahasia Contoh')
+test('without a grant, a member renames a taxpayer they keep and no other, and an admin each of the household', async () => {
+  const own = await addTaxpayerOf(siti, household, 'Lama')
+  const other = await addTaxpayerOf(budi, household, 'Rahasia Contoh')
+  await db.updateTable('users').set({ role: 'manager' }).where('id', '=', siti).execute()
+  await signInAs(siti)
   // The event holds the id as it is stored, also when the form spells it in capital letters.
   expect(await rename(own.toUpperCase(), ' Baru ')).toEqual({ ok: true })
   for (const id of [other, randomUUID(), 'x', '']) expect(await rename(id, 'Baru')).toEqual(denied)
 
   expect((await taxpayers()).map(({ name }) => name)).toEqual(['Baru', 'Rahasia Contoh'])
-  expect(await events()).toEqual([{ kind: 'taxpayer_renamed', actor_user_id: budi, detail: { taxpayer: own } }])
+  expect(await events()).toEqual([{ kind: 'taxpayer_renamed', actor_user_id: siti, detail: { taxpayer: own } }])
+
+  await signInAs(budi)
+  expect(await rename(own, 'Lagi')).toEqual({ ok: true })
+  const elsewhere = await addHousehold()
+  expect(await rename(await addTaxpayerOf(await addUser(elsewhere), elsewhere), 'Baru')).toEqual(denied)
 })
 
 test.each(['   ', 'x'.repeat(101)])('the name %j is refused', async (name) => {

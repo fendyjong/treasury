@@ -5,7 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { addAccount, removeAccount } from './accounts'
 import { saveEntry } from './entries'
 import { lockBooks, openBooks } from './ledger'
-import { accountId, fieldsOf, openBooksOfKeeper } from './test-support'
+import { accountId, carry, fieldsOf, openBooksOfKeeper, openSecond } from './test-support'
 
 // Two connections: a permission asked while the books are locked would wait for one that never comes free.
 vi.mock('@/db/client', () => {
@@ -21,9 +21,10 @@ vi.setConfig({ testTimeout: 10_000, hookTimeout: 10_000 })
 
 let taxpayer: string
 let keeper: string
+let household: string
 
 beforeEach(async () => {
-  ;({ taxpayer, keeper } = await openBooksOfKeeper())
+  ;({ household, taxpayer, keeper } = await openBooksOfKeeper())
 })
 
 const sale = (code = '4000') =>
@@ -99,4 +100,62 @@ test('two accounts added at once with one code: one is told that it is used', as
   const answers = await Promise.all([addAccount(taxpayer, account), addAccount(taxpayer, account)])
   expect(answers).toContainEqual({ ok: true })
   expect(answers).toContainEqual({ ok: false, error: 'accounts.codeTaken' })
+})
+
+test('entries saved while the books close are carried, or refused; none is left behind', async () => {
+  const into = await openSecond(keeper, household)
+  const fields = { ...(await sale()), date: '2025-03-01' }
+  const save = () => saveEntry(fields)
+  const before = await save()
+  expect(before).toMatchObject({ ok: true })
+  const [first, second, closing, ...rest] = await Promise.all([
+    save(),
+    save(),
+    carry(taxpayer, into, keeper),
+    ...Array.from({ length: 6 }, save),
+  ])
+  expect(closing).toEqual({ ok: true })
+  const saved = [before, first, second, ...rest]
+  for (const answer of saved) if (!answer.ok) expect(answer.error).toBe('closed')
+  const stored = saved.filter(({ ok }) => ok).length
+  const cashOf = async (of: string) => {
+    const { sum } = await db
+      .selectFrom('books_lines')
+      .select(({ fn }) => fn.coalesce(fn.sum<string>(sql`debit - credit`), sql<string>`0.00`).as('sum'))
+      .where('account_id', '=', await accountId(of, '1000'))
+      .executeTakeFirstOrThrow()
+    return Number(sum)
+  }
+  expect([await cashOf(taxpayer), await cashOf(into)]).toEqual([0, 5 * stored])
+})
+
+test('an entry that waited while the books closed is refused', async () => {
+  const into = await openSecond(keeper, household)
+  const fields = { ...(await sale()), date: '2025-03-01' }
+  const { saving } = await db.transaction().execute(async (trx) => {
+    await lockBooks(trx, taxpayer)
+    const saving = saveEntry(fields)
+    const isWaiting = sql`select from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`
+    await vi.waitUntil(async () => (await isWaiting.execute(trx)).rows.length > 0, 5000)
+    await trx
+      .updateTable('books_ledgers')
+      .set({ closed_on: '2025-12-31', carried_into: into })
+      .where('taxpayer_id', '=', taxpayer)
+      .execute()
+    return { saving }
+  })
+  expect(await saving).toEqual({ ok: false, error: 'closed' })
+  expect(await numbers()).toEqual([])
+})
+
+test('the lock keeps a second holder out, and not a look at whether the books name a user', async () => {
+  const lock = (mode: string) =>
+    sql`select from books_ledgers where taxpayer_id = ${taxpayer} for ${sql.raw(mode)} nowait`.execute(db)
+  await db.transaction().execute(async (trx) => {
+    await lockBooks(trx, taxpayer)
+    // The database asks for this when a user who opened the books is removed.
+    await lock('key share')
+    await expect(lock('no key update')).rejects.toThrow('could not obtain lock')
+    await expect(lock('share')).rejects.toThrow('could not obtain lock')
+  })
 })

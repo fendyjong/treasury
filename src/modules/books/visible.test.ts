@@ -8,7 +8,7 @@ import { ledgerOf, storedAccount } from './accounts'
 import { entryOf, journalOf, saveEntry } from './entries'
 import { booksToEnter } from './ledger'
 import { balanceSheet, cashFlow, hiddenFrom, profitLoss } from './reports'
-import { accountId, addPrivateCash, enter, fieldsOf, openBooksOfKeeper } from './test-support'
+import { accountId, addPrivateCash, closeIntoOther, enter, fieldsOf, openBooksOfKeeper } from './test-support'
 import { hiddenCount, mayEnter, viewableAccounts } from './visible'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
@@ -24,13 +24,14 @@ const EVERYTHING = [
   'books.report.view',
 ]
 
+let household: string
 let keeper: string
 let owner: string
 let other: string
 let taxpayer: string
 
 beforeEach(async () => {
-  ;({ keeper, owner, other, taxpayer } = await openBooksOfKeeper())
+  ;({ household, keeper, owner, other, taxpayer } = await openBooksOfKeeper())
   await addPrivateCash(taxpayer, owner)
   for (const user of [owner, other])
     await addGrant({ to_user_id: user, given_by: keeper, taxpayer_id: taxpayer }, EVERYTHING)
@@ -247,6 +248,8 @@ test('a private account passes to the successor of its owner, who finds the book
   await signInAs(other)
   expect(await viewable()).toContain(account)
 
+  // Somebody of the same household may propose to switch the owner off.
+  await db.updateTable('users').set({ household_id: household }).where('id', '=', owner).execute()
   const heir = await addAbleUser(await addHousehold())
   await db.updateTable('users').set({ password_hash: 'set' }).where('id', 'in', [keeper, owner]).execute()
   await db.updateTable('users').set({ successor_user_id: heir }).where('id', '=', owner).execute()
@@ -265,4 +268,20 @@ test('a private account passes to the successor of its owner, who finds the book
   // What the owner before gave no longer opens it.
   await signInAs(other)
   expect(await viewable()).not.toContain(account)
+})
+
+test('a private account of closed books passes to the successor of its owner too', async () => {
+  const account = await accountId(taxpayer, '1900')
+  await signInAs(keeper)
+  await closeIntoOther(taxpayer, household, keeper)
+  await db.updateTable('users').set({ household_id: household }).where('id', '=', owner).execute()
+  const heir = await addAbleUser(await addHousehold())
+  await db.updateTable('users').set({ password_hash: 'set' }).where('id', 'in', [keeper, owner]).execute()
+  await db.updateTable('users').set({ successor_user_id: heir }).where('id', '=', owner).execute()
+  expect(await proposeSwitch('siti', 'off')).toEqual({ ok: true, done: false })
+  await passDays(60)
+  await settle()
+  expect(await storedAccount(taxpayer, account)).toMatchObject({ owner_user_id: heir, private: true })
+  await signInAs(heir)
+  expect((await booksToEnter()).map(({ id }) => id)).toEqual([taxpayer])
 })

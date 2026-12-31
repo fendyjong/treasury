@@ -25,10 +25,11 @@ beforeEach(async () => {
   newBrowser()
 })
 
-test('a page that lists many records of a taxpayer asks for the keeper and the grants once', async () => {
+test('a page that lists many records of a taxpayer asks for the taxpayer and the grants once', async () => {
   const household = await addHousehold()
   const keeper = await addUser(household)
-  const holder = await addUser(household)
+  // Their role gives them nothing here, so the question goes on to the grants.
+  const holder = await addUser(await addHousehold())
   const taxpayer = await addTaxpayerOf(keeper, household)
   await addGrant({ to_user_id: holder, given_by: keeper, taxpayer_id: taxpayer }, ['access.taxpayer.view'])
   await signInAs(holder)

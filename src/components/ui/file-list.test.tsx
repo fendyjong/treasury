@@ -28,6 +28,8 @@ test('shows a file with its links, its size, who added it and the day in the zon
   expect(html).toMatch(new RegExp(`<a href="/direct/files/${file.id}" target="_blank"[^>]*>nota.pdf</a>`))
   expect(html).toMatch(new RegExp(`<a href="/direct/files/${file.id}\\?download"[^>]*>Download</a>`))
   expect(html).toContain('1 kB · Budi Contoh, Dec 24, 2026')
+  // The focus can be put on the heading after a removal.
+  expect(html).toMatch(/<h2[^>]* tabindex="-1"[^>]*>Files<\/h2>/)
 })
 
 test.each([
@@ -58,6 +60,14 @@ test('offers a field for the four types, several at once, and a button to remove
   expect(html).toMatch(/<button[^>]* aria-label="Remove: nota.pdf"/)
   // It asks before it removes.
   expect(html).not.toContain('This cannot be undone')
+})
+
+test('links a file to a question about it only when it is told that one can be asked', async () => {
+  const html = await render({ ask: true })
+  expect(html).toMatch(
+    new RegExp(`<a [^>]*aria-label="Ask the assistant: nota.pdf"[^>]*href="/assistant\\?file=${file.id}"[^>]*>Ask the`)
+  )
+  expect(await render({ upload: action, remove: action })).not.toContain('/assistant')
 })
 
 test('says so when there is no file', async () => {

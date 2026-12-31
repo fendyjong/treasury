@@ -43,15 +43,28 @@ export async function addHousehold(parent_id: string | null = null) {
   return (await db.insertInto('households').values(household).returning('id').executeTakeFirstOrThrow()).id
 }
 
+/** An admin, unless `more` has another role. */
 export async function addUser(household_id: string, more: Partial<Insertable<Users>> = {}) {
   const username = `user-${randomBytes(4).toString('hex')}`
-  const user = { username, display_name: username, household_id, ...more }
+  const user = { username, display_name: username, household_id, role: 'admin', ...more }
   return (await db.insertInto('users').values(user).returning('id').executeTakeFirstOrThrow()).id
 }
 
 /** A user who has finished the setup, so they count as able to approve. */
 export const addAbleUser = (household_id: string, more: Partial<Insertable<Users>> = {}) =>
   addUser(household_id, { password_hash: 'set', ...more })
+
+/**
+ * An admin who cannot sign in at the moment. While one is there, nobody becomes admin of the household by themselves, and
+ * without another every step in it goes by approval. They are never asked.
+ */
+export const addAdminWhoIsAway = (household_id: string) => addUser(household_id)
+
+/** From now on every step in the households that exist goes by approval. */
+export async function withoutAbleAdmin() {
+  await db.updateTable('users').set({ role: 'manager' }).execute()
+  for (const { id } of await db.selectFrom('households').select('id').execute()) await addAdminWhoIsAway(id)
+}
 
 /** Makes every open request so many days older. */
 export const passDays = (days: number) =>
@@ -60,6 +73,14 @@ export const passDays = (days: number) =>
     .set({ created_at: sql`created_at - ${days} * interval '1 day'` })
     .where('closed_at', 'is', null)
     .execute()
+
+/** As if so many days had passed for every reset: unlike `passDays` it also moves closed requests, answers and resets. */
+export async function ageResets(days: number) {
+  const back = (column: string) => sql`${sql.ref(column)} - ${days} * interval '1 day'`
+  await sql`update access_requests set created_at = ${back('created_at')}, closed_at = ${back('closed_at')}`.execute(db)
+  await sql`update access_request_people set answered_at = ${back('answered_at')}`.execute(db)
+  await sql`update access_resets set usable_from = ${back('usable_from')}, ended_at = ${back('ended_at')}`.execute(db)
+}
 
 /** Waits until that many other connections wait for a lock. */
 export const connectionsWait = (count: number) =>

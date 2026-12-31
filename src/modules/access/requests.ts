@@ -1,14 +1,17 @@
 import { db } from '@/db/client'
 import type { AccessRequests, DB, JsonObject } from '@/db/types'
-import { sql, type Selectable, type Transaction } from 'kysely'
+import { sql, type Kysely, type Selectable, type Transaction } from 'kysely'
 import { DatabaseError } from 'pg'
 import { cache } from 'react'
 import 'server-only'
 import { AccessDenied, requireUser } from './check'
 import { steps } from './request-kinds'
-import { ANSWER_TIME, outcome, SILENCE_TIME, tally, type Asked, type Outcome } from './request-outcome'
+import { ANSWER_TIME, canBeObjectedTo, outcome, SILENCE_TIME, tally, type Asked, type Outcome } from './request-outcome'
+import { isAlive } from './reset'
+import { fillAdmins } from './roles'
 
-// This module and `check.ts`, `request-kinds.ts` and `succession.ts` import each other. None uses another while it loads.
+// This module and `check.ts`, `request-kinds.ts`, `succession.ts`, `roles.ts` and `reset.ts` import each other. None uses
+// another while it loads.
 
 export type Trx = Transaction<DB>
 export type Request = Selectable<AccessRequests>
@@ -22,7 +25,7 @@ export type RequestDetail = {
   own?: boolean
 }
 
-/** A refusal with its screen text: a key of the namespace `people`, or `taxpayers.nameLength` of `access`. */
+/** A refusal with its screen text: a key of `people`, `taxpayers.nameLength` of `access`, or a `reset.` key of `account`. */
 export class Refusal extends Error {
   readonly key: string
 
@@ -41,6 +44,13 @@ export const isId = (text: string) => UUID.test(text)
 /** For a query on `users` without an alias: switched on and with a password, as `access_approvers` tells it. */
 export const isAble = sql<boolean>`(users.switched_off_at is null and users.password_hash is not null)`
 
+/**
+ * For a query on `users` and `access_requests`: whether the answer counts. Who comes into a household, or back into it, is
+ * for its own users alone.
+ */
+const counts = sql<boolean>`(${isAble} and (access_requests.kind not in ('household_join', 'user_add', 'user_on')
+  or users.household_id = access_requests.household_id))`
+
 type PeopleEvent = {
   kind:
     | 'request_made'
@@ -58,7 +68,9 @@ type PeopleEvent = {
     | 'taxpayer_handed_over'
     | 'taken_over'
     | 'setup_code_made'
-  /** Null when time caused it. */
+    | 'role_set'
+    | 'admin_removed'
+  /** Null when nobody did it: time, or a household without an admin. */
   actor: string | null
   subject?: string | null
   /** Ids only: never a name or a code. */
@@ -73,7 +85,7 @@ export async function writePeopleEvent(trx: Trx, { kind, actor, subject, detail 
 }
 
 /** The text of a database error names the constraint, but its detail holds the values, so only the text is written. */
-const logFailure = (what: string, error: unknown) =>
+export const logFailure = (what: string, error: unknown) =>
   console.error(`${what} failed and was rolled back:`, error instanceof Error ? error.message : error)
 
 /** Runs a change that a person asked for, all of it or nothing. `what` names it in the server's log. */
@@ -114,6 +126,30 @@ async function close(trx: Trx, request: Request, outcome: Outcome, actor: string
   await writePeopleEvent(trx, { kind: 'request_closed', actor, subject, detail: about(request, { outcome }) })
 }
 
+/**
+ * Closes the open requests of a kind about a user, or only the one with the id, and gives the ids of those it closed. The
+ * caller has asked who may do that.
+ */
+export async function closeOpen(
+  trx: Trx,
+  { kind, subject, id }: { kind: string; subject: string; id?: string },
+  outcome: Outcome,
+  actor: string | null
+) {
+  const open = await trx
+    .selectFrom('access_requests')
+    .selectAll()
+    .where('kind', '=', kind)
+    .where('subject_user_id', '=', subject)
+    .where('closed_at', 'is', null)
+    .$if(id !== undefined, (query) => query.where('id', '=', id!))
+    .orderBy('created_at')
+    .forUpdate()
+    .execute()
+  for (const request of open) await close(trx, request, outcome, actor)
+  return open.map((request) => request.id)
+}
+
 /** Carries the step out; false, with nothing changed, when it can no longer be. */
 async function carryOut(trx: Trx, request: Request, actor: string | null) {
   await sql`savepoint step`.execute(trx)
@@ -127,14 +163,28 @@ async function carryOut(trx: Trx, request: Request, actor: string | null) {
   }
 }
 
-/** Decides a locked, open request, and carries it out and closes it when its time has come. */
-async function decide(trx: Trx, request: Request, actor: string | null): Promise<'open' | Outcome> {
-  const people = await trx
+/** The people asked by these requests, as they are now. A `sign_in_reset` stores no household: it is the user's own. */
+async function peopleAsked(on: Kysely<DB>, requests: string[]) {
+  const people = await on
     .selectFrom('access_request_people')
     .innerJoin('users', 'users.id', 'user_id')
-    .select(['answer', isAble.as('able')])
-    .where('request_id', '=', request.id)
+    .innerJoin('access_requests', 'access_requests.id', 'request_id')
+    .leftJoin('users as subject', 'subject.id', 'subject_user_id')
+    .select(['request_id', 'answer', counts.as('able')])
+    .select(
+      sql<boolean>`users.role = 'admin'
+        and users.household_id is not distinct from coalesce(access_requests.household_id, subject.household_id)`.as(
+        'admin'
+      )
+    )
+    .where('request_id', 'in', requests)
     .execute()
+  return people as (Asked & { request_id: string })[]
+}
+
+/** Decides a locked, open request, and carries it out and closes it when its time has come. */
+async function decide(trx: Trx, request: Request, actor: string | null): Promise<'open' | Outcome> {
+  const people = await peopleAsked(trx, [request.id])
   const proposer =
     request.proposer_user_id === null
       ? null
@@ -148,9 +198,10 @@ async function decide(trx: Trx, request: Request, actor: string | null): Promise
     kind: request.kind,
     createdAt: request.created_at,
     objected: request.objected_at !== null,
+    adminDecides: request.admin_decides,
     proposer: proposer && { able: proposer.able, inHousehold: proposer.household_id === request.household_id },
   }
-  const decided = outcome(state, people as Asked[], new Date())
+  const decided = outcome(state, people, new Date())
   if (decided === 'open') return 'open'
   const ended = decided === 'done' && !(await carryOut(trx, request, actor)) ? 'lapsed' : decided
   await close(trx, request, ended, actor)
@@ -169,6 +220,8 @@ export type NewRequest = {
   detail?: RequestDetail
   once?: string
   asked: string[]
+  /** An admin's answer alone decides it, and with nobody asked it is done at once. The caller has asked `ableAdmins` or `requireServerAdmin`. */
+  adminDecides?: boolean
 }
 
 /** Makes a request and decides it at once. The caller has asked who may propose it. */
@@ -183,6 +236,7 @@ export async function openRequest(input: NewRequest, trx: Trx): Promise<{ id: st
       household_id: household,
       detail: JSON.stringify(detail ?? {}),
       once,
+      admin_decides: input.adminDecides,
     })
     .returningAll()
     .executeTakeFirstOrThrow()
@@ -224,9 +278,10 @@ async function change(id: string, run: (trx: Trx, request: Request, user: string
   })
 }
 
-/** For one of the people asked, once. */
-export function answer(id: string, given: 'approve' | 'refuse') {
+/** For one of the people asked, once. A `sign_in_reset` is answered through `reset.ts` only, which asks for the code. */
+export function answer(id: string, given: 'approve' | 'refuse', throughReset = false) {
   return change(id, async (trx, request, user) => {
+    if (request.kind === 'sign_in_reset' && !throughReset) throw new AccessDenied('a reset needs its code')
     const { numUpdatedRows } = await trx
       .updateTable('access_request_people')
       .set({ answer: given, answered_at: sql`now()` })
@@ -241,11 +296,11 @@ export function answer(id: string, given: 'approve' | 'refuse') {
   })
 }
 
-/** For the person whom a `user_off` is about. */
+/** For the person whom a step against them is about: it ends the request at once. */
 export function object(id: string) {
   return change(id, async (trx, request, user) => {
-    if (request.kind !== 'user_off' || request.subject_user_id !== user) throw new AccessDenied('not theirs to object')
-    if (request.objected_at) return
+    if (!canBeObjectedTo(request.kind) || request.admin_decides || request.subject_user_id !== user)
+      throw new AccessDenied('not theirs to object')
     const objected = await trx
       .updateTable('access_requests')
       .set({ objected_at: sql`now()` })
@@ -274,8 +329,11 @@ export async function waitingFor(kind: string, once: string, proposer: string) {
   return open !== undefined
 }
 
-/** Closes an open request of this kind for `once` that somebody else made. False when the user's own is in the way. */
-export async function makeWay(kind: string, once: string, proposer: string, trx: Trx) {
+/**
+ * Closes an open request of this kind for `once`, to make place for a new one. False when the user's own is in the way,
+ * unless that one gives way too: what an admin does alone waits for no older request.
+ */
+export async function makeWay(kind: string, once: string, proposer: string, trx: Trx, ownToo = false) {
   const open = await trx
     .selectFrom('access_requests')
     .selectAll()
@@ -285,14 +343,14 @@ export async function makeWay(kind: string, once: string, proposer: string, trx:
     .forUpdate()
     .executeTakeFirst()
   if (!open) return true
-  if (open.proposer_user_id === proposer) return false
+  if (open.proposer_user_id === proposer && !ownToo) return false
   await close(trx, open, 'lapsed', proposer)
   return true
 }
 
 /**
- * Decides every request whose time is up. Nothing on the server runs by the clock, so `currentUser` calls it before it
- * looks the session up. React keeps it to once for one render.
+ * Decides every request whose time is up. Then it gives each household without an admin one. Nothing on the server runs by
+ * the clock, so `currentUser` calls it before it looks the session up. React keeps it to once for one render.
  */
 export const settle = cache(async () => {
   const due = await db
@@ -313,6 +371,7 @@ export const settle = cache(async () => {
       logFailure(`the request ${id}`, error)
     }
   }
+  await fillAdmins()
 })
 
 export type OpenRequest = {
@@ -330,13 +389,15 @@ export type OpenRequest = {
   anybodyAsked: boolean
   /** The day in UTC on which the time given ends; null when nobody counts and time will not carry it out. */
   until: string | null
-  objected: boolean
 }
 
 /** The day of a time, in UTC. */
 export const dayOf = (time: Date) => time.toISOString().slice(0, 10)
 
-/** The open requests that wait for the signed-in user, are about them, or were made by them, newest first. */
+/**
+ * The open requests that wait for the signed-in user, are about them, or were made by them, newest first. A
+ * `sign_in_reset` about them is among these for as long as it could still lead to a new sign-in, also when it is closed.
+ */
 export async function openRequests(): Promise<OpenRequest[]> {
   const { id: user } = await requireUser()
   const rows = await db
@@ -344,18 +405,30 @@ export async function openRequests(): Promise<OpenRequest[]> {
     .leftJoin('users as proposer', 'proposer.id', 'proposer_user_id')
     .selectAll('access_requests')
     .select('proposer.display_name as proposer_name')
-    .where('closed_at', 'is', null)
     .where((eb) =>
       eb.or([
-        eb('proposer_user_id', '=', user),
-        eb('subject_user_id', '=', user),
-        eb.exists(
-          eb
-            .selectFrom('access_request_people')
-            .select('user_id')
-            .whereRef('request_id', '=', 'access_requests.id')
-            .where('user_id', '=', user)
-            .where('answer', 'is', null)
+        eb('closed_at', 'is', null).and(
+          eb.or([
+            eb('proposer_user_id', '=', user),
+            eb('subject_user_id', '=', user),
+            eb.exists(
+              eb
+                .selectFrom('access_request_people')
+                .select('user_id')
+                .whereRef('request_id', '=', 'access_requests.id')
+                .where('user_id', '=', user)
+                .where('answer', 'is', null)
+            ),
+          ])
+        ),
+        eb('subject_user_id', '=', user).and(
+          eb.exists(
+            eb
+              .selectFrom('access_resets')
+              .select('request_id')
+              .whereRef('request_id', '=', 'access_requests.id')
+              .where(isAlive)
+          )
         ),
       ])
     )
@@ -363,23 +436,18 @@ export async function openRequests(): Promise<OpenRequest[]> {
     .execute()
   if (rows.length === 0) return []
 
-  const people = await db
-    .selectFrom('access_request_people')
-    .innerJoin('users', 'users.id', 'user_id')
-    .select(['request_id', 'answer', isAble.as('able')])
-    .where(
-      'request_id',
-      'in',
-      rows.map(({ id }) => id)
-    )
-    .execute()
+  const people = await peopleAsked(
+    db,
+    rows.map(({ id }) => id)
+  )
 
   return rows.map((row) => {
     const role = row.proposer_user_id === user ? 'proposer' : row.subject_user_id === user ? 'subject' : 'asked'
     const { person, username, household } = row.detail as RequestDetail
-    const asked = people.filter(({ request_id }) => request_id === row.id) as Asked[]
-    const { counting, approved, needed } = tally(row.created_at, asked, new Date())
-    const time = counting > 0 ? ANSWER_TIME : row.kind === 'user_off' ? SILENCE_TIME : null
+    const asked = people.filter(({ request_id }) => request_id === row.id)
+    const { counting, approved, needed } = tally(row.created_at, asked, new Date(), row.admin_decides)
+    const waitsLonger = canBeObjectedTo(row.kind) && !row.admin_decides
+    const time = counting > 0 ? ANSWER_TIME : waitsLonger ? SILENCE_TIME : null
     return {
       id: row.id,
       kind: row.kind,
@@ -392,7 +460,6 @@ export async function openRequests(): Promise<OpenRequest[]> {
       approvals: counting > 0 ? { approved, needed } : null,
       anybodyAsked: asked.length > 0,
       until: time === null ? null : dayOf(new Date(row.created_at.getTime() + time)),
-      objected: row.objected_at !== null,
     }
   })
 }

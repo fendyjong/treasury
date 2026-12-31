@@ -7,3 +7,7 @@ test('a form with a file of 20 MB passes both limits of Next.js', () => {
     proxyClientMaxBodySize: '21mb',
   })
 })
+
+test('`next dev` writes no AGENTS.md into the checkout', () => {
+  expect(nextConfig).toMatchObject({ agentRules: false, experimental: { agentUpgrade: false } })
+})

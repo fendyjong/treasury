@@ -1,0 +1,32 @@
+{
+  "reset": {
+    "link": "Tidak bisa masuk?",
+    "title": "Minta masuk kembali",
+    "ask": "Minta",
+    "nobody": "Tidak ada orang yang dapat menyetujui. Hubungi orang yang mengurus server.",
+    "tell": "Bicaralah langsung dengan admin rumah tangga Anda, atau dengan orang lain yang memakai aplikasi ini, dan sebutkan kode ini: {code}. Setelah disetujui, buka halaman ini lagi di perangkat ini.",
+    "tooMany": "Terlalu banyak permintaan untuk nama ini. Minta admin rumah tangga Anda, atau orang lain yang memakai aplikasi ini, menolaknya, lalu coba lagi.",
+    "wait": "Sudah disetujui. Anda dapat membuat kata sandi baru mulai {date}. Buka halaman ini lagi di perangkat ini. Jika mendesak, orang yang mengurus server dapat membantu Anda sekarang.",
+    "aboutYou": "Ada yang meminta kata sandi baru untuk akun Anda. Jika bukan Anda, hentikan.",
+    "again": "Mulai lagi",
+    "ended": "Permintaan ini sudah berakhir.",
+    "unanswered": "Permintaan ini tidak disetujui dalam 14 hari. Orang yang mengurus server sekarang dapat membantu Anda masuk kembali.",
+    "refused": "Ada yang menolak permintaan ini. Orang yang mengurus server dapat membantu Anda masuk kembali.",
+    "codeWrong": "Kode salah. Tanyakan langsung kepada orangnya.",
+    "code": "Kode yang disebutkan orang itu",
+    "notice": "Ada yang meminta masuk ke akun Anda dari perangkat lain. Jika bukan Anda, hentikan.",
+    "stop": "Hentikan"
+  },
+  "resetRequest": "{person} ({username}) tidak bisa masuk. Bicaralah dengan orangnya, lalu ketik kode yang disebutkannya.",
+  "account": {
+    "title": "Akun saya",
+    "currentPassword": "Kata sandi sekarang",
+    "currentCode": "Kode autentikator sekarang",
+    "changePassword": "Ganti kata sandi",
+    "changeAuthenticator": "Ganti autentikator",
+    "save": "Simpan",
+    "lost": "Kehilangan kata sandi atau aplikasi autentikator? Minta penggantian.",
+    "wrong": "Kata sandi atau kode salah.",
+    "saved": "Tersimpan. Perangkat lain sudah dikeluarkan."
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "title": "Assistant",
+  "privacy": "Only providers that keep nothing and train on nothing are used. What you ask, and the records the assistant reads to answer it, leave the home server; the numbers and notes of documents are never sent, unless they stand in a file you pick. A file you pick for a question leaves with that question. Everything else stays here.",
+  "noKey": "This household has no assistant yet. Enter an OpenRouter key to switch it on.",
+  "key": {
+    "label": "OpenRouter key",
+    "save": "Save the key",
+    "replace": "Replace the key",
+    "remove": "Remove the key",
+    "removeConfirm": "Remove the key? The assistant stops working for the whole household.",
+    "set": "A key ending in {end} was set by {name} on {date}.",
+    "empty": "Enter a key.",
+    "invalid": "OpenRouter does not accept this key.",
+    "unreachable": "OpenRouter could not be reached. Try again.",
+    "unreadable": "The stored key can no longer be read. Enter it again."
+  },
+  "cancel": "Cancel",
+  "model": {
+    "label": "Model",
+    "save": "Save the model",
+    "loading": "Loading the list of models…",
+    "pick": "Pick a model to use the assistant.",
+    "price": "${prompt} in · ${completion} out, per million tokens",
+    "readsImage": "reads pictures",
+    "readsFile": "reads PDFs",
+    "gone": "The model {model} is no longer offered by a provider that keeps nothing. Pick another.",
+    "listFailed": "The list of models could not be fetched from OpenRouter. Try again later."
+  },
+  "spent": {
+    "title": "What was spent",
+    "none": "Nothing was spent yet.",
+    "total": "Total"
+  },
+  "ask": {
+    "label": "Your question",
+    "send": "Ask",
+    "working": "Looking for the answer…",
+    "empty": "Write a question first.",
+    "tooLong": "A question has at most 4,000 characters.",
+    "failed": "The assistant did not answer. Nothing was stored. Try again.",
+    "busy": "The provider is busy. Try again in a moment.",
+    "noCredits": "The OpenRouter account has no credit left.",
+    "noProvider": "No provider that keeps nothing answered for this model. Try again, or pick another model.",
+    "tooManySteps": "This question needs too many steps. Try a narrower one.",
+    "full": "This conversation has become too long. Start a new one.",
+    "changed": "This conversation changed in another window. Reload the page and ask again.",
+    "unreadable": "This conversation can no longer be opened because the server's key changed. You can delete it."
+  },
+  "file": {
+    "label": "File (optional)",
+    "notice": "The file you pick is sent to the model for this one question only. The assistant does not keep it.",
+    "kept": "File: {name}",
+    "other": "Without this file",
+    "sent": "With the file: {name}",
+    "cannotRead": "The chosen model cannot read this kind of file, or what it reads is not known right now. Pick another model on the assistant's page, or try again later."
+  },
+  "chat": {
+    "you": "You"
+  },
+  "conversations": {
+    "title": "Your conversations",
+    "none": "No conversations yet.",
+    "unreadable": "A conversation that cannot be opened",
+    "delete": "Delete",
+    "deleteConfirm": "Delete this conversation? This cannot be undone."
+  },
+  "read": {
+    "title": "Read:",
+    "noLonger": "a record you can no longer see",
+    "list_taxpayers": "the list of taxpayers",
+    "list_accounts": "the accounts of {taxpayer}",
+    "journal": "the journal of {taxpayer}, {period}",
+    "entry": "one journal entry of {taxpayer}",
+    "ledger": "the ledger of {account} of {taxpayer}, {period}",
+    "report": "{report} of {taxpayer}, {period}",
+    "asset_list": "the list of assets of {taxpayer}, {year}",
+    "list_documents": "the list of documents",
+    "allTime": "all time",
+    "from": "from {from}",
+    "until": "until {to}"
+  },
+  "proposal": {
+    "entry": "Journal entry of {date}: {description}",
+    "entryNoDate": "Journal entry: {description}",
+    "noDescription": "without a description",
+    "document": "Document: {name}",
+    "incomplete": "Some fields were left empty.",
+    "open": "Check and save",
+    "notice": "Filled in by the assistant. Check every field before you save. Opening the link again fills the same form again.",
+    "noticeFile": "The assistant did not keep the file. After saving, add it on the page that opens.",
+    "booked": "Looks booked already: entry {number}"
+  }
+}

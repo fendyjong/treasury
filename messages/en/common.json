@@ -5,12 +5,13 @@
     "households": "Households",
     "books": "Books",
     "assets": "Assets",
+    "documents": "Documents",
     "tax": "Tax",
     "assistant": "Assistant",
+    "server": "Server",
     "open": "Open navigation",
     "close": "Close navigation"
   },
-  "notAvailableYet": "Not available yet",
   "language": "Language",
   "backupStale": "Backups are not working. Last good backup: {date}. Tell the person who runs the server."
 }

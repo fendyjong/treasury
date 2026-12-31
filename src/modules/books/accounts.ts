@@ -1,6 +1,6 @@
 import { db } from '@/db/client'
 import type { DB } from '@/db/types'
-import { can, requireUser, type User } from '@/modules/access/check'
+import { AccessDenied, can, requireUser, type User } from '@/modules/access/check'
 import { removeRecordGrants, type RecordRef } from '@/modules/access/grants'
 import { cleanName } from '@/modules/access/username'
 import { sql, type Transaction } from 'kysely'
@@ -31,19 +31,30 @@ export const recordOf = ({ id, code, name, is_cash, owner_user_id, private: isPr
   ...(is_cash && { owner: owner_user_id!, private: isPrivate }),
 })
 
+const isDebitSide = ({ type }: Account) => type === 'asset' || type === 'expense'
+
+/** The lines on an account that count, up to a day: all of a cash account, else those of entries on the accounts given. */
+function linesOn(account: Account, viewable: Account[], to?: string) {
+  let lines = currentEntries(account.taxpayer_id)
+    .innerJoin('books_lines as l', 'l.version_id', 'v.id')
+    .where('l.account_id', '=', account.id)
+    .where('v.cancelled', '=', false)
+  if (!account.is_cash) lines = lines.where(isVisible(viewable))
+  if (to) lines = lines.where('v.entry_date', '<=', sql<Date>`${to}::date`)
+  return lines
+}
+
 /**
  * The lines on an account that count, oldest first, with the balance after each. A cash account shows all of its lines,
  * like a bank statement; any other account those of visible entries.
  */
 export async function ledgerOf(account: Account, { from, to }: Period, page: number) {
-  const { id, taxpayer_id, type, is_cash } = account
+  const { taxpayer_id } = account
   if (!(await can('books.account.view', resourceOf(account)))) return { lines: [], more: false }
-  const visible = isVisible(await viewableAccounts(taxpayer_id))
-  const change = type === 'asset' || type === 'expense' ? sql`l.debit - l.credit` : sql`l.credit - l.debit`
-  let all = currentEntries(taxpayer_id)
-    .innerJoin('books_lines as l', 'l.version_id', 'v.id')
-    .where('l.account_id', '=', id)
-    .where('v.cancelled', '=', false)
+  const viewable = await viewableAccounts(taxpayer_id)
+  const visible = isVisible(viewable)
+  const change = isDebitSide(account) ? sql`l.debit - l.credit` : sql`l.credit - l.debit`
+  const all = linesOn(account, viewable, to)
     .select(['l.id', 'l.position', 'l.memo', 'l.debit', 'l.credit', 'e.id as entry', 'e.number', 'v.description'])
     .select([
       sql<string>`v.entry_date::text`.as('date'),
@@ -51,8 +62,6 @@ export async function ledgerOf(account: Account, { from, to }: Period, page: num
       // Over every line, also those before `from` and on earlier pages.
       sql<string>`sum(${change}) over (order by v.entry_date, e.number, l.position)`.as('balance'),
     ])
-  if (!is_cash) all = all.where(visible)
-  if (to) all = all.where('v.entry_date', '<=', sql<Date>`${to}::date`)
 
   let shown = db.selectFrom(all.as('line')).selectAll()
   if (from) shown = shown.where('date', '>=', from)
@@ -66,6 +75,26 @@ export async function ledgerOf(account: Account, { from, to }: Period, page: num
   return { lines: lines.slice(0, LINES_PER_PAGE), more: lines.length > LINES_PER_PAGE }
 }
 
+/**
+ * Over the same lines: the balance before the period, what raised and what lowered it within, and the balance after;
+ * null for a user who may not see the account.
+ */
+export async function ledgerTotals(account: Account, { from, to }: Period) {
+  if (!(await can('books.account.view', resourceOf(account)))) return null
+  const [raises, lowers] = isDebitSide(account) ? [sql`l.debit`, sql`l.credit`] : [sql`l.credit`, sql`l.debit`]
+  const isBefore = from ? sql`v.entry_date < ${from}::date` : sql`false`
+  const sum = (amount: typeof raises, which: typeof raises) =>
+    sql<string>`coalesce(sum(${amount}) filter (where ${which}), 0.00)`
+  return linesOn(account, await viewableAccounts(account.taxpayer_id), to)
+    .select([
+      sum(sql`${raises} - ${lowers}`, isBefore).as('start'),
+      sum(raises, sql`not (${isBefore})`).as('added'),
+      sum(lowers, sql`not (${isBefore})`).as('takenOff'),
+      sum(sql`${raises} - ${lowers}`, sql`true`).as('end'),
+    ])
+    .executeTakeFirstOrThrow()
+}
+
 export type AccountFields = { code: string; name: string; flow: string }
 
 function cleanFields(fields: AccountFields) {
@@ -76,12 +105,19 @@ function cleanFields(fields: AccountFields) {
 
 const isFlow = (flow: string): flow is Flow => flows.some((one) => one === flow)
 
-/** Runs a change while the books are locked. A code that another account has makes it a refusal. */
-async function underLock(taxpayer: string, run: (trx: Transaction<DB>) => Promise<Answer>): Promise<Answer> {
+/**
+ * Runs a change while the books are locked, and refuses it when they are closed, unless it is one of the few that go on.
+ * A code that another account has makes it a refusal.
+ */
+async function underLock(
+  taxpayer: string,
+  run: (trx: Transaction<DB>) => Promise<Answer>,
+  goesOn = false
+): Promise<Answer> {
   try {
     return await db.transaction().execute(async (trx) => {
-      await lockBooks(trx, taxpayer)
-      return run(trx)
+      const { isClosed } = await lockBooks(trx, taxpayer)
+      return isClosed && !goesOn ? refused('closed') : run(trx)
     })
   } catch (error) {
     if (error instanceof DatabaseError && error.constraint === 'books_accounts_code_once')
@@ -120,7 +156,7 @@ export async function addAccount(
         is_cash,
         flow: is_cash ? 'operating' : fields.flow,
         owner_user_id: is_cash ? owner : null,
-        // The keeper's grants would open it otherwise, and only its owner may do that.
+        // The household and the keeper's grants would open it otherwise, and only its owner may do that.
         private: is_cash && owner !== keeperId,
       })
       .execute()
@@ -133,14 +169,15 @@ async function onAccount(
   taxpayer: string,
   id: string,
   may: (account: Account, user: User) => Promise<boolean> | boolean,
-  run: (trx: Transaction<DB>, account: Account, user: User) => Promise<Answer>
+  run: (trx: Transaction<DB>, account: Account, user: User) => Promise<Answer>,
+  goesOn = false
 ): Promise<Answer> {
   const user = await requireUser()
   const refusal = await closed(taxpayer)
   if (refusal) return refusal
   const account = await storedAccount(taxpayer, id)
   if (!account || !(await may(account, user))) return refused('denied')
-  return underLock(taxpayer, (trx) => run(trx, account, user))
+  return underLock(taxpayer, (trx) => run(trx, account, user), goesOn)
 }
 
 const change = async (trx: Transaction<DB>, id: string, set: Partial<Omit<Account, 'id'>>): Promise<Answer> => {
@@ -159,10 +196,34 @@ export async function changeAccount(taxpayer: string, id: string, fields: Accoun
   })
 }
 
-/** Only the owner of a cash account decides whether it is private. */
+/** Whether a closing carried a balance into or out of the account. */
+const tookOver = async (trx: Transaction<DB>, account: string) =>
+  (await trx
+    .selectFrom('books_lines')
+    .innerJoin('books_entry_versions', 'books_entry_versions.id', 'version_id')
+    .innerJoin('books_entries', 'books_entries.id', 'entry_id')
+    .select('books_lines.id')
+    .where('account_id', '=', account)
+    .where('carried', '=', true)
+    .limit(1)
+    .executeTakeFirst()) !== undefined
+
+/**
+ * Only the owner of a cash account decides whether it is private. One that took over a balance is not made private: the
+ * others would then see the money in the closed books and not here. Closed books only let one be opened.
+ */
 export async function setPrivate(taxpayer: string, id: string, isPrivate: boolean): Promise<Answer> {
   const isOwner = ({ owner_user_id }: Account, user: User) => owner_user_id === user.id
-  return onAccount(taxpayer, id, isOwner, (trx) => change(trx, id, { private: isPrivate }))
+  return onAccount(
+    taxpayer,
+    id,
+    isOwner,
+    async (trx) => {
+      if (isPrivate && (await tookOver(trx, id))) return refused('accounts.carried')
+      return change(trx, id, { private: isPrivate })
+    },
+    !isPrivate
+  )
 }
 
 const mayRemove = (account: Account) => can('books.account.delete', resourceOf(account))
@@ -180,4 +241,19 @@ export async function removeAccount(taxpayer: string, id: string): Promise<Answe
 
 export async function unarchiveAccount(taxpayer: string, id: string): Promise<Answer> {
   return onAccount(taxpayer, id, mayRemove, (trx) => change(trx, id, { archived_at: null }))
+}
+
+/**
+ * Stores what an account counts as in the tax reports, and who said so when it does not count at all. The part `tax`
+ * calls it, which has checked the line, asked for the permission and locked the books.
+ */
+export async function setTaxLine(account: string, line: string | null, user: string, trx: Transaction<DB>) {
+  const isLeftOut = line === 'notForTax'
+  const { ok } = await change(trx, account, {
+    tax_line: line,
+    tax_line_by: isLeftOut ? user : null,
+    tax_line_at: isLeftOut ? new Date() : null,
+  })
+  // Thrown, so that the lines chosen with this one are not stored either.
+  if (!ok) throw new AccessDenied(`the account ${account} is gone`)
 }

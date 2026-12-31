@@ -173,6 +173,37 @@ test('a grant is for another user, and names a record whole or not at all', asyn
     await expect(add(part)).rejects.toThrow('"access_grants_record_whole"')
 })
 
+test('a grant is under a taxpayer or a household, and under a household for one record only', async () => {
+  const { id: household_id } = await household('A')
+  const { id: given_by } = await user('budi', household_id)
+  const { id: to_user_id } = await user('siti', (await household('B')).id)
+  const { id: taxpayer_id } = await db
+    .insertInto('taxpayers')
+    .values({ household_id, keeper_user_id: given_by, name: 'Contoh', kind: 'person' })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  const record = { record_kind: 'documents.household', record_id: taxpayer_id, record_label: 'Paspor' }
+  const add = (more: object) =>
+    db
+      .insertInto('access_grants')
+      .values({ to_user_id, given_by, ...more })
+      .execute()
+
+  await add({ household_id, ...record })
+  await expect(add({ household_id })).rejects.toThrow('"access_grants_household_record"')
+  for (const sides of [{}, { taxpayer_id, household_id }])
+    await expect(add({ ...record, ...sides })).rejects.toThrow('"access_grants_one_side"')
+
+  // The grant keeps the household, also after it was taken back.
+  await db.updateTable('access_grants').set({ taken_back_at: new Date() }).execute()
+  await db.deleteFrom('taxpayers').execute()
+  await db
+    .updateTable('users')
+    .set({ household_id: (await household('C')).id })
+    .execute()
+  await expect(db.deleteFrom('households').where('id', '=', household_id).execute()).rejects.toThrow('foreign key')
+})
+
 test('a grant that was taken back still keeps its holder, giver and taxpayer, and its actions go with it', async () => {
   const { id: household_id } = await household('A')
   const { id: keeper_user_id } = await user('budi', household_id)
@@ -205,6 +236,7 @@ test('the reset keeps the declared actions', async () => {
     { name: 'access.taxpayer.create', scope: 'household' },
     { name: 'access.taxpayer.edit', scope: 'taxpayer' },
     { name: 'access.taxpayer.view', scope: 'taxpayer' },
+    { name: 'access.user.role', scope: 'household' },
     { name: 'access.user.view', scope: 'household' },
   ])
 })

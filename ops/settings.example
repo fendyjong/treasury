@@ -1,7 +1,9 @@
 # The settings of the server. ops/install.sh copies this file to ~/.config/treasury/prod/settings.env; fill it in there.
 # The database's password. ops/install.sh fills it in.
 POSTGRES_PASSWORD=
-# Protects every authenticator key. ops/install.sh fills it in. Keep it on paper too: without it nobody can sign in.
+# Protects every authenticator key, the households' OpenRouter keys and the conversations with the assistant, and seals the
+# histories of assets. ops/install.sh fills it in. Keep it on paper too: without it nobody can sign in, and no kept
+# conversation can be read, only deleted.
 SECRET_KEY=
 # The backups' password. ops/install.sh fills it in. Keep it on paper too: without it no backup can be read.
 RESTIC_PASSWORD=

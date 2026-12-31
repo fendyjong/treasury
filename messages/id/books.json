@@ -1,6 +1,18 @@
 {
   "title": "Pembukuan",
   "notOpened": "Pembukuan belum dibuka.",
+  "closed": "Pembukuan ini sudah ditutup. Tidak ada lagi yang dicatat di dalamnya.",
+  "closedInto": "Pembukuan ini ditutup pada {date} dan dipindahkan ke pembukuan <books>{name}</books>.",
+  "carriedOut": "Ditutup dan dipindahkan ke pembukuan lain",
+  "carriedIn": "Dipindahkan dari pembukuan {name}",
+  "closing": {
+    "day": "Pembukuan hanya ditutup pada 31 Desember yang sudah lewat.",
+    "currency": "Mata uang kedua pembukuan berbeda.",
+    "later": "Ada jurnal, atau aset yang berpindah pembukuan, setelah hari itu. Pindahkan atau batalkan jurnalnya, catat di pembukuan yang lain, atau pilih tahun yang lebih baru.",
+    "private": "Akun pribadi masih memiliki saldo. Pemiliknya membuka akun itu untuk yang lain, atau mengosongkannya dengan jurnal bertanggal paling lambat hari terakhir tahun itu.",
+    "equity": "Pembukuan lama tidak memiliki akun modal untuk hasil berjalan.",
+    "picked": "Pilih akun yang sejenis di pembukuan baru untuk setiap saldo. Akun itu tidak boleh diarsipkan atau pribadi."
+  },
   "open": {
     "title": "Buka pembukuan",
     "currency": "Mata uang",
@@ -46,7 +58,9 @@
     "lineInvalid": "Setiap baris memerlukan akun dan satu jumlah, debit atau kredit.",
     "amountInvalid": "Jumlah tidak sah. Ketik tanpa pemisah ribuan dan paling banyak dua desimal, misalnya 1500000 atau 1500000,50.",
     "unbalanced": "Debit dan kredit tidak sama.",
-    "stale": "Jurnal ini sudah diubah orang lain. Muat ulang halaman."
+    "stale": "Jurnal ini sudah diubah orang lain. Muat ulang halaman.",
+    "assetInvalid": "Isian aset tidak sah, atau akun ini tidak dapat memiliki aset.",
+    "carried": "Jurnal ini dibuat saat pembukuan ditutup dan tidak pernah diubah atau dibatalkan. Perbaiki kesalahan dengan jurnal biasa."
   },
   "save": "Simpan",
   "accounts": {
@@ -65,7 +79,8 @@
     "archived": "Diarsipkan",
     "balance": "Saldo",
     "codeTaken": "Kode sudah dipakai.",
-    "invalid": "Kode atau nama tidak sah."
+    "invalid": "Kode atau nama tidak sah.",
+    "carried": "Akun ini menerima saldo saat pembukuan ditutup, jadi tidak dijadikan pribadi. Buka akun baru untuk akun pribadi."
   },
   "account": {
     "archived": "Akun yang diarsipkan tidak dapat dipakai."
@@ -134,5 +149,27 @@
       "create": "Tambah akun",
       "delete": "Hapus akun"
     }
+  },
+  "line": {
+    "asset": "Aset",
+    "noAsset": "Tanpa aset",
+    "newAsset": "Aset baru"
+  },
+  "stat": {
+    "before": "Tahun lalu {amount}",
+    "better": "lebih baik",
+    "worse": "lebih buruk",
+    "hiddenBefore": "{count} entri pada periode tahun lalu tidak ditampilkan karena akun yang tidak boleh Anda lihat.",
+    "owned": "Yang dimiliki",
+    "owed": "Yang terutang",
+    "netWorth": "Kekayaan bersih",
+    "entries": "Jumlah entri",
+    "entered": "Total yang dicatat",
+    "balanceStart": "Saldo awal",
+    "added": "Bertambah",
+    "takenOff": "Berkurang",
+    "balanceEnd": "Saldo akhir",
+    "assets": "Jumlah aset",
+    "atCost": "Harga perolehan"
   }
 }

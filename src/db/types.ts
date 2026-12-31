@@ -49,12 +49,13 @@ export interface AccessGrants {
   created_at: Generated<Timestamp>
   ends_on: Timestamp | null
   given_by: string
+  household_id: string | null
   id: Generated<string>
   record_id: string | null
   record_kind: string | null
   record_label: string | null
   taken_back_at: Timestamp | null
-  taxpayer_id: string
+  taxpayer_id: string | null
   to_user_id: string
 }
 
@@ -66,6 +67,7 @@ export interface AccessRequestPeople {
 }
 
 export interface AccessRequests {
+  admin_decides: Generated<boolean>
   closed_at: Timestamp | null
   created_at: Generated<Timestamp>
   detail: Generated<Json>
@@ -79,6 +81,64 @@ export interface AccessRequests {
   subject_user_id: string | null
 }
 
+export interface AccessResets {
+  code_hash: Buffer
+  ended_at: Timestamp | null
+  request_id: string
+  token_hash: Buffer
+  usable_from: Timestamp | null
+}
+
+export interface Assets {
+  created_at: Generated<Timestamp>
+  current_version: number
+  id: Generated<string>
+  seal: Buffer
+  taxpayer_id: string
+}
+
+export interface AssetVersions {
+  asset_id: string
+  data: string
+  fingerprint: Buffer
+  passed_from: string | null
+  previous: Buffer | null
+  saved_at: Timestamp
+  saved_by: string
+  version: number
+}
+
+export interface AssistantConversations {
+  created_at: Generated<Timestamp>
+  id: Generated<string>
+  title_sealed: Buffer
+  user_id: string
+}
+
+export interface AssistantMessages {
+  content_sealed: Buffer
+  conversation_id: string
+  position: number
+}
+
+export interface AssistantSettings {
+  household_id: string
+  key_end: string | null
+  key_sealed: Buffer | null
+  key_set_at: Timestamp | null
+  key_set_by: string | null
+  model: string | null
+}
+
+export interface AssistantUsage {
+  at: Generated<Timestamp>
+  cost: Numeric
+  household_id: string
+  id: Generated<string>
+  model: string
+  user_id: string
+}
+
 export interface BooksAccounts {
   archived_at: Timestamp | null
   code: string
@@ -89,11 +149,15 @@ export interface BooksAccounts {
   name: string
   owner_user_id: string | null
   private: Generated<boolean>
+  tax_line: string | null
+  tax_line_at: Timestamp | null
+  tax_line_by: string | null
   taxpayer_id: string
   type: string
 }
 
 export interface BooksEntries {
+  carried: Generated<boolean>
   created_at: Generated<Timestamp>
   created_by: string
   current_version: number
@@ -114,6 +178,8 @@ export interface BooksEntryVersions {
 }
 
 export interface BooksLedgers {
+  carried_into: string | null
+  closed_on: Timestamp | null
   created_at: Generated<Timestamp>
   currency: string
   id: Generated<string>
@@ -123,12 +189,28 @@ export interface BooksLedgers {
 
 export interface BooksLines {
   account_id: string
+  asset_id: string | null
   credit: Generated<Numeric>
   debit: Generated<Numeric>
   id: Generated<string>
   memo: string | null
   position: number
   version_id: string
+}
+
+export interface Documents {
+  added_by: string
+  created_at: Generated<Timestamp>
+  expires_on: Timestamp | null
+  household_id: string | null
+  id: Generated<string>
+  is_old: Generated<boolean>
+  issued_on: Timestamp | null
+  kind: string
+  name: string | null
+  notes: string | null
+  number: string | null
+  taxpayer_id: string | null
 }
 
 export interface Files {
@@ -189,6 +271,8 @@ export interface Users {
   id: Generated<string>
   locale: Generated<string>
   password_hash: string | null
+  role: Generated<string>
+  server_admin: Generated<boolean>
   setup_code_expires_at: Timestamp | null
   setup_code_hash: Buffer | null
   successor_user_id: string | null
@@ -205,11 +289,19 @@ export interface DB {
   access_grants: AccessGrants
   access_request_people: AccessRequestPeople
   access_requests: AccessRequests
+  access_resets: AccessResets
+  asset_versions: AssetVersions
+  assets: Assets
+  assistant_conversations: AssistantConversations
+  assistant_messages: AssistantMessages
+  assistant_settings: AssistantSettings
+  assistant_usage: AssistantUsage
   books_accounts: BooksAccounts
   books_entries: BooksEntries
   books_entry_versions: BooksEntryVersions
   books_ledgers: BooksLedgers
   books_lines: BooksLines
+  documents: Documents
   files: Files
   households: Households
   schema_migrations: SchemaMigrations

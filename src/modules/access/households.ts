@@ -1,4 +1,5 @@
 import { db } from '@/db/client'
+import { sql } from 'kysely'
 import { revalidatePath } from 'next/cache'
 import { DatabaseError } from 'pg'
 import 'server-only'
@@ -6,6 +7,7 @@ import { AccessDenied, authorize, can, filterAllowed, requireUser } from './chec
 import { writeEvent } from './events'
 import { mayGive } from './grants'
 import { guarded } from './guard'
+import type { Role } from './roles'
 import { cleanName } from './username'
 
 /** The users of the signed-in user's own household who are switched on; none when they may not see them. */
@@ -14,7 +16,7 @@ export async function ownHouseholdUsers() {
   if (!(await can('access.user.view', { household: householdId }))) return []
   return db
     .selectFrom('users')
-    .select(['id', 'username', 'display_name as name'])
+    .select(['id', 'username', 'display_name as name', sql<Role>`role`.as('role')])
     .where('household_id', '=', householdId)
     .where('switched_off_at', 'is', null)
     .orderBy('display_name')
@@ -66,6 +68,7 @@ export async function ownHousehold() {
       }))
     ),
     hasSelf: self !== undefined,
+    mayAddAny: await can('access.taxpayer.create', household),
   }
 }
 
@@ -75,13 +78,15 @@ export async function addTaxpayer(_: TaxpayerAnswer, form: FormData): Promise<Ta
   'use server'
   return guarded(async () => {
     const { id: keeper_user_id, householdId: household_id } = await requireUser()
-    await authorize('access.taxpayer.create', { household: household_id })
+    const mayAddAny = await can('access.taxpayer.create', { household: household_id })
     const kind = form.get('kind')
+    const is_self = kind === 'person' && form.has('isSelf')
+    // Everybody may add the one record that is themselves; the database refuses a second one.
+    if (!mayAddAny && !is_self) throw new AccessDenied('only an admin adds the record of somebody else')
     if (kind !== 'person' && kind !== 'business') throw new AccessDenied('an unknown kind of taxpayer')
     const name = cleanName(String(form.get('name') ?? ''))
     if (!name) return { ok: false, error: 'nameLength' }
 
-    const is_self = kind === 'person' && form.has('isSelf')
     try {
       await db.transaction().execute(async (trx) => {
         const { id } = await trx

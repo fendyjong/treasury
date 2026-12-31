@@ -1,44 +1,24 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
-import { AccessDenied, type Refused } from './check'
-import { guarded } from './guard'
+import { AccessDenied } from './check'
+import { acted, type Done, type Refusing } from './guard'
 import {
   makeSetupCode,
   proposeDeletion,
   proposeJoin,
+  proposeRoleTake,
   proposeSwitch,
   proposeUser,
   startHousehold,
 } from './request-kinds'
 import { answer, object, Refusal, withdraw, type Proposed } from './requests'
+import { setRole } from './roles'
 import { handOver, nameSuccessor } from './succession'
 
-/** `error` is a key of the screen text `people`, or `denied` or `taxpayers.nameLength` of `access`. */
-type Refusing = Refused | { ok: false; error: string }
-type Done = { ok: true } | Refusing
 type MaybeDone = Proposed | Refusing
 type Code = { ok: true; code: string } | Refusing
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '')
-
-/**
- * Runs the body, gives a refusal its answer, and makes the pages and the bars above them anew after a change. Also when
- * the request was closed already: the page that was answered from still shows it.
- */
-function acted<T extends { ok: true }>(run: () => Promise<T>): Promise<T | Refusing> {
-  return guarded(async () => {
-    try {
-      const done = await run()
-      revalidatePath('/', 'layout')
-      return done
-    } catch (error) {
-      if (!(error instanceof Refusal)) throw error
-      if (error.key === 'requests.closed') revalidatePath('/', 'layout')
-      return { ok: false, error: error.key }
-    }
-  })
-}
 
 function needsTick(form: FormData) {
   if (!form.has('confirm')) throw new Refusal('move.confirmNeeded')
@@ -51,7 +31,8 @@ export async function addUser(_: unknown, form: FormData): Promise<MaybeDone> {
 export async function switchUser(_: unknown, form: FormData): Promise<MaybeDone> {
   return acted(async () => {
     const to = text(form, 'to')
-    if (to !== 'off' && to !== 'on') throw new AccessDenied('neither off nor on')
+    if (to === 'take') return proposeRoleTake(text(form, 'username'))
+    if (to !== 'off' && to !== 'on') throw new AccessDenied('no such change')
     return proposeSwitch(text(form, 'username'), to)
   })
 }
@@ -59,6 +40,13 @@ export async function switchUser(_: unknown, form: FormData): Promise<MaybeDone>
 export async function saveSuccessor(_: unknown, form: FormData): Promise<Done> {
   return acted(async () => {
     await nameSuccessor(text(form, 'username'))
+    return { ok: true }
+  })
+}
+
+export async function setRoleAction(_: unknown, form: FormData): Promise<Done> {
+  return acted(async () => {
+    await setRole(text(form, 'user'), text(form, 'role'))
     return { ok: true }
   })
 }

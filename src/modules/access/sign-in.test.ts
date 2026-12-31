@@ -101,6 +101,18 @@ test('a reset while the password is checked leaves no session', async () => {
   expect(await db.selectFrom('sessions').selectAll().execute()).toEqual([])
 })
 
+test.each([
+  ['password', () => ({ password_hash: 'another' })],
+  ['authenticator', () => ({ totp_secret: seal(newKey()) })],
+])('a new %s while the password is checked leaves no session', async (_, changes) => {
+  vi.mocked(isPassword).mockImplementationOnce(async () => {
+    await db.updateTable('users').set(changes()).execute()
+    return true
+  })
+  expect(await attempt()).toEqual(answer('failed'))
+  expect(await db.selectFrom('sessions').selectAll().execute()).toEqual([])
+})
+
 test('being switched off while the password is checked leaves no session', async () => {
   vi.mocked(isPassword).mockImplementationOnce(async () => {
     await db.updateTable('users').set({ switched_off_at: new Date() }).execute()
@@ -276,6 +288,37 @@ test('from the first setup on, nobody is named as the one who added the user', a
   expect((await row()).added_by).toBeNull()
 })
 
+test("the setup forgets old attempts at every address and ends every reset of the user, and nobody else's", async () => {
+  const setupCode = await giveSetupCode()
+  const other = await addUser(await addHousehold())
+  const resetOf = async (subject_user_id: string, outcome: string | null) => {
+    const closed_at = outcome && new Date()
+    const { id } = await db
+      .insertInto('access_requests')
+      .values({ kind: 'sign_in_reset', subject_user_id, outcome, closed_at })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+    const hashes = { token_hash: randomBytes(32), code_hash: randomBytes(32) }
+    await db
+      .insertInto('access_resets')
+      .values({ request_id: id, ...hashes })
+      .execute()
+    return id
+  }
+  const open = await resetOf(user, null)
+  const approved = await resetOf(user, 'done')
+  const theirs = await resetOf(other, null)
+  for (const address of ['10.0.0.1', '10.0.0.2'])
+    await db.insertInto('sign_in_attempts').values({ user_id: user, address, attempts: 3 }).execute()
+
+  await expect(finish(setupCode)).rejects.toThrow('redirect to /')
+  expect(await db.selectFrom('sign_in_attempts').selectAll().execute()).toEqual([])
+  const ended = await db.selectFrom('access_resets').select('request_id').where('ended_at', 'is not', null).execute()
+  expect(ended.map(({ request_id }) => request_id).sort()).toEqual([open, approved].sort())
+  const stillOpen = await db.selectFrom('access_requests').select('id').where('closed_at', 'is', null).execute()
+  expect(stillOpen).toEqual([{ id: theirs }])
+})
+
 test.each([
   ['a short password', { password: 'elevenchars', repeatPassword: 'elevenchars' }, 'passwordLength'],
   ['two different passwords', { repeatPassword: 'yet another example' }, 'passwordMismatch'],
@@ -289,7 +332,7 @@ test.each([
   expect(await events()).toEqual([])
 })
 
-test("the code that the administrator's `init` prints finishes the setup", async () => {
+test('the code that `init` of the command on the server prints finishes the setup', async () => {
   await resetDatabase()
   const args = ['--household', 'Rumah Contoh', '--country', 'AU', '--username', 'siti', '--display-name', 'Siti Contoh']
   const { stdout } = spawnSync('node', ['scripts/admin.ts', 'init', ...args], { encoding: 'utf8' })

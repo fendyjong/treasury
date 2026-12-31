@@ -3,10 +3,11 @@
 import { Alert, AlertActions, AlertTitle } from '@/components/catalyst/alert'
 import { Button } from '@/components/catalyst/button'
 import { Subheading } from '@/components/catalyst/heading'
+import { Link } from '@/components/catalyst/link'
 import { Text } from '@/components/catalyst/text'
 import type { FileResult, FileRow } from '@/modules/files/files'
 import { useFormatter, useTranslations } from 'next-intl'
-import { useId, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
 import { fileTypes, maxFileSize } from './file-limits'
 import { FormError } from './form-error'
 import { PendingButton } from './pending-button'
@@ -24,6 +25,8 @@ type Props = {
   /** Without the two actions the list only shows. */
   upload?: Action
   remove?: Action
+  /** Links each file to a question about it: only for a user who can ask the assistant now. */
+  ask?: boolean
 }
 
 const link =
@@ -36,10 +39,23 @@ function useErrorText() {
 }
 
 /** The files of one record. It is a form of its own: never put it inside another form. */
-export function FileList({ files, kind, record, timeZone, upload, remove }: Props) {
+export function FileList({ files, kind, record, timeZone, upload, remove, ask }: Props) {
   const t = useTranslations('files')
   const format = useFormatter()
   const title = useId()
+  const answered = useRef<string>(undefined)
+
+  // Once the row of a file is gone with the answer to its removal, the focus that was in it or in its dialog goes to the
+  // heading. A refusal takes the row away too, when somebody else has removed the file, or only the button and its dialog,
+  // when the user may no longer remove files.
+  useEffect(() => {
+    if (!answered.current || (remove && files.some(({ id }) => id === answered.current))) return
+    answered.current = undefined
+    // A control outside the row keeps the focus.
+    if (document.activeElement !== document.body) return
+    // The dialog has just queued its own hand-back, to whatever had the focus before; this one comes after it.
+    queueMicrotask(() => document.getElementById(title)?.focus())
+  }, [files, remove, title])
 
   function sizeText(size: number) {
     const kB = Math.ceil(size / 1024)
@@ -50,7 +66,9 @@ export function FileList({ files, kind, record, timeZone, upload, remove }: Prop
 
   return (
     <section aria-labelledby={title} className="space-y-4">
-      <Subheading id={title}>{t('title')}</Subheading>
+      <Subheading id={title} tabIndex={-1}>
+        {t('title')}
+      </Subheading>
       {files.length === 0 ? (
         <Text>{t('none')}</Text>
       ) : (
@@ -72,6 +90,11 @@ export function FileList({ files, kind, record, timeZone, upload, remove }: Prop
                 </Text>
               </div>
               <div className="flex items-center gap-4">
+                {ask && (
+                  <Link href={`/assistant?file=${file.id}`} aria-label={`${t('ask')}: ${file.name}`} className={link}>
+                    {t('ask')}
+                  </Link>
+                )}
                 <a
                   href={`/direct/files/${file.id}?download`}
                   aria-label={`${t('download')}: ${file.name}`}
@@ -79,7 +102,7 @@ export function FileList({ files, kind, record, timeZone, upload, remove }: Prop
                 >
                   {t('download')}
                 </a>
-                {remove && <RemoveFile file={file} remove={remove} />}
+                {remove && <RemoveFile file={file} remove={remove} onAnswer={() => (answered.current = file.id)} />}
               </div>
             </li>
           ))}
@@ -90,7 +113,9 @@ export function FileList({ files, kind, record, timeZone, upload, remove }: Prop
   )
 }
 
-function RemoveFile({ file, remove }: { file: FileRow; remove: Action }) {
+type RemoveProps = { file: FileRow; remove: Action; onAnswer: () => void }
+
+function RemoveFile({ file, remove, onAnswer }: RemoveProps) {
   const t = useTranslations('files')
   const errorText = useErrorText()
   const [asking, setAsking] = useState(false)
@@ -109,6 +134,7 @@ function RemoveFile({ file, remove }: { file: FileRow; remove: Action }) {
     form.set('id', file.id)
     try {
       const answer = await remove(null, form)
+      onAnswer()
       if (answer.ok) setAsking(false)
       else setError(answer.error)
     } catch {

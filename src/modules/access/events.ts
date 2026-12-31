@@ -16,6 +16,18 @@ type Event = {
     | 'grants_removed'
     | 'file_added'
     | 'file_removed'
+    | 'reset_asked'
+    | 'reset_approved'
+    | 'reset_stopped'
+    | 'reset_used'
+    | 'password_changed'
+    | 'authenticator_changed'
+    | 'document_added'
+    | 'document_changed'
+    | 'document_removed'
+    | 'assistant_key_set'
+    | 'assistant_key_removed'
+    | 'assistant_model_set'
   actor?: string
   subject?: string
   detail?: JsonObject

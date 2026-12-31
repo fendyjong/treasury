@@ -1,0 +1,32 @@
+{
+  "reset": {
+    "link": "Cannot sign in?",
+    "title": "Ask to get back in",
+    "ask": "Ask",
+    "nobody": "There is nobody who can approve. Ask the person who runs the server.",
+    "tell": "Talk to an admin of your household, or to the other people who use this app, and tell them this code: {code}. When it is approved, open this page again on this device.",
+    "tooMany": "Too many requests are open for this name. Ask an admin of your household, or the other people who use this app, to refuse them, then try again.",
+    "wait": "It is approved. You can set a new password from {date}. Open this page again on this device. If it is urgent, the person who runs the server can help you now.",
+    "aboutYou": "Somebody has asked for a new password for your account. If it was not you, stop it.",
+    "again": "Start again",
+    "ended": "This request has ended.",
+    "unanswered": "This request was not approved within 14 days. The person who runs the server can now help you back in.",
+    "refused": "Somebody refused this request. The person who runs the server can help you back in.",
+    "codeWrong": "Wrong code. Ask the person themselves.",
+    "code": "The code the person told you",
+    "notice": "Somebody has asked to get into your account from another device. If it was not you, stop it.",
+    "stop": "Stop it"
+  },
+  "resetRequest": "{person} ({username}) cannot sign in. Talk to them, then type the code they tell you.",
+  "account": {
+    "title": "My account",
+    "currentPassword": "Present password",
+    "currentCode": "Present authenticator code",
+    "changePassword": "Change the password",
+    "changeAuthenticator": "Change the authenticator",
+    "save": "Save",
+    "lost": "Lost your password or your authenticator? Ask for a reset.",
+    "wrong": "Wrong password or code.",
+    "saved": "Saved. Your other devices are signed out."
+  }
+}

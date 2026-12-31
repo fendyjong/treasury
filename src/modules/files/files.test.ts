@@ -1,5 +1,6 @@
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
+import { requireUser } from '@/modules/access/check'
 import { writeEvent } from '@/modules/access/events'
 import { addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { createHash, randomUUID } from 'node:crypto'
@@ -9,7 +10,7 @@ import path from 'node:path'
 import { text } from 'node:stream/consumers'
 import type { ReadableStream } from 'node:stream/web'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { addFile, filesOf, openFile, removeFile } from './files'
+import { addFile, fileInfo, filesOf, openFile, removeFile, removeFilesOf } from './files'
 import { put, remove } from './store'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
@@ -17,7 +18,7 @@ vi.mock('next/navigation', () => import('@/modules/access/test-support'))
 vi.mock('@/modules/access/events', { spy: true })
 vi.mock('./store', { spy: true })
 const answers = vi.hoisted(() => ({ mayView: vi.fn(), mayChange: vi.fn() }))
-vi.mock('./owners', () => ({ owners: { 'test.record': answers } }))
+vi.mock('./owners', () => ({ owners: { 'test.record': answers, 'test.another': answers } }))
 
 const KIND = 'test.record'
 const record = randomUUID()
@@ -252,19 +253,68 @@ test('a disk that refuses the removal is only logged, with the id', async () => 
   expect(console.error).toHaveBeenCalledWith(expect.stringContaining(id), expect.any(Error))
 })
 
+test('forgets every file of a record in the transaction it is given, and clears the disk only afterwards', async () => {
+  const mine = [await added('satu.pdf'), await added('dua.pdf')]
+  const other = randomUUID()
+  await addFile(KIND, other, pdf('lain.pdf'))
+  // Another part's record may have the same id.
+  await addFile('test.another', record, pdf('asing.pdf'))
+  const signedIn = await requireUser()
+  const before = (await events()).length
+
+  const undone = db.transaction().execute(async (trx) => {
+    await removeFilesOf(KIND, record, signedIn, trx)
+    throw new Error('undone')
+  })
+  await expect(undone).rejects.toThrow('undone')
+  expect(await rows()).toHaveLength(4)
+  expect(await onDisk()).toHaveLength(4)
+  expect(await events()).toHaveLength(before)
+
+  const clearDisk = await db.transaction().execute(async (trx) => {
+    const spies = (['selectFrom', 'insertInto', 'deleteFrom', 'transaction'] as const).map((start) =>
+      vi.spyOn(db, start)
+    )
+    const clearDisk = await removeFilesOf(KIND, record, signedIn, trx)
+    for (const spy of spies) {
+      expect(spy).not.toHaveBeenCalled()
+      spy.mockRestore()
+    }
+    return clearDisk
+  })
+  expect((await rows()).map(({ name }) => name).sort()).toEqual(['asing.pdf', 'lain.pdf'])
+  expect(await onDisk()).toHaveLength(4)
+  const removed = (await events()).slice(before)
+  expect(removed).toHaveLength(2)
+  for (const file of mine)
+    expect(removed).toContainEqual({
+      kind: 'file_removed',
+      actor_user_id: user,
+      detail: { file, record_kind: KIND, record_id: record },
+    })
+
+  // A disk that refuses one file is only logged, and the others still go.
+  vi.mocked(remove).mockRejectedValueOnce(new Error('the disk refuses'))
+  await clearDisk()
+  expect(await onDisk()).toHaveLength(3)
+  expect(console.error).toHaveBeenCalledTimes(1)
+})
+
 test('opens a file for a user who may see the record, and for nobody else', async () => {
   const id = await added()
   const file = await openFile(id)
   expect(file).toMatchObject({ name: 'nota.pdf', type: 'application/pdf' })
   expect(await text(file!.content as ReadableStream)).toBe('%PDF-1.7 invented')
+  expect(await fileInfo(id)).toEqual({ name: 'nota.pdf', type: 'application/pdf' })
 
-  expect(await openFile('no-uuid')).toBeNull()
-  expect(await openFile(randomUUID())).toBeNull()
+  const refusedBoth = async (one: string) => expect([await openFile(one), await fileInfo(one)]).toEqual([null, null])
+  await refusedBoth('no-uuid')
+  await refusedBoth(randomUUID())
   answers.mayView.mockResolvedValue(false)
-  expect(await openFile(id)).toBeNull()
+  await refusedBoth(id)
   answers.mayView.mockResolvedValue(true)
   newBrowser()
-  expect(await openFile(id)).toBeNull()
+  await refusedBoth(id)
 })
 
 test('a row whose file is missing opens as nothing and is logged with its id; a wrong setting is an error', async () => {

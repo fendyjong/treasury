@@ -2,13 +2,18 @@
 
 import { Field, Label } from '@/components/catalyst/fieldset'
 import { Input } from '@/components/catalyst/input'
+import { Select } from '@/components/catalyst/select'
+import { FormError } from '@/components/ui/form-error'
 import { PendingButton } from '@/components/ui/pending-button'
-import { addUser, deleteHousehold, saveSuccessor, switchUser } from '@/modules/access/people-actions'
+import { useFormAction } from '@/components/ui/use-form-action'
+import { addUser, deleteHousehold, saveSuccessor, setRoleAction, switchUser } from '@/modules/access/people-actions'
 import { PeopleAnswerText, usePeopleForm } from '@/modules/access/people-form'
+import type { Role } from '@/modules/access/roles'
 import { useTranslations } from 'next-intl'
 import { useId } from 'react'
 
-export function AddUserForm() {
+/** `atOnce`: the signed-in user adds alone, so nothing is proposed. */
+export function AddUserForm({ atOnce }: { atOnce: boolean }) {
   const t = useTranslations('people.users')
   const { answer, typed, submit, pending } = usePeopleForm(addUser)
 
@@ -23,7 +28,7 @@ export function AddUserForm() {
         <Input name="username" defaultValue={typed.username} autoComplete="off" autoCapitalize="none" required />
       </Field>
       <PeopleAnswerText answer={answer} />
-      <PendingButton pending={pending}>{t('propose')}</PendingButton>
+      <PendingButton pending={pending}>{t(atOnce ? 'addNow' : 'propose')}</PendingButton>
     </form>
   )
 }
@@ -56,12 +61,15 @@ export function SwitchUserForm({ others }: { others: { username: string; name: s
         ))}
       </datalist>
       <PeopleAnswerText answer={answer} />
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <PendingButton name="to" value="off" outline pending={pending}>
           {t('off')}
         </PendingButton>
         <PendingButton name="to" value="on" outline pending={pending}>
           {t('on')}
+        </PendingButton>
+        <PendingButton name="to" value="take" outline pending={pending}>
+          {t('takeAdmin')}
         </PendingButton>
       </div>
     </form>
@@ -80,6 +88,30 @@ export function SuccessorForm() {
       </Field>
       <PeopleAnswerText answer={answer} />
       <PendingButton pending={pending}>{t('successor.save')}</PendingButton>
+    </form>
+  )
+}
+
+export function RoleForm({ id, name, role }: { id: string; name: string; role: Role }) {
+  const t = useTranslations('people')
+  const { form, pending, refusal } = useFormAction(setRoleAction, ({ error }) => t(error))
+  const label = t('role.of', { name })
+
+  return (
+    <form {...form} aria-label={label} className="space-y-2">
+      <input type="hidden" name="user" value={id} />
+      <div className="flex gap-2">
+        {/* The key: a role that another admin changed is chosen here too, once the page is made again. */}
+        <Select key={role} name="role" aria-label={label} defaultValue={role}>
+          <option value="admin">{t('role.admin')}</option>
+          <option value="manager">{t('role.manager')}</option>
+          <option value="reader">{t('role.reader')}</option>
+        </Select>
+        <PendingButton outline pending={pending}>
+          {t('role.save')}
+        </PendingButton>
+      </div>
+      <FormError text={refusal} />
     </form>
   )
 }

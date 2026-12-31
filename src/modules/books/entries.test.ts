@@ -1,12 +1,14 @@
 import { db } from '@/db/client'
-import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
+import { addGrant, addTaxpayerOf, addUser, signInAs } from '@/modules/access/test-support'
 import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { removeAccount } from './accounts'
-import { cancelEntry, entryOf, journalOf, saveEntry, type EntryFields } from './entries'
+import { bookedAlready, cancelEntry, entryOf, journalOf, journalTotals, saveEntry, type EntryFields } from './entries'
+import { entryFiles } from './files-owner'
 import { openBooks } from './ledger'
-import { accountId, addPrivateCash, enter, fieldsOf, openBooksOfKeeper } from './test-support'
+import { sumOf } from './money'
+import { accountId, addPrivateCash, closeIntoOther, enter, fieldsOf, openBooksOfKeeper } from './test-support'
 import { hiddenCount } from './visible'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
@@ -263,4 +265,135 @@ test('the journal is newest first, narrowed by dates, 50 to a page, for whoever 
   await give(other, ['books.report.view', 'books.account.view'])
   await signInAs(other)
   expect(await journal()).toEqual({ numbers: [], more: false })
+})
+
+test('the totals of the journal are those of all its pages, without what is cancelled or hidden', async () => {
+  for (let one = 0; one < 51; one++) await save()
+  await enter(taxpayer, '2025-03-01', sale(3))
+  await cancelEntry(taxpayer, await enter(taxpayer, '2026-03-02', sale(7)), 1)
+  await addPrivateCash(taxpayer, owner)
+  await give(owner, ['books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  await enter(taxpayer, '2026-03-03', [
+    ['1900', 9],
+    ['4000', -9],
+  ])
+  await signInAs(keeper)
+
+  const year = { from: '2026-01-01', to: '2026-12-31' }
+  // 51 entries of 5; the one of 7 is cancelled and the one of 9 is on somebody's private account.
+  expect(await journalTotals(taxpayer, year)).toEqual({ count: 51, total: '255.00' })
+  expect(await journalTotals(taxpayer, {})).toEqual({ count: 52, total: '258.00' })
+  expect(await journalTotals(taxpayer, { from: '2024-01-01', to: '2024-12-31' })).toEqual({ count: 0, total: '0.00' })
+
+  const pages = [await journalOf(taxpayer, year, 1), await journalOf(taxpayer, year, 2)]
+  expect(pages.map(({ more }) => more)).toEqual([true, false])
+  const counted = pages.flatMap(({ entries }) => entries).filter(({ cancelled }) => !cancelled)
+  expect([counted.length, sumOf(counted.map(({ total }) => total))]).toEqual([51, '255.00'])
+
+  await signInAs(other)
+  expect(await journalTotals(taxpayer, year)).toBeNull()
+})
+
+test('what looks booked already is the first visible entry of that day with that amount on that side of the account', async () => {
+  const cash = await accountId(taxpayer, '1000')
+  const line = { date: '2026-03-01', account: cash, debit: '5.00', credit: '' }
+  const look = (more: Partial<typeof line> = {}) => bookedAlready(taxpayer, { ...line, ...more })
+  expect(await look()).toBeNull()
+  const first = await enter(taxpayer, '2026-03-01', sale())
+  await enter(taxpayer, '2026-03-01', sale())
+  expect(await look()).toEqual({ id: first, number: 1 })
+
+  const others = [
+    { date: '2026-02-28' },
+    { date: '2026-03-02' },
+    { debit: '5.01' },
+    { debit: '4.99' },
+    { debit: '', credit: '5.00' },
+    { credit: '5.00' },
+    { account: await accountId(taxpayer, '4000') },
+  ]
+  for (const other of others) expect([other, await look(other)]).toEqual([other, null])
+  const second = await addTaxpayerOf(keeper, household)
+  await openBooks(second, 'IDR')
+  expect(await bookedAlready(second, line)).toBeNull()
+
+  // A cancelled entry does not count, and neither does a version that was replaced.
+  await cancelEntry(taxpayer, first, 1)
+  expect(await look()).toMatchObject({ number: 2 })
+  const { id, version } = (await entryOf(taxpayer, (await look())!.id))!
+  await save({ entry: id, version }, sale(7))
+  expect(await look()).toBeNull()
+  expect(await look({ debit: '7' })).toMatchObject({ number: 2 })
+})
+
+test('what looks booked already is told only to whoever may see that entry', async () => {
+  const cash = await accountId(taxpayer, '1000')
+  const theirs = await addPrivateCash(taxpayer, owner)
+  const look = () => bookedAlready(taxpayer, { date: '2026-03-01', account: cash, debit: '', credit: '5.00' })
+  await give(owner, ['books.entry.view', 'books.entry.create', 'books.account.view', 'books.account.post'])
+  await signInAs(owner)
+  const fields = await fieldsOf(taxpayer, '2026-03-01', sale(-5))
+  fields.lines[1].account = theirs
+  expect(await saveEntry(fields)).toMatchObject({ ok: true })
+  expect(await look()).toMatchObject({ number: 1 })
+
+  // The keeper sees the cash account, and not the entry that touches somebody's private one.
+  await signInAs(keeper)
+  expect(await look()).toBeNull()
+  // Whoever may see the account and no entry.
+  await enter(taxpayer, '2026-03-01', sale(-5))
+  expect(await look()).toMatchObject({ number: 2 })
+  await give(other, ['books.account.view'])
+  await signInAs(other)
+  expect(await look()).toBeNull()
+})
+
+test('closed books take no entry, change none and cancel none, and their entries stay readable', async () => {
+  const entry = await enter(taxpayer, '2025-03-01', sale())
+  await closeIntoOther(taxpayer, household, keeper)
+  const before = await versions()
+  const change = () => save({ entry, version: 1 })
+  // Dated into the closed year, on its last day and after it.
+  const answers = [
+    await save({ date: '2025-06-01' }),
+    await save({ date: '2025-12-31' }),
+    await save(),
+    await change(),
+    await cancelEntry(taxpayer, entry, 1),
+  ]
+  expect(answers).toEqual(Array(5).fill(refused('closed')))
+  expect(await versions()).toEqual(before)
+  expect(await entryOf(taxpayer, entry)).toMatchObject({ mayEdit: false, mayCancel: false, number: 1 })
+  expect([await entryFiles.mayView(entry), await entryFiles.mayChange(entry)]).toEqual([true, false])
+
+  await signInAs(await addUser(household, { role: 'manager' }))
+  expect(await change()).toEqual(refused('closed'))
+  await signInAs(await addUser(household, { role: 'reader' }))
+  expect([await save(), await change(), await cancelEntry(taxpayer, entry, 1)]).toEqual(
+    Array(3).fill(refused('denied'))
+  )
+  expect(await versions()).toEqual(before)
+})
+
+test('an entry that a closing made is neither changed nor cancelled in the open books, and the others are', async () => {
+  await enter(taxpayer, '2025-03-01', sale())
+  const into = await closeIntoOther(taxpayer, household, keeper)
+  const { id } = await db
+    .selectFrom('books_entries')
+    .select('id')
+    .where('taxpayer_id', '=', into)
+    .where('carried', '=', true)
+    .executeTakeFirstOrThrow()
+  const change = async (entry: string) =>
+    saveEntry(await fieldsOf(into, '2026-01-01', [['1000', 6], ['3000', -6]], { entry, version: 1 })) // prettier-ignore
+  expect(await change(id)).toEqual(refused('entry.carried'))
+  expect(await cancelEntry(into, id, 1)).toEqual(refused('entry.carried'))
+  expect(await entryOf(into, id)).toMatchObject({ mayEdit: false, mayCancel: false, version: 1 })
+  expect([await entryFiles.mayView(id), await entryFiles.mayChange(id)]).toEqual([true, false])
+
+  const ordinary = await enter(into, '2026-02-01', [['1000', 1], ['3000', -1]]) // prettier-ignore
+  expect(await entryOf(into, ordinary)).toMatchObject({ mayEdit: true, mayCancel: true })
+  expect(await change(ordinary)).toMatchObject({ ok: true })
+  expect(await cancelEntry(into, ordinary, 2)).toMatchObject({ ok: true })
 })

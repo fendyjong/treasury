@@ -2,16 +2,26 @@ import { db } from '@/db/client'
 import type { DB } from '@/db/types'
 import { can, filterAllowed, requireUser } from '@/modules/access/check'
 import { cleanText } from '@/modules/access/username'
+import { addAsset, assetsOf, labelOf, ownerOf, readRecord, type AssetRecord } from '@/modules/assets/assets'
 import { sql, type Transaction } from 'kysely'
 import 'server-only'
-import { closed, lockBooks, refused } from './ledger'
+import { booksOf, closed, lockBooks, refused } from './ledger'
 import { parseAmount, sumOf } from './money'
-import { isDay, type Period } from './today'
+import { isDay, today, type Period } from './today'
 import { accountsOf, currentEntries, isId, isVisible, resourceOf, viewableAccounts, type Account } from './visible'
 
 export const ENTRIES_PER_PAGE = 50
 
-export type LineFields = { account: string; debit: string; credit: string; memo: string }
+export type LineFields = {
+  account: string
+  debit: string
+  credit: string
+  memo: string
+  /** The place the line has in the version the change is based on; none for a new line. */
+  position?: number | null
+  /** An asset's id, the fields of a new one, or null for none. Absent when the form has no such field. */
+  asset?: string | Record<string, unknown> | null
+}
 export type EntryFields = {
   taxpayer: string
   /** The entry, and the version the change was based on. Both are absent for a new entry. */
@@ -23,21 +33,60 @@ export type EntryFields = {
 }
 export type Saved = { ok: true; entry: string } | { ok: false; error: string }
 
-/** The visible entries of a taxpayer, newest first; none for a user who may not see entries. */
-export async function journalOf(taxpayer: string, { from, to }: Period, page: number) {
-  if (!(await can('books.entry.view', { taxpayer }))) return { entries: [], more: false }
-  let visible = currentEntries(taxpayer).where(isVisible(await viewableAccounts(taxpayer)))
+/** In a period, the entries of a taxpayer that touch no account but the ones given. */
+function entriesIn(taxpayer: string, accounts: Account[], { from, to }: Period) {
+  let visible = currentEntries(taxpayer).where(isVisible(accounts))
   if (from) visible = visible.where('v.entry_date', '>=', sql<Date>`${from}::date`)
   if (to) visible = visible.where('v.entry_date', '<=', sql<Date>`${to}::date`)
-  const entries = await visible
+  return visible
+}
+
+const entryTotal = sql<string>`(select sum(debit) from books_lines where version_id = v.id)`
+
+/** The visible entries of a taxpayer, newest first; none for a user who may not see entries. */
+export async function journalOf(taxpayer: string, period: Period, page: number) {
+  if (!(await can('books.entry.view', { taxpayer }))) return { entries: [], more: false }
+  const entries = await entriesIn(taxpayer, await viewableAccounts(taxpayer), period)
     .select(['e.id', 'e.number', 'v.description', 'v.cancelled', sql<string>`v.entry_date::text`.as('date')])
-    .select(sql<string>`(select sum(debit) from books_lines where version_id = v.id)`.as('total'))
+    .select(entryTotal.as('total'))
     .orderBy('v.entry_date', 'desc')
     .orderBy('e.number', 'desc')
     .limit(ENTRIES_PER_PAGE + 1)
     .offset((page - 1) * ENTRIES_PER_PAGE)
     .execute()
   return { entries: entries.slice(0, ENTRIES_PER_PAGE), more: entries.length > ENTRIES_PER_PAGE }
+}
+
+/** The number and the sum of the entries on all pages that are not cancelled; null for a user who may not see entries. */
+export async function journalTotals(taxpayer: string, period: Period) {
+  if (!(await can('books.entry.view', { taxpayer }))) return null
+  return entriesIn(taxpayer, await viewableAccounts(taxpayer), period)
+    .where('v.cancelled', '=', false)
+    .select([sql<number>`count(*)::int`.as('count'), sql<string>`coalesce(sum(${entryTotal}), 0.00)`.as('total')])
+    .executeTakeFirstOrThrow()
+}
+
+type Booked = { date: string; account: string; debit: string; credit: string }
+
+/**
+ * The first visible entry that counts, on that day, with a line of these amounts on the account; null when there is none,
+ * and for a user who may not see entries. An empty amount is 0, as a line stores it.
+ */
+export async function bookedAlready(taxpayer: string, { date, account, debit, credit }: Booked) {
+  if (!(await can('books.entry.view', { taxpayer }))) return null
+  const found = await entriesIn(taxpayer, await viewableAccounts(taxpayer), { from: date, to: date })
+    .select(['e.id', 'e.number'])
+    .where('v.cancelled', '=', false)
+    .where(
+      sql<boolean>`exists (
+        select from books_lines where version_id = v.id
+          and account_id = ${account} and debit = ${debit || '0'} and credit = ${credit || '0'}
+      )`
+    )
+    .orderBy('e.number')
+    .limit(1)
+    .executeTakeFirst()
+  return found ?? null
 }
 
 const mayPost = (accounts: Account[]) => filterAllowed('books.account.post', accounts, resourceOf)
@@ -47,11 +96,31 @@ export const postableAccounts = async (taxpayer: string) => mayPost(await accoun
 
 const postableIds = async (taxpayer: string) => new Set((await postableAccounts(taxpayer)).map(({ id }) => id))
 
+/** Whether a line on the account may name an asset. */
+const takesAsset = ({ type, is_cash }: Account) => type === 'expense' || (type === 'asset' && !is_cash)
+
+/**
+ * What the journal form needs to ask for the asset of a line; undefined for a user who may not view assets. `t` is the
+ * screen text `assets`.
+ */
+export async function assetChoice(taxpayer: string, t: Parameters<typeof labelOf>[1]) {
+  const owner = await ownerOf(taxpayer)
+  if (!owner) return undefined
+  const assets = await assetsOf(taxpayer)
+  return {
+    /** The accounts whose lines may name one. */
+    accounts: (await postableAccounts(taxpayer)).filter(takesAsset).map(({ id }) => id),
+    assets: assets.map((asset) => ({ id: asset.id, label: labelOf(asset, t), readable: asset.record !== null })),
+    mayCreate: await can('assets.asset.create', { taxpayer }),
+    country: owner.country,
+  }
+}
+
 /** The number and the current version of an entry of this taxpayer that is visible to the signed-in user, or null. */
 async function visibleEntry(taxpayer: string, entry: string) {
   if (!isId(taxpayer) || !isId(entry)) return null
   const found = await currentEntries(taxpayer)
-    .select(['e.id', 'e.number', 'e.current_version as version'])
+    .select(['e.id', 'e.number', 'e.current_version as version', 'e.carried'])
     .where('e.id', '=', entry)
     .where(isVisible(await viewableAccounts(taxpayer)))
     .executeTakeFirst()
@@ -67,7 +136,7 @@ const linesOf = (entry: string) =>
     .selectFrom('books_lines')
     .innerJoin('books_entry_versions', 'books_entry_versions.id', 'version_id')
     .innerJoin('books_accounts', 'books_accounts.id', 'account_id')
-    .select(['version', 'account_id as account', 'code', 'name', 'debit', 'credit', 'memo'])
+    .select(['version', 'account_id as account', 'code', 'name', 'debit', 'credit', 'memo', 'position', 'asset_id'])
     .where('entry_id', '=', entry)
     .orderBy('position')
     .execute()
@@ -75,11 +144,17 @@ const linesOf = (entry: string) =>
 /** An entry with its versions, newest first, and what the signed-in user may do with it; null when they may not see it. */
 export async function entryOf(taxpayer: string, id: string) {
   if (!(await can('books.entry.view', { taxpayer }))) return null
-  const entry = await visibleEntry(taxpayer, id)
-  if (!entry) return null
+  const found = await visibleEntry(taxpayer, id)
+  if (!found) return null
+  const { carried, ...entry } = found
 
   const viewable = new Set((await viewableAccounts(taxpayer)).map((account) => account.id))
-  const lines = Map.groupBy(await linesOf(id), ({ version }) => version)
+  const seesAssets = await can('assets.asset.view', { taxpayer })
+  const lines = Map.groupBy(
+    // The asset of a line leaves this function only for a user who may view assets.
+    (await linesOf(id)).map(({ asset_id, ...line }) => ({ ...line, ...(seesAssets && { asset: asset_id }) })),
+    ({ version }) => version
+  )
   const stored = await db
     .selectFrom('books_entry_versions')
     .innerJoin('users', 'users.id', 'saved_by')
@@ -98,7 +173,9 @@ export async function entryOf(taxpayer: string, id: string) {
   })
 
   const postable = await postableIds(taxpayer)
-  const mayPostAll = lines.get(entry.version)!.every(({ account }) => postable.has(account))
+  // Closed books stay as they are, and so does an entry that a closing made.
+  const isFixed = carried || !!(await booksOf(taxpayer))?.closed
+  const mayPostAll = !isFixed && lines.get(entry.version)!.every(({ account }) => postable.has(account))
   return {
     ...entry,
     current: versions[0].content!,
@@ -132,7 +209,7 @@ function readFields({ date, description: typed, lines }: EntryFields) {
 }
 
 type Version = { entry: string; version: number; description: string; cancelled: boolean; saved_by: string }
-type Line = { account_id: string; debit: string; credit: string; memo: string | null }
+export type Line = { account_id: string; debit: string; credit: string; memo: string | null; asset_id: string | null }
 
 async function storeVersion(trx: Transaction<DB>, { entry, ...version }: Version, date: string, lines: Line[]) {
   const { id: version_id } = await trx
@@ -142,8 +219,36 @@ async function storeVersion(trx: Transaction<DB>, { entry, ...version }: Version
     .executeTakeFirstOrThrow()
   await trx
     .insertInto('books_lines')
-    .values(lines.map((line, position) => ({ version_id, position, ...line })))
+    .values(lines.map((line, position) => ({ ...line, version_id, position })))
     .execute()
+}
+
+type NewEntry = {
+  taxpayer: string
+  /** The user it is stored under. */
+  by: string
+  description: string
+  date: string
+  lines: Line[]
+  /** Whether a closing makes it. */
+  carried?: boolean
+}
+
+/** Stores a new entry with the next number and returns its id. The caller has checked it and holds the lock. */
+export async function storeEntry(trx: Transaction<DB>, entry: NewEntry) {
+  const { taxpayer, by, description, date, lines, carried = false } = entry
+  const { number } = await trx
+    .selectFrom('books_entries')
+    .select(sql<number>`coalesce(max(number), 0) + 1`.as('number'))
+    .where('taxpayer_id', '=', taxpayer)
+    .executeTakeFirstOrThrow()
+  const { id } = await trx
+    .insertInto('books_entries')
+    .values({ taxpayer_id: taxpayer, number, current_version: 1, created_by: by, carried })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  await storeVersion(trx, { entry: id, version: 1, description, cancelled: false, saved_by: by }, date, lines)
+  return id
 }
 
 const currentOf = (trx: Transaction<DB>, entry: string) =>
@@ -152,7 +257,7 @@ const currentOf = (trx: Transaction<DB>, entry: string) =>
     .innerJoin('books_entry_versions', (join) =>
       join.onRef('entry_id', '=', 'books_entries.id').onRef('version', '=', 'current_version')
     )
-    .select(['books_entry_versions.id', 'version', 'description', 'cancelled'])
+    .select(['books_entry_versions.id', 'version', 'description', 'cancelled', 'carried'])
     .select(sql<string>`entry_date::text`.as('date'))
     .where('books_entries.id', '=', entry)
     .executeTakeFirstOrThrow()
@@ -160,7 +265,7 @@ const currentOf = (trx: Transaction<DB>, entry: string) =>
 const currentLinesOf = (trx: Transaction<DB>, version: string) =>
   trx
     .selectFrom('books_lines')
-    .select(['account_id', 'debit', 'credit', 'memo'])
+    .select(['account_id', 'debit', 'credit', 'memo', 'position', 'asset_id'])
     .where('version_id', '=', version)
     .orderBy('position')
     .execute()
@@ -168,6 +273,41 @@ const currentLinesOf = (trx: Transaction<DB>, version: string) =>
 /** The accounts on the version the signed-in user is about to replace. */
 const accountsOn = async (entry: string, version: number) =>
   (await linesOf(entry)).filter((line) => line.version === version).map(({ account }) => account)
+
+/** A line's asset as it is asked for: absent when nobody asked, and then the one the line had is kept. */
+type AskedAsset = string | AssetRecord | null | undefined
+
+/** The asset asked for on each line, or a refusal. `accounts` holds every account named on a line. */
+async function readAssets({ taxpayer, lines }: EntryFields, accounts: Map<string, Account>) {
+  const isNew = (asset: LineFields['asset']) => typeof asset === 'object' && asset !== null
+  const seesAssets = await can('assets.asset.view', { taxpayer })
+  const makesOne = lines.some(({ asset }) => isNew(asset))
+  if (makesOne && !(seesAssets && (await can('assets.asset.create', { taxpayer })))) return refused('denied')
+
+  // Access may have been taken back while the form was open: what it holds then counts as not sent.
+  const sent = lines.map(({ asset }) => (seesAssets ? asset : undefined))
+  const known = new Set(sent.some(Boolean) ? (await assetsOf(taxpayer)).map(({ id }) => id) : [])
+  if (sent.some((asset) => typeof asset === 'string' && !known.has(asset))) return refused('denied')
+
+  const day = makesOne ? today((await ownerOf(taxpayer))!.zone) : ''
+  const asked: AskedAsset[] = []
+  for (const [index, asset] of sent.entries()) {
+    if (asset === null || asset === undefined) {
+      asked.push(asset)
+      continue
+    }
+    const account = accounts.get(lines[index].account)
+    if (account && !takesAsset(account)) return refused('entry.assetInvalid')
+    if (typeof asset === 'string') {
+      asked.push(asset)
+      continue
+    }
+    const read = readRecord(asset, day)
+    if (!read.ok) return refused('entry.assetInvalid')
+    asked.push(read.record)
+  }
+  return { ok: true as const, asked }
+}
 
 /** Stores a new entry, or a new version of one. A cancelled entry that is saved again counts again. */
 export async function saveEntry(fields: EntryFields): Promise<Saved> {
@@ -182,20 +322,29 @@ export async function saveEntry(fields: EntryFields): Promise<Saved> {
   const based = entry === undefined ? undefined : await visibleEntry(taxpayer, entry)
   if (based === null) return refused('denied')
   const replaced = based ? await accountsOn(based.id, based.version) : []
-  const postable = await postableIds(taxpayer)
+  const postable = new Map((await postableAccounts(taxpayer)).map((account) => [account.id, account]))
   const named = fields.lines.map(({ account }) => account).filter(Boolean)
   if (![...named, ...replaced].every((id) => postable.has(id))) return refused('denied')
+  const assets = await readAssets(fields, postable)
+  if (!assets.ok && assets.error === 'denied') return assets
 
   const read = readFields(fields)
   if (!read.ok) return read
-  const { date, description, lines } = read
+  if (!assets.ok) return assets
+  const { date, description } = read
 
   return db.transaction().execute(async (trx) => {
-    await lockBooks(trx, taxpayer)
+    if ((await lockBooks(trx, taxpayer)).isClosed) return refused('closed')
+    const before = new Map<number, string | null>()
     // The permissions were asked for the accounts of `based.version`, so that one must still be the current one.
     if (based) {
-      const { version } = await currentOf(trx, based.id)
+      const { id, version, carried } = await currentOf(trx, based.id)
+      if (carried) return refused('entry.carried')
       if (version !== based.version || version !== fields.version) return refused('entry.stale')
+      for (const { position, asset_id } of await currentLinesOf(trx, id)) before.set(position, asset_id)
+      const positions = fields.lines.flatMap(({ position }) => position ?? [])
+      if (new Set(positions).size < positions.length || !positions.every((position) => before.has(position)))
+        return refused('denied')
     }
     const accounts = await trx
       .selectFrom('books_accounts')
@@ -205,6 +354,24 @@ export async function saveEntry(fields: EntryFields): Promise<Saved> {
     if (accounts.length < new Set(named).size) return refused('denied')
     if (accounts.some(({ id, archived_at }) => archived_at && !replaced.includes(id)))
       return refused('account.archived')
+
+    // Lines that hold the same new asset make it once.
+    const made = new Map<string, string>()
+    const lines: Line[] = []
+    for (const [index, line] of read.lines.entries()) {
+      let asset = assets.asked[index]
+      if (asset === undefined) {
+        const kept = before.get(fields.lines[index].position ?? -1) ?? null
+        asset = takesAsset(postable.get(line.account_id)!) ? kept : null
+      }
+      if (asset !== null && typeof asset === 'object') {
+        const key = JSON.stringify(asset)
+        const id = made.get(key) ?? (await addAsset(trx, taxpayer, user.id, asset))
+        made.set(key, id)
+        asset = id
+      }
+      lines.push({ ...line, asset_id: asset })
+    }
 
     if (based) {
       const version = based.version + 1
@@ -217,18 +384,7 @@ export async function saveEntry(fields: EntryFields): Promise<Saved> {
       )
       return { ok: true, entry: based.id }
     }
-    const { number } = await trx
-      .selectFrom('books_entries')
-      .select(sql<number>`coalesce(max(number), 0) + 1`.as('number'))
-      .where('taxpayer_id', '=', taxpayer)
-      .executeTakeFirstOrThrow()
-    const { id } = await trx
-      .insertInto('books_entries')
-      .values({ taxpayer_id: taxpayer, number, current_version: 1, created_by: user.id })
-      .returning('id')
-      .executeTakeFirstOrThrow()
-    await storeVersion(trx, { entry: id, version: 1, description, cancelled: false, saved_by: user.id }, date, lines)
-    return { ok: true, entry: id }
+    return { ok: true, entry: await storeEntry(trx, { taxpayer, by: user.id, description, date, lines }) }
   })
 }
 
@@ -244,8 +400,9 @@ export async function cancelEntry(taxpayer: string, entry: string, opened: numbe
   if (!(await accountsOn(entry, based.version)).every((id) => postable.has(id))) return refused('denied')
 
   return db.transaction().execute(async (trx) => {
-    await lockBooks(trx, taxpayer)
+    if ((await lockBooks(trx, taxpayer)).isClosed) return refused('closed')
     const current = await currentOf(trx, entry)
+    if (current.carried) return refused('entry.carried')
     if (current.cancelled) return { ok: true, entry }
     if (current.version !== based.version || current.version !== opened) return refused('entry.stale')
     const { description, date } = current

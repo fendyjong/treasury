@@ -5,11 +5,13 @@ import { Text, TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
 import { GrantForm } from '@/components/ui/grant-form'
 import { GrantList } from '@/components/ui/grant-list'
+import { ClosedInto, Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
+import { StatBoxes } from '@/components/ui/stat-boxes'
 import { can, requireUser } from '@/modules/access/check'
 import { grantFormData } from '@/modules/access/grant-form-data'
 import { grantsOf, mayGive } from '@/modules/access/grants'
-import { accountOf, ledgerOf, recordOf } from '@/modules/books/accounts'
+import { accountOf, ledgerOf, ledgerTotals, recordOf } from '@/modules/books/accounts'
 import {
   changeAccount,
   giveAccountAccess,
@@ -18,8 +20,8 @@ import {
   takeBackAccountGrant,
   unarchiveAccount,
 } from '@/modules/books/actions'
+import { percentFormat, periodBefore, statOf } from '@/modules/books/compare'
 import { ChangeAccountForm } from '@/modules/books/components/account-form'
-import { Hidden, NotOpened } from '@/modules/books/components/notes'
 import { pageOf, Pager, PeriodForm, type Address } from '@/modules/books/components/period-form'
 import { PrivateForm } from '@/modules/books/components/private-form'
 import { RemoveAccountForm } from '@/modules/books/components/remove-account-form'
@@ -36,7 +38,7 @@ async function Access({ account }: { account: Account }) {
   if (!(await mayGive(account.taxpayer_id, record))) return null
   const t = await getTranslations('access.grants')
   const grants = await grantsOf(account.taxpayer_id, record)
-  const { users, groups } = await grantFormData(record)
+  const { users, groups } = await grantFormData(account.taxpayer_id, record)
   const hidden = { taxpayer: account.taxpayer_id, account: account.id }
 
   return (
@@ -66,14 +68,32 @@ export default async function AccountPage({ params, searchParams }: Props) {
   const page = pageOf(address)
   const { lines, more } = await ledgerOf(account, period, page)
   const maySeeEntries = await can('books.entry.view', { taxpayer })
-  const show = amountFormat(await getLocale(), books.currency)
+  const locale = await getLocale()
+  const show = amountFormat(locale, books.currency)
+  const percent = percentFormat(locale)
+  const totals = await ledgerTotals(account, period)
+  const lastPeriod = periodBefore(period)
+  const last = lastPeriod && (await ledgerTotals(account, lastPeriod))
+  const stats =
+    totals &&
+    (
+      [
+        ['stat.balanceStart', 'start'],
+        ['stat.added', 'added'],
+        ['stat.takenOff', 'takenOff'],
+        ['stat.balanceEnd', 'end'],
+      ] as const
+    ).map(([label, key]) => statOf({ label: t(label), now: totals[key], before: last?.[key] }, show, percent))
   const { code, name, type, is_cash, flow, owner_user_id, archived_at } = account
   const archived = archived_at !== null
+  // The balance rests on everything before, so what is hidden is counted from the beginning.
+  const hidden = is_cash ? 0 : await hiddenCount({ taxpayer, account: id, to: period.to })
 
   return (
     <>
       <PageHeader title={`${code} ${name}: ${books.name}`} />
       <div className="mt-8 space-y-10">
+        <ClosedInto closed={books.closed} />
         <Text>
           {t('accounts.type')}: {t(`type.${type}`)}
           {is_cash && ` · ${t('accounts.isCash')}`} {archived && <Badge>{t('accounts.archived')}</Badge>}
@@ -81,9 +101,12 @@ export default async function AccountPage({ params, searchParams }: Props) {
 
         <section className="space-y-6">
           <PeriodForm {...period} />
-          {/* Its balance rests on everything before, so what is hidden is counted from the beginning. */}
-          {!is_cash && <Hidden count={await hiddenCount({ taxpayer, account: id, to: period.to })} />}
-          {lines.length === 0 && <Text>{t('journal.empty')}</Text>}
+          {stats && <StatBoxes stats={stats} />}
+          {!is_cash && lastPeriod && (
+            <HiddenBefore count={await hiddenCount({ taxpayer, account: id, to: lastPeriod.to })} />
+          )}
+          <Hidden count={hidden} />
+          {lines.length === 0 && hidden === 0 && <Text>{t('journal.empty')}</Text>}
           {lines.length > 0 && (
             <Table>
               <TableHead>
@@ -121,17 +144,17 @@ export default async function AccountPage({ params, searchParams }: Props) {
           <Pager {...period} page={page} more={more} />
         </section>
 
-        {(await can('books.account.edit', resourceOf(account))) && (
+        {!books.closed && (await can('books.account.edit', resourceOf(account))) && (
           <ChangeAccountForm
             action={changeAccount}
             taxpayer={taxpayer}
             account={{ id, code, name, ...(!is_cash && { flow }) }}
           />
         )}
-        {owner_user_id === user.id && (
+        {owner_user_id === user.id && (!books.closed || account.private) && (
           <PrivateForm action={setPrivate} taxpayer={taxpayer} account={id} isPrivate={account.private} />
         )}
-        {(await can('books.account.delete', resourceOf(account))) && (
+        {!books.closed && (await can('books.account.delete', resourceOf(account))) && (
           <RemoveAccountForm
             action={archived ? unarchiveAccount : removeAccount}
             taxpayer={taxpayer}
