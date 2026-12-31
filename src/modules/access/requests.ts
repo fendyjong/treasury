@@ -220,7 +220,7 @@ export type NewRequest = {
   detail?: RequestDetail
   once?: string
   asked: string[]
-  /** An admin's answer alone decides it, and with nobody asked it is done at once. The caller has asked `ableAdmins`. */
+  /** An admin's answer alone decides it, and with nobody asked it is done at once. The caller has asked `ableAdmins` or `requireServerAdmin`. */
   adminDecides?: boolean
 }
 

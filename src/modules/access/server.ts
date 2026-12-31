@@ -37,9 +37,7 @@ export async function everyone() {
   return households.map((household) => {
     const own = users
       .filter(({ household_id }) => household_id === household.id)
-      .map(({ id, name, username, role, state, serverAdmin }) => {
-        return { id, name, username, role, state, serverAdmin }
-      })
+      .map(({ id, name, username, role, state, serverAdmin }) => ({ id, name, username, role, state, serverAdmin }))
     const on = own.filter(({ state }) => state !== 'off')
     return { ...household, noAdmin: on.length > 0 && !on.some(({ role }) => role === 'admin'), users: own }
   })

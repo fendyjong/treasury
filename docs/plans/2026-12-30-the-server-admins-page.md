@@ -3,6 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: use pitcall:race
 > to implement this plan lap by lap. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Since amendments 7 to 9** the page resets nobody and overrules nothing: it removes an admin at once. Their line under Global Constraints holds where the text and the tasks below differ.
+
 **Goal:** A user with the mark of the server gets one page that shows every household and its users, and there starts a household for a newcomer, resets a sign-in at once and overrules an objection.
 
 **Architecture:** A column `users.server_admin`, which a command on the server sets and `requireServerAdmin` asks for. `src/modules/access/server.ts` holds what the page reads and does; an overruling is a request that nobody is asked about, so the steps of `user_off` and `role_take` do the work. The audit log's events `admin_reset` and `overruled` give the red bars above every page.
