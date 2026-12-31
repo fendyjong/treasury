@@ -24,8 +24,8 @@ export async function openBooks(_: Answer | null, form: FormData): Promise<Answe
   return guarded(async () => shown(await open(text(form, 'taxpayer'), text(form, 'currency'))))
 }
 
-/** The asset of a line: an id, a new one's fields as a JSON object, or empty for none; undefined without the field. */
-function assetIn(typed: string | undefined) {
+/** A hidden field of a line: a text such as an id, a JSON object, or empty for none; undefined without the field. */
+function fieldIn(typed: string | undefined) {
   if (!typed) return typed === undefined ? undefined : null
   if (!typed.startsWith('{')) return typed
   try {
@@ -44,30 +44,45 @@ async function afterSaving(taxpayer: string, entry: string, isNew: boolean): Pro
   return shown({ ok: true })
 }
 
+/** The entry that the journal form holds. */
+function entryFields(form: FormData): entries.EntryFields {
+  // The fields of a line stand in the same order under each name.
+  const [debit, credit, memo, position, asset, foreign] = [
+    'debit',
+    'credit',
+    'memo',
+    'position',
+    'asset',
+    'foreign',
+  ].map((name) => texts(form, name))
+  return {
+    taxpayer: text(form, 'taxpayer'),
+    ...(form.has('entry') && { entry: text(form, 'entry'), version: Number(text(form, 'version')) }),
+    date: text(form, 'date'),
+    description: text(form, 'description'),
+    lines: texts(form, 'account').map((account, index) => ({
+      account,
+      debit: debit[index] ?? '',
+      credit: credit[index] ?? '',
+      memo: memo[index] ?? '',
+      position: position[index] ? Number(position[index]) : null,
+      asset: fieldIn(asset[index]),
+      foreign: fieldIn(foreign[index]),
+    })),
+  }
+}
+
 export async function saveEntry(_: Answer | null, form: FormData): Promise<Answer> {
   return guarded(async () => {
-    const taxpayer = text(form, 'taxpayer')
-    const isNew = !form.has('entry')
-    // The fields of a line stand in the same order under each name.
-    const [debit, credit, memo, position, asset] = ['debit', 'credit', 'memo', 'position', 'asset'].map((name) =>
-      texts(form, name)
-    )
-    const answer = await entries.saveEntry({
-      taxpayer,
-      ...(!isNew && { entry: text(form, 'entry'), version: Number(text(form, 'version')) }),
-      date: text(form, 'date'),
-      description: text(form, 'description'),
-      lines: texts(form, 'account').map((account, index) => ({
-        account,
-        debit: debit[index] ?? '',
-        credit: credit[index] ?? '',
-        memo: memo[index] ?? '',
-        position: position[index] ? Number(position[index]) : null,
-        asset: assetIn(asset[index]),
-      })),
-    })
-    return answer.ok ? afterSaving(taxpayer, answer.entry, isNew) : answer
+    const fields = entryFields(form)
+    const answer = await entries.saveEntry(fields)
+    return answer.ok ? afterSaving(fields.taxpayer, answer.entry, fields.entry === undefined) : answer
   })
+}
+
+/** What the money in another currency on the form is worth. It stores nothing; only the button of the form sends to it. */
+export async function workOutEntry(_: Answer | null, form: FormData): Promise<entries.WorkedOut> {
+  return guarded(() => entries.workOut(entryFields(form)))
 }
 
 export async function cancelEntry(_: Answer | null, form: FormData): Promise<Answer> {

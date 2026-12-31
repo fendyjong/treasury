@@ -3,9 +3,20 @@ import { Kysely, PostgresDialect, sql } from 'kysely'
 import { Pool } from 'pg'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { addAccount, removeAccount } from './accounts'
-import { saveEntry } from './entries'
+import { cancelEntry, saveEntry } from './entries'
 import { lockBooks, openBooks } from './ledger'
-import { accountId, carry, fieldsOf, openBooksOfKeeper, openSecond } from './test-support'
+import {
+  accountId,
+  addForeignCash,
+  buy,
+  carry,
+  enterForeign,
+  fieldsOf,
+  foreignFields,
+  openBooksOfKeeper,
+  openSecond,
+  out,
+} from './test-support'
 
 // Two connections: a permission asked while the books are locked would wait for one that never comes free.
 vi.mock('@/db/client', () => {
@@ -166,4 +177,42 @@ test('the lock keeps a second holder out, and not a look at whether the books na
     await expect(lock('no key update')).rejects.toThrow('could not obtain lock')
     await expect(lock('share')).rejects.toThrow('could not obtain lock')
   })
+})
+
+test('of two entries saved at once that use the same purchase one is stored', async () => {
+  await addForeignCash(taxpayer, keeper)
+  await enterForeign(taxpayer, '2026-01-05', [buy('1010', '100', '14000'), ['1000', -1400000]])
+  const fields = await foreignFields(taxpayer, '2026-03-01', [out('1010', '60', '840000'), ['5000', 840000]])
+  const answers = await Promise.all([saveEntry(fields), saveEntry(fields)])
+  expect(answers.filter(({ ok }) => ok)).toHaveLength(1)
+  expect(answers).toContainEqual({ ok: false, error: 'entry.foreignShort' })
+  expect(await numbers()).toEqual([1, 2])
+})
+
+test('a purchase cancelled while it is used is kept, or the entry that uses it is refused', async () => {
+  await addForeignCash(taxpayer, keeper)
+  const bought = await enterForeign(taxpayer, '2026-01-05', [buy('1010', '100', '14000'), ['1000', -1400000]])
+  const fields = await foreignFields(taxpayer, '2026-03-01', [out('1010', '60', '840000'), ['5000', 840000]])
+  const [cancelled, saved] = await Promise.all([cancelEntry(taxpayer, bought, 1), saveEntry(fields)])
+  expect([cancelled.ok, saved.ok].toSorted()).toEqual([false, true])
+  expect([cancelled, saved]).toContainEqual(
+    cancelled.ok
+      ? { ok: false, error: 'entry.foreignShort' }
+      : { ok: false, error: 'entry.foreignUsed', values: { number: '2' } }
+  )
+})
+
+test('an account that loses its currency while foreign money is saved on it takes none', async () => {
+  const id = await addForeignCash(taxpayer, keeper)
+  const fields = await foreignFields(taxpayer, '2026-01-05', [buy('1010', '100', '14000'), ['1000', -1400000]])
+  const { saving } = await db.transaction().execute(async (trx) => {
+    await lockBooks(trx, taxpayer)
+    const saving = saveEntry(fields)
+    const isWaiting = sql`select from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`
+    await vi.waitUntil(async () => (await isWaiting.execute(trx)).rows.length > 0, 5000)
+    await trx.updateTable('books_accounts').set({ currency: null }).where('id', '=', id).execute()
+    return { saving }
+  })
+  expect(await saving).toEqual({ ok: false, error: 'entry.foreignInvalid' })
+  expect(await numbers()).toEqual([])
 })

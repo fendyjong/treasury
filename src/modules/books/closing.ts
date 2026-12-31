@@ -91,12 +91,18 @@ export async function toCarry(on: Reader, taxpayer: string, day: string) {
 const lineOf = (
   account_id: string,
   amount: string,
-  asset_id: string | null = null,
-  memo: string | null = null
-): Line =>
-  amount.startsWith('-')
-    ? { account_id, debit: '0.00', credit: amount.slice(1), memo, asset_id }
-    : { account_id, debit: amount, credit: '0.00', memo, asset_id }
+  more: Partial<Omit<Line, 'account_id' | 'debit' | 'credit'>> = {}
+): Line => ({
+  account_id,
+  debit: amount.startsWith('-') ? '0.00' : amount,
+  credit: amount.startsWith('-') ? amount.slice(1) : '0.00',
+  memo: null,
+  asset_id: null,
+  foreign_amount: null,
+  rate: null,
+  bought_on: null,
+  ...more,
+})
 
 export type Closing = {
   from: string
@@ -157,7 +163,7 @@ export async function carryOver(trx: Transaction<DB>, closing: Closing): Promise
       description: t('carriedOut'),
       carried: true,
       lines: [
-        ...taken.map(({ account, amount, asset }) => lineOf(account.id, minus('0', amount), asset)),
+        ...taken.map(({ account, amount, asset }) => lineOf(account.id, minus('0', amount), { asset_id: asset })),
         // A profit stands on the credit side, so it is taken out as a debit.
         ...(hasResult ? [lineOf(equity!.id, held.result)] : []),
       ],
@@ -171,7 +177,7 @@ export async function carryOver(trx: Transaction<DB>, closing: Closing): Promise
       carried: true,
       lines: [
         ...taken.map(({ account: { code, name }, into, amount, asset }) =>
-          lineOf(into, amount, asset && known.has(asset) ? asset : null, `${code} ${name}`)
+          lineOf(into, amount, { asset_id: asset && known.has(asset) ? asset : null, memo: `${code} ${name}` })
         ),
         ...(forResult ? [lineOf(forResult, minus('0', held.result))] : []),
       ],
