@@ -24,6 +24,7 @@
 - A refusal comes before the first write.
 - Every query gives a rate as `trim_scale(rate)::text` and a day as `::text`.
 - Books, reports and totals stay in the currency of the books. No total in a foreign currency in the tax file.
+- A line on a cash account, foreign or not, is never the button's own: `fillIn` does not take it back, fill it in or remove it, whatever filled it before its account was changed. (Ruled after the review of Task 4, whose code below lacked it.)
 - Nothing in `src/modules/access` changes: #114 races there.
 - No API: reads in server components, writes through server actions. `workOutEntry` stores nothing and only the form sends to it.
 - Texts come in id, en and zh, exactly as Task 1 has them. No component holds a literal text.
