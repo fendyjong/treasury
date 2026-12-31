@@ -470,7 +470,8 @@ test('a keeper who moves away with the books meanwhile is not given an account i
   await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', keeper).execute()
   const household_id = await addHousehold()
   await signInAs(await addAbleUser(household))
-  const answer = await giveWhile(id, keeper, 'to', async (trx) => {
+  // The move is stored before the new owner is looked up.
+  const answer = await giveWhile(id, keeper, 'books', async (trx) => {
     await trx.updateTable('users').set({ household_id }).where('id', '=', keeper).execute()
     await trx.updateTable('taxpayers').set({ household_id }).where('id', '=', taxpayer).execute()
   })
