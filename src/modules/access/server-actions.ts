@@ -16,15 +16,11 @@ export async function startHouseholdFor(_: unknown, form: FormData): Promise<Cod
   })
 }
 
-export async function resetNow(_: unknown, form: FormData): Promise<Code> {
-  return acted(async () => ({ ok: true, code: await server.resetNow(text(form, 'user')) }))
-}
-
-export async function overrule(_: unknown, form: FormData): Promise<{ ok: true; done: true } | Refusing> {
+export async function removeAdmin(_: unknown, form: FormData): Promise<{ ok: true; done: true } | Refusing> {
   return acted(async () => {
     const what = text(form, 'what')
     if (what !== 'off' && what !== 'take') throw new AccessDenied('no such step')
-    await server.overrule(text(form, 'user'), what)
+    await server.removeAdmin(text(form, 'user'), what)
     return { ok: true, done: true }
   })
 }

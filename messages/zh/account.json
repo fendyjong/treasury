@@ -15,9 +15,7 @@
     "codeWrong": "代码错误。请直接向本人询问。",
     "code": "对方告诉您的代码",
     "notice": "有人从其他设备申请登录您的账户。如非本人，请立即终止。",
-    "stop": "终止",
-    "byServer": "您的登录已于 {date} 由 {by} 重置。如果这不是您的要求，请告知您家庭的成员。",
-    "byServerOf": "{name} 的登录已于 {date} 由 {by} 重置。"
+    "stop": "终止"
   },
   "resetRequest": "{person}（{username}）无法登录。请与本人联系，然后输入其告知的代码。",
   "account": {

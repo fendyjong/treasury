@@ -40,17 +40,15 @@ export async function Notices() {
           {t('requests.roleNotice')}
         </NoticeBar>
       )}
-      {served.map(({ kind, name, by, at: date, own }, index) =>
-        kind === 'admin_reset' ? (
-          <NoticeBar key={index} href="/account" red>
-            {own ? account('reset.byServer', { by, date }) : account('reset.byServerOf', { name, by, date })}
-          </NoticeBar>
-        ) : (
-          <NoticeBar key={index} href="/households/people" red>
-            {own ? t('requests.overruled', { by, date }) : t('requests.overruledOf', { name, by, date })}
-          </NoticeBar>
-        )
-      )}
+      {served.map(({ kind, name, by, at: date, own }, index) => (
+        <NoticeBar key={index} href="/households/people" red>
+          {kind === 'user_off'
+            ? t('users.offBy', { name, by, date })
+            : own
+              ? t('role.takenBy', { by, date })
+              : t('role.takenByOf', { name, by, date })}
+        </NoticeBar>
+      ))}
       {admins.map(({ name, own }, index) => (
         <NoticeBar key={index} href="/households/people">
           {own ? t('role.nowAdmin') : t('role.nowAdminOf', { name })}

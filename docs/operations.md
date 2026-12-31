@@ -74,11 +74,10 @@ A server admin is a user like any other, with one more page, "Server". It shows 
 books, documents or assets. There a server admin
 
 - starts a household for somebody who is in none yet, and tells its first user the setup code;
-- resets a sign-in at once, but not their own, nor that of another server admin;
-- overrules an admin of another household who stopped a step by objecting to it.
+- takes the admin role from a household's admin, or switches that admin off, at once.
 
-Every user of the household concerned sees a reset and an overruling above every page for 30 days, and all of it is in the
-audit log. This command gives the page to a user, and with `--off` at its end takes it away again:
+Every user of the household concerned sees such a step above every page for 30 days, and all of it is in the audit log. This
+command gives the page to a user, and with `--off` at its end takes it away again:
 
 ```bash
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts server-admin --username <user name>
@@ -149,18 +148,16 @@ with them and make a new one. Then the user signs in to treasury on another devi
 
 When the authenticator was on the lost phone, their sign-in has to be reset. They ask for that themselves on the page
 `/sign-in/reset`. An admin of their household approves it; for an admin, and where no admin can act, the people related to
-them do. Then it can be used after 7 days. In an urgent case a server admin resets it at once on the page "Server". The page
-resets neither the server admin's own sign-in nor that of another server admin. For those, and when no server admin can sign
-in, this command does the same: it prints a new setup code, and ends every sign-in of that user and every reset of theirs
-that waits:
+them do. Then it can be used after 7 days. In an urgent case this prints a new setup code at once, and ends every sign-in of
+that user and every reset of theirs that waits:
 
 ```bash
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts reset --username <user name>
 ```
 
-It asks nobody, works for every user who is not switched off, and no page tells anybody of it. Whoever holds the code gets
-that user's sign-in, so use it only when the person asks you themselves in a way you can be sure of, face to face or by a
-voice you know, and tell them the code the same way.
+It asks nobody and works for every user who is not switched off. Whoever holds the code gets that user's sign-in, so use it
+only when the person asks you themselves in a way you can be sure of, face to face or by a voice you know, and tell them the
+code the same way. It is also the way for a newcomer whose first setup code ran out.
 
 **The page cannot be reached and Tailscale's volume or key is lost.** Nothing of treasury is lost. In this order:
 

@@ -13,12 +13,11 @@
     "off": "Switched off",
     "new": "Not set up yet"
   },
-  "reset": "Reset the sign-in",
-  "resetConfirm": "The password and authenticator of {name} are removed now and all their sessions end. You get a setup code to tell the person yourself.",
   "codeOnce": "Code for {name}: {code}. It is shown once and lasts 7 days. Tell it to the person yourself.",
   "switchOff": "Switch this admin off",
   "takeRole": "Take the admin role away",
-  "overruleConfirm": "{name} objected to this step. You overrule the objection: it takes effect now.",
+  "offConfirm": "{name} can no longer sign in from now on, and their successor takes over what they keep. Their household is told.",
+  "takeConfirm": "The admin role of {name} is taken away now; {name} becomes a member who manages. Their household is told.",
   "start": {
     "title": "A new household",
     "hint": "For somebody who is in no household yet. Its first user becomes its admin.",

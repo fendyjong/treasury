@@ -77,29 +77,22 @@ export async function resetsToAnswer() {
 }
 
 /**
- * What server admins did in the last 30 days to the signed-in user or in their household, newest first. The command on the
- * server has no actor and is not told. Somebody who is deleted has their name from the event, or from the request of an
- * overruling.
+ * The admins whom a server admin removed in the last 30 days, for the person and their household, newest first. Whoever was
+ * deleted by it has their name from the request, which keeps the server admin from being deleted.
  */
 export async function byServer() {
   const { id, householdId } = await requireUser()
   const rows = await db
     .selectFrom('access_events')
-    .leftJoin('users as actor', 'actor.id', 'actor_user_id')
-    .leftJoin('users as subject', 'subject.id', 'access_events.subject_user_id')
-    .leftJoin('access_requests', (join) =>
+    .innerJoin('users as actor', 'actor.id', 'actor_user_id')
+    .innerJoin('access_requests', (join) =>
       join.on(sql`access_requests.id`, '=', sql`(access_events.detail ->> 'request')::uuid`)
     )
-    .select(['at', 'access_events.subject_user_id'])
-    .select(sql<'admin_reset' | 'overruled'>`access_events.kind`.as('kind'))
-    .select(sql<string>`coalesce(actor.display_name, access_events.detail ->> 'by')`.as('by'))
-    .select(
-      sql<string>`coalesce(subject.display_name, access_requests.detail ->> 'person', access_events.detail ->> 'person')`.as(
-        'name'
-      )
-    )
-    .where('access_events.kind', 'in', ['admin_reset', 'overruled'])
-    .where('actor_user_id', 'is not', null)
+    .leftJoin('users as subject', 'subject.id', 'access_events.subject_user_id')
+    .select(['at', 'access_events.subject_user_id', 'actor.display_name as by'])
+    .select(sql<'user_off' | 'role_take'>`access_requests.kind`.as('kind'))
+    .select(sql<string>`coalesce(subject.display_name, access_requests.detail ->> 'person')`.as('name'))
+    .where('access_events.kind', '=', 'admin_removed')
     .where('at', '>', sql<Date>`now() - interval '30 days'`)
     .where((eb) =>
       eb.or([

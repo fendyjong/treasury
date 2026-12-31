@@ -9,7 +9,9 @@
     "of": "{name} 的角色",
     "lastAdmin": "家庭至少需要一名管理员。请先将其他人设为管理员。",
     "nowAdmin": "您现在是您家庭的管理员：该家庭已没有管理员，而在可以担任此职的成员中，您在其中时间最长。",
-    "nowAdminOf": "{name} 现在是您家庭的管理员：该家庭已没有管理员，而在可以担任此职的成员中，{name} 在其中时间最长。"
+    "nowAdminOf": "{name} 现在是您家庭的管理员：该家庭已没有管理员，而在可以担任此职的成员中，{name} 在其中时间最长。",
+    "takenBy": "{by} 已于 {date} 撤销了您的管理员角色。",
+    "takenByOf": "{by} 已于 {date} 撤销了 {name} 的管理员角色。"
   },
   "users": {
     "add": "添加用户",
@@ -35,7 +37,8 @@
     "kept": "您管理的纳税人",
     "access": "访问权限",
     "makeCode": "生成设置代码",
-    "codeOnce": "{name} 的代码：{code}。仅显示一次，有效期 7 天。请当面告知本人。"
+    "codeOnce": "{name} 的代码：{code}。仅显示一次，有效期 7 天。请当面告知本人。",
+    "offBy": "{by} 已于 {date} 停用了 {name}。"
   },
   "successor": {
     "title": "您的继任者",
@@ -68,9 +71,7 @@
     "nobody": "目前没有人可以批准此事。",
     "notice": "有 {count} 个请求等待您的答复。",
     "offNotice": "有人请求停用您的账户。",
-    "roleNotice": "有人请求撤销您的管理员角色。",
-    "overruled": "{by} 已于 {date} 否决了您的反对。",
-    "overruledOf": "{by} 已于 {date} 否决了 {name} 的反对。"
+    "roleNotice": "有人请求撤销您的管理员角色。"
   },
   "kinds": {
     "user_add": "{proposer} 想将 {person}（{username}）加入 {household}。",

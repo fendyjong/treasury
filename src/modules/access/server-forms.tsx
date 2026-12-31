@@ -11,7 +11,7 @@ import { PendingButton } from '@/components/ui/pending-button'
 import { useTranslations } from 'next-intl'
 import { useEffect, useRef, useState } from 'react'
 import { PeopleAnswerText, usePeopleForm, type PeopleAction, type PeopleAnswer } from './people-form'
-import { overrule, resetNow, startHouseholdFor } from './server-actions'
+import { removeAdmin, startHouseholdFor } from './server-actions'
 
 export function StartForm({ countries }: { countries: { code: string; name: string }[] }) {
   const t = useTranslations('server')
@@ -58,7 +58,7 @@ export function StartForm({ countries }: { countries: { code: string; name: stri
   )
 }
 
-type UserProps = { id: string; name: string; may: { reset: boolean; switchOff: boolean; takeRole: boolean } }
+type UserProps = { id: string; name: string; may: { switchOff: boolean; takeRole: boolean } }
 
 /** The buttons of one user, and what the newest of them answered: it stays while the answer changes the buttons. */
 export function UserForms({ id, name, may }: UserProps) {
@@ -73,41 +73,25 @@ export function UserForms({ id, name, may }: UserProps) {
   return (
     <div className="space-y-2 whitespace-normal">
       <div className="flex flex-wrap gap-2 empty:hidden">
-        {may.reset && (
-          <AskFirst {...about} action={resetNow} button={t('reset')} question={t('resetConfirm', { name })} />
-        )}
         {may.switchOff && (
-          <AskFirst
-            {...about}
-            action={overrule}
-            what="off"
-            button={t('switchOff')}
-            question={t('overruleConfirm', { name })}
-          />
+          <AskFirst {...about} what="off" button={t('switchOff')} question={t('offConfirm', { name })} />
         )}
         {may.takeRole && (
-          <AskFirst
-            {...about}
-            action={overrule}
-            what="take"
-            button={t('takeRole')}
-            question={t('overruleConfirm', { name })}
-          />
+          <AskFirst {...about} what="take" button={t('takeRole')} question={t('takeConfirm', { name })} />
         )}
       </div>
       <FormError text={refusal && (refusal === 'denied' ? access(refusal) : people(refusal))} />
       <div ref={place} role="status" tabIndex={-1} className="empty:hidden">
-        {answer?.ok && <Text>{answer.code ? t('codeOnce', { name, code: answer.code }) : t('done')}</Text>}
+        {answer?.ok && <Text>{t('done')}</Text>}
       </div>
     </div>
   )
 }
 
 type AskProps = {
-  action: PeopleAction
   user: string
   name: string
-  what?: 'off' | 'take'
+  what: 'off' | 'take'
   button: string
   question: string
   told: (answer: PeopleAnswer) => void
@@ -155,16 +139,16 @@ function AskFirst({ button, question, told, place, ...form }: AskProps) {
   )
 }
 
-type QuestionProps = Pick<AskProps, 'action' | 'user' | 'what' | 'question' | 'told'> & { cancel: () => void }
+type QuestionProps = Pick<AskProps, 'user' | 'what' | 'question' | 'told'> & { cancel: () => void }
 
-function Question({ action, user, what, question, told, cancel }: QuestionProps) {
+function Question({ user, what, question, told, cancel }: QuestionProps) {
   const t = useTranslations('server')
-  const { submit, pending } = usePeopleForm(action, undefined, told)
+  const { submit, pending } = usePeopleForm(removeAdmin, undefined, told)
 
   return (
     <form action={submit}>
       <input type="hidden" name="user" value={user} />
-      {what && <input type="hidden" name="what" value={what} />}
+      <input type="hidden" name="what" value={what} />
       <AlertTitle>{question}</AlertTitle>
       <AlertActions>
         <Button type="button" plain onClick={cancel}>

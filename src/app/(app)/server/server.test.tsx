@@ -1,8 +1,6 @@
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
 import { loadMessages } from '@/i18n/messages'
-import { proposeRoleTake, proposeSwitch } from '@/modules/access/request-kinds'
-import { object } from '@/modules/access/requests'
 import { addAbleUser, addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { NextIntlClientProvider } from 'next-intl'
 import { readFile } from 'node:fs/promises'
@@ -88,48 +86,26 @@ test('each household has its table, with where it comes from and whether it has 
   expect(section(await html(), 'Rumah Contoh')).toContain('No admin')
 })
 
-test('each button stands only in the rows it is for', async () => {
-  await addUser(household, { username: 'baru' })
+test('the buttons stand only in the rows of admins whom a server admin may remove', async () => {
+  await addUser(household, { username: 'baru', display_name: 'Tuti Contoh' })
   await addUser(household, { username: 'pergi', switched_off_at: new Date() })
-  await addAbleUser(household, { username: 'lain', server_admin: true })
-  await addAbleUser(own, { username: 'mira', role: 'reader' })
-  const before = await html()
-  expect(buttons(before, 'budi')).toEqual(['Reset the sign-in: Budi Contoh'])
-  for (const username of ['baru', 'mira'])
-    expect(buttons(before, username)).toEqual([expect.stringMatching(/^Reset the sign-in: /)])
-  for (const username of ['ani', 'pergi', 'lain']) expect([username, buttons(before, username)]).toEqual([username, []])
-
-  const objectTo = async (propose: () => Promise<unknown>) => {
-    await signInAs(joko)
-    await propose()
-    await signInAs(budi)
-    const open = db.selectFrom('access_requests').select('id').where('closed_at', 'is', null)
-    await object((await open.executeTakeFirstOrThrow()).id)
-    await signInAs(ani)
-  }
-  await objectTo(() => proposeSwitch('budi', 'off'))
-  expect(buttons(await html(), 'budi')).toEqual([
-    'Reset the sign-in: Budi Contoh',
-    'Switch this admin off: Budi Contoh',
-  ])
-  await objectTo(() => proposeRoleTake('budi'))
-  expect(buttons(await html(), 'budi')).toEqual([
-    'Reset the sign-in: Budi Contoh',
-    'Switch this admin off: Budi Contoh',
-    'Take the admin role away: Budi Contoh',
-  ])
-
-  // No overruling of one who cannot sign in, nor of a member, nor in the server admin's own household.
-  await db.updateTable('users').set({ password_hash: null }).where('id', '=', budi).execute()
-  expect(buttons(await html(), 'budi')).toEqual(['Reset the sign-in: Budi Contoh'])
-  await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', budi).execute()
-  await db.updateTable('users').set({ role: 'manager' }).where('id', '=', budi).execute()
-  expect(buttons(await html(), 'budi')).toHaveLength(1)
-  await db.updateTable('users').set({ role: 'admin' }).where('id', '=', budi).execute()
-  await db.updateTable('users').set({ household_id: household }).where('id', '=', ani).execute()
-  // Proposed by somebody who is of another household now, so only the subject stands in the way.
-  await db.updateTable('users').set({ household_id: own }).where('id', '=', joko).execute()
-  expect(buttons(await html(), 'budi')).toEqual(['Reset the sign-in: Budi Contoh'])
+  await addAbleUser(household, { username: 'lain', display_name: 'Lina Contoh', server_admin: true })
+  await addAbleUser(own, { username: 'mira', display_name: 'Mira Contoh' })
+  await addAbleUser(own, { username: 'wati', role: 'reader' })
+  const page = await html()
+  const both = (name: string) => [`Switch this admin off: ${name}`, `Take the admin role away: ${name}`]
+  for (const [username, expected] of [
+    ['budi', both('Budi Contoh')],
+    // Also one who cannot sign in, and one of the server admin's own household.
+    ['baru', both('Tuti Contoh')],
+    ['mira', both('Mira Contoh')],
+    ['lain', ['Take the admin role away: Lina Contoh']],
+    ['ani', []],
+    ['joko', []],
+    ['wati', []],
+    ['pergi', []],
+  ] as const)
+    expect([username, buttons(page, username)]).toEqual([username, expected])
 })
 
 test('the page and what it reads import nothing of books, documents or assets', async () => {

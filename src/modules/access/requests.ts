@@ -69,12 +69,11 @@ type PeopleEvent = {
     | 'taken_over'
     | 'setup_code_made'
     | 'role_set'
-    | 'admin_reset'
-    | 'overruled'
+    | 'admin_removed'
   /** Null when nobody did it: time, or a household without an admin. */
   actor: string | null
   subject?: string | null
-  /** Ids only, never a name or a code; `admin_reset` alone holds the two display names, for its notice. */
+  /** Ids only: never a name or a code. */
   detail?: JsonObject
 }
 

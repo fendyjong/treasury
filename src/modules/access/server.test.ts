@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AccessDenied } from './check'
 import { byServer } from './people-data'
 import { proposeRoleTake, proposeSwitch } from './request-kinds'
-import { object } from './requests'
-import { everyone, overrule, resetNow, startFor } from './server'
+import { settle } from './requests'
+import { everyone, removeAdmin, startFor } from './server'
 import * as actions from './server-actions'
 import { finishSetup } from './sign-in'
 import {
@@ -73,31 +73,9 @@ const finish = (username: string, setupCode: string) => {
   return finishSetup(null, form)
 }
 
-/**
- * A step against a user which the proposer asked for and the user stopped so many days ago. `gone`: the proposer was
- * switched off in between. Ani is signed in after it.
- */
-async function objected(subject: string, what: 'off' | 'take', { proposer = joko, days = 0, gone = false } = {}) {
-  const { username } = (await user(subject))!
-  await signInAs(proposer)
-  await (what === 'off' ? proposeSwitch(username, 'off') : proposeRoleTake(username))
-  if (gone) await change(proposer, { switched_off_at: new Date() })
-  await signInAs(subject)
-  const { id } = (await requests()).find(({ closed_at }) => !closed_at)!
-  await object(id)
-  await db
-    .updateTable('access_requests')
-    .set({ closed_at: sql`closed_at - ${days} * interval '1 day'` })
-    .where('id', '=', id)
-    .execute()
-  await signInAs(ani)
-}
-
 const newHousehold = { household: ' Rumah Baru ', country: 'ID', username: ' TUTI ', displayName: ' Tuti Contoh ' }
 
 test('without the mark nothing works, whoever asks, and nothing changes', async () => {
-  await objected(budi, 'off')
-  await objected(budi, 'take')
   await change(ani, { server_admin: false })
   const off = await addAbleUser(household, { server_admin: true, switched_off_at: new Date() })
   const state = async () => [
@@ -109,9 +87,8 @@ test('without the mark nothing works, whoever asks, and nothing changes', async 
   const calls = () => [
     () => everyone(),
     () => startFor(newHousehold),
-    () => resetNow(budi),
-    () => overrule(budi, 'off'),
-    () => overrule(budi, 'take'),
+    () => removeAdmin(budi, 'off'),
+    () => removeAdmin(budi, 'take'),
   ]
   // The former server admin, an admin of a household, a member of it.
   for (const who of [ani, siti, joko]) {
@@ -136,23 +113,20 @@ describe('the actions', () => {
   const code = expect.stringMatching(/^\w{4}-\w{4}-\w{4}$/)
 
   test('each does its step, and gives a refusal as its key', async () => {
-    await objected(budi, 'take')
     expect(await actions.startHouseholdFor(null, formOf({ ...newHousehold }))).toEqual({ ok: true, code })
     expect(await actions.startHouseholdFor(null, formOf({ ...newHousehold }))).toEqual(refused('users.usernameTaken'))
-    expect(await actions.overrule(null, formOf({ user: budi, what: 'on' }))).toEqual(refused('denied'))
-    expect(await actions.overrule(null, formOf({ user: budi, what: 'take' }))).toEqual({ ok: true, done: true })
-    expect(await actions.resetNow(null, formOf({ user: budi }))).toEqual({ ok: true, code })
+    expect(await actions.removeAdmin(null, formOf({ user: budi, what: 'on' }))).toEqual(refused('denied'))
+    expect(await actions.removeAdmin(null, formOf({ user: budi, what: 'take' }))).toEqual({ ok: true, done: true })
+    expect((await user(budi))!.role).toBe('manager')
     const empty = new FormData()
-    for (const action of [actions.startHouseholdFor, actions.resetNow, actions.overrule])
+    for (const action of [actions.startHouseholdFor, actions.removeAdmin])
       expect(await action(null, empty)).toEqual(refused('denied'))
   })
 
   test('each is denied to an admin without the mark', async () => {
-    await objected(budi, 'off')
     await signInAs(siti)
     expect(await actions.startHouseholdFor(null, formOf({ ...newHousehold }))).toEqual(refused('denied'))
-    expect(await actions.resetNow(null, formOf({ user: budi }))).toEqual(refused('denied'))
-    expect(await actions.overrule(null, formOf({ user: budi, what: 'off' }))).toEqual(refused('denied'))
+    expect(await actions.removeAdmin(null, formOf({ user: budi, what: 'off' }))).toEqual(refused('denied'))
   })
 })
 
@@ -161,7 +135,7 @@ test('everyone gives each household by name with its users, their role and state
   await db.updateTable('households').set({ name: 'Rumah Kosong' }).where('id', '=', child).execute()
   await addUser(household, { username: 'baru', display_name: 'Tuti Contoh', role: 'reader' })
   await addUser(household, { username: 'pergi', display_name: 'Wati Contoh', switched_off_at: new Date() })
-  const plain = { role: 'admin', state: 'on', serverAdmin: false, objected: [] }
+  const plain = { role: 'admin', state: 'on', serverAdmin: false }
   expect(
     (await everyone()).map(({ users, ...one }) => ({ ...one, users: users.map(({ username }) => username) }))
   ).toEqual([
@@ -199,26 +173,6 @@ test('everyone gives each household by name with its users, their role and state
   expect(await noAdmin()).toBe(false)
   await db.updateTable('users').set({ switched_off_at: new Date() }).where('household_id', '=', household).execute()
   expect(await noAdmin()).toBe(false)
-})
-
-test('everyone names the steps a user objected to, until 60 days have passed or the step is done', async () => {
-  const of = async (id: string) =>
-    (await everyone()).flatMap(({ users }) => users).find((one) => one.id === id)!.objected
-  await objected(budi, 'off')
-  expect(await of(budi)).toEqual(['user_off'])
-  await objected(budi, 'take', { days: 59 })
-  expect((await of(budi)).sort()).toEqual(['role_take', 'user_off'])
-  expect(await of(siti)).toEqual([])
-  await db
-    .updateTable('access_requests')
-    .set({ closed_at: sql`now() - interval '61 days'` })
-    .where('kind', '=', 'role_take')
-    .execute()
-  expect(await of(budi)).toEqual(['user_off'])
-
-  await addTaxpayerOf(budi, household)
-  await overrule(budi, 'off')
-  expect(await of(budi)).toEqual([])
 })
 
 test('a household for a newcomer comes from none, and its first user is its admin and sets up with the code', async () => {
@@ -261,82 +215,20 @@ test('no household is started with a bad name, a taken user name or another coun
   expect(await db.selectFrom('households').select('id').execute()).toHaveLength(before.length + 1)
 })
 
-test('a reset clears the sign-in, ends the sessions and the resets, and gives a code that sets the user up', async () => {
-  await change(budi, { totp_secret: Buffer.from('x'), totp_last_step: 1 })
-  await signInAs(budi)
-  await db.insertInto('sign_in_attempts').values({ user_id: budi, address: 'unknown', attempts: 5 }).execute()
-  const { id: request_id } = await db
-    .insertInto('access_requests')
-    .values({ kind: 'sign_in_reset', subject_user_id: budi })
-    .returning('id')
-    .executeTakeFirstOrThrow()
-  await db
-    .insertInto('access_resets')
-    .values({ request_id, token_hash: randomBytes(32), code_hash: randomBytes(32) })
-    .execute()
-
-  await signInAs(ani)
-  const code = await resetNow(budi)
-  expect(await user(budi)).toMatchObject({
-    password_hash: null,
-    totp_secret: null,
-    totp_last_step: null,
-    household_id: household,
-    role: 'admin',
-  })
-  expect(await db.selectFrom('sessions').select('id').where('user_id', '=', budi).execute()).toEqual([])
-  expect(await db.selectFrom('sign_in_attempts').selectAll().execute()).toEqual([])
-  expect(await requests()).toMatchObject([{ id: request_id, outcome: 'lapsed' }])
-  expect((await db.selectFrom('access_resets').select('ended_at').executeTakeFirstOrThrow()).ended_at).not.toBeNull()
-  expect(await events('admin_reset')).toEqual([
-    ['admin_reset', ani, budi, { household, person: 'Budi Contoh', by: 'Ani Contoh' }],
-  ])
-  expect(JSON.stringify(await db.selectFrom('access_events').selectAll().execute())).not.toContain(code)
-  await expect(finish('budi', code)).rejects.toThrow('redirect to /')
-})
-
-test('a new code for a user who never set up is a reset like any other', async () => {
-  const baru = await addUser(household, { username: 'baru', display_name: 'Tuti Contoh', added_by: budi })
-  const code = await resetNow(baru)
-  expect(await events('admin_reset')).toEqual([
-    ['admin_reset', ani, baru, { household, person: 'Tuti Contoh', by: 'Ani Contoh' }],
-  ])
-  await signInAs(budi)
-  expect(await byServer()).toHaveLength(1)
-  await expect(finish('baru', code)).rejects.toThrow('redirect to /')
-})
-
-test('a reset in the own household works too, also by one who may only read there, and is told to the others', async () => {
+test("the admin role is taken at once, by a request that is made and closed, also in the server admin's own household", async () => {
+  // Without a role of admin herself: the mark is enough.
   await change(ani, { role: 'reader' })
   const mira = await addAbleUser(elsewhere, { username: 'mira', display_name: 'Mira Contoh' })
-  const wati = await addAbleUser(elsewhere)
-  const code = await resetNow(mira)
-  expect(await events('admin_reset')).toEqual([
-    ['admin_reset', ani, mira, { household: elsewhere, person: 'Mira Contoh', by: 'Ani Contoh' }],
-  ])
-  await signInAs(wati)
-  expect(await byServer()).toMatchObject([{ kind: 'admin_reset', name: 'Mira Contoh', by: 'Ani Contoh', own: false }])
-  await expect(finish('mira', code)).rejects.toThrow('redirect to /')
-})
-
-test('nobody resets themself, another server admin, or one who is switched off', async () => {
-  const other = await addAbleUser(household, { server_admin: true })
-  await change(siti, { switched_off_at: new Date() })
-  const before = await db.selectFrom('users').selectAll().orderBy('id').execute()
-  for (const id of [ani, ani.toUpperCase(), other, siti, randomUUID(), 'x'])
-    await expect(resetNow(id)).rejects.toThrow(AccessDenied)
-  expect(await db.selectFrom('users').selectAll().orderBy('id').execute()).toEqual(before)
-  expect(await events('admin_reset')).toEqual([])
-})
-
-test('an overruling takes the admin role at once, by a request that is made and closed', async () => {
-  await objected(budi, 'take')
-  await overrule(budi, 'take')
-  expect(await user(budi)).toMatchObject({ role: 'manager', switched_off_at: null })
+  for (const [id, where] of [
+    [budi, household],
+    [mira, elsewhere],
+  ]) {
+    await removeAdmin(id, 'take')
+    expect(await user(id)).toMatchObject({ role: 'manager', switched_off_at: null, household_id: where })
+  }
   const [first, second, ...more] = await requests()
   expect(more).toEqual([])
-  expect(first.outcome).toBe('objected')
-  expect(second).toMatchObject({
+  expect(first).toMatchObject({
     kind: 'role_take',
     proposer_user_id: ani,
     subject_user_id: budi,
@@ -346,143 +238,115 @@ test('an overruling takes the admin role at once, by a request that is made and 
     admin_decides: true,
     outcome: 'done',
   })
-  expect(
-    await db.selectFrom('access_request_people').where('request_id', '=', second.id).selectAll().execute()
-  ).toEqual([])
-  const detail = { household, kind: 'role_take', request: second.id }
-  expect(await events('overruled')).toEqual([['overruled', ani, budi, detail]])
-  // Once: the objection is used up, also when the role comes back.
-  await change(budi, { role: 'admin' })
-  await expect(overrule(budi, 'take')).rejects.toThrow(AccessDenied)
+  expect(await db.selectFrom('access_request_people').selectAll().execute()).toEqual([])
+  expect(await events('admin_removed')).toEqual([
+    ['admin_removed', ani, budi, { household, kind: 'role_take', request: first.id }],
+    ['admin_removed', ani, mira, { household: elsewhere, kind: 'role_take', request: second.id }],
+  ])
 })
 
-test('an objection counts also when its proposer was switched off before it, and the request lapsed', async () => {
-  await objected(budi, 'take', { gone: true })
-  expect(await requests()).toMatchObject([{ outcome: 'lapsed' }])
-  const users = (await everyone()).flatMap(({ users }) => users)
-  expect(users.find(({ id }) => id === budi)!.objected).toEqual(['role_take'])
-  await overrule(budi, 'take')
-  expect((await user(budi))!.role).toBe('manager')
-})
-
-test('a server admin who is switched off while an overruling waits changes nothing', async () => {
-  await objected(budi, 'take')
-  const { waiting } = await db.transaction().execute(async (trx) => {
-    await trx.selectFrom('users').select('id').where('id', '=', budi).forUpdate().execute()
-    const waiting = overrule(budi, 'take').catch((error: unknown) => error)
-    await connectionsWait(1)
-    await change(ani, { switched_off_at: new Date() })
-    return { waiting }
-  })
-  expect(await waiting).toMatchObject(key('requests.failed'))
-  expect((await user(budi))!.role).toBe('admin')
-  expect(await requests()).toHaveLength(1)
-  expect(await events('overruled')).toEqual([])
-})
-
-test('an overruling switches an admin off at once, and the heir follows the only one', async () => {
+test("an admin is switched off at once, also in the server admin's own household, and the heir follows the only one", async () => {
   await change(siti, { role: 'manager' })
   await change(budi, { successor_user_id: joko })
   await addTaxpayerOf(budi, household)
-  await objected(budi, 'off')
+  const mira = await addAbleUser(elsewhere)
+  await addTaxpayerOf(mira, elsewhere)
   await signInAs(budi)
   await signInAs(ani)
-  await overrule(budi, 'off')
-  expect((await user(budi))!.switched_off_at).not.toBeNull()
+  for (const id of [budi, mira]) {
+    await removeAdmin(id, 'off')
+    expect((await user(id))!.switched_off_at).not.toBeNull()
+  }
   expect((await user(joko))!.role).toBe('admin')
   expect(await db.selectFrom('sessions').select('id').where('user_id', '=', budi).execute()).toEqual([])
   expect((await requests()).map(({ kind, outcome }) => [kind, outcome])).toEqual([
-    ['user_off', 'objected'],
+    ['user_off', 'done'],
     ['user_off', 'done'],
   ])
 })
 
-describe('an objection is not overruled', () => {
+test.each(['off', 'take'] as const)('an admin who cannot sign in is removed too: %s', async (what) => {
+  await change(budi, { password_hash: null })
+  await addTaxpayerOf(budi, household)
+  await removeAdmin(budi, what)
+  const { role, switched_off_at } = (await user(budi))!
+  expect(what === 'off' ? switched_off_at !== null : role === 'manager').toBe(true)
+})
+
+describe('nobody is removed', () => {
   const denied = async (id: string, what: 'off' | 'take') => {
-    const before = [await user(id), await requests()]
-    await expect(overrule(id, what)).rejects.toThrow(AccessDenied)
-    expect([await user(id), await requests()]).toEqual(before)
-    expect(await events('overruled')).toEqual([])
+    const state = async () => [await db.selectFrom('users').selectAll().orderBy('id').execute(), await requests()]
+    const before = await state()
+    await expect(removeAdmin(id, what)).rejects.toThrow(AccessDenied)
+    expect(await state()).toEqual(before)
+    expect(await events('admin_removed')).toEqual([])
   }
 
-  test('when there is none, or it was to the other step', async () => {
-    for (const what of ['off', 'take'] as const) await denied(budi, what)
-    await objected(budi, 'off')
-    await denied(budi, 'take')
-    await objected(siti, 'take')
-    await denied(siti, 'off')
-    for (const id of [randomUUID(), 'x']) await expect(overrule(id, 'off')).rejects.toThrow(AccessDenied)
-  })
-
-  test('when it is 61 days old', async () => {
-    await objected(budi, 'off', { days: 61 })
-    await denied(budi, 'off')
-  })
-
   test.each(['off', 'take'] as const)(
-    'to %s, which the server admin or somebody of their household proposed',
+    'who is the server admin, no admin, switched off or not there: %s',
     async (what) => {
-      await db.updateTable('households').set({ parent_id: elsewhere }).where('id', '=', household).execute()
-      const mate = await addAbleUser(elsewhere, { role: 'reader' })
-      await objected(budi, what, { proposer: ani })
-      await denied(budi, what)
-      await objected(siti, what, { proposer: mate })
-      await denied(siti, what)
-      // Whoever proposed it has moved into the server admin's household since.
-      const third = await addAbleUser(household)
-      await objected(third, what)
-      await change(joko, { household_id: elsewhere })
-      await denied(third, what)
+      await addAbleUser(elsewhere)
+      await change(siti, { switched_off_at: new Date() })
+      for (const id of [ani, ani.toUpperCase(), joko, siti, randomUUID(), 'x']) await denied(id, what)
     }
   )
 
-  test("of the server admin's own household", async () => {
-    await objected(budi, 'off')
-    await change(ani, { household_id: household })
-    // Proposed by somebody who is of another household now, so only the subject stands in the way.
-    await change(joko, { household_id: elsewhere })
+  test('by switching off another server admin, whose role as admin is taken like any other', async () => {
+    await change(budi, { server_admin: true })
     await denied(budi, 'off')
+    await removeAdmin(budi, 'take')
+    expect(await user(budi)).toMatchObject({ role: 'manager', server_admin: true, switched_off_at: null })
   })
 
-  test.each(['off', 'take'] as const)('to %s in a household that the user has left since', async (what) => {
-    await objected(budi, what)
-    const there = await addHousehold()
-    await addAbleUser(there)
-    await change(budi, { household_id: there })
-    expect((await everyone()).flatMap(({ users }) => users).filter(({ objected }) => objected.length > 0)).toEqual([])
-    await denied(budi, what)
-    await change(budi, { household_id: household })
-    await overrule(budi, what)
-  })
-
-  test('of somebody who cannot sign in, is switched off, or is no longer an admin', async () => {
-    await objected(budi, 'off')
-    for (const [to, back] of [
-      [{ password_hash: null }, { password_hash: 'set' }],
-      [{ switched_off_at: new Date() }, { switched_off_at: null }],
-      [{ role: 'manager' }, { role: 'admin' }],
-    ]) {
-      await change(budi, to)
-      await denied(budi, 'off')
-      await change(budi, back)
-    }
-    await overrule(budi, 'off')
+  test('by a server admin who is switched off while the step waits', async () => {
+    const { waiting } = await db.transaction().execute(async (trx) => {
+      await trx.selectFrom('users').select('id').where('id', '=', budi).forUpdate().execute()
+      const waiting = removeAdmin(budi, 'take').catch((error: unknown) => error)
+      await connectionsWait(1)
+      await change(ani, { switched_off_at: new Date() })
+      return { waiting }
+    })
+    expect(await waiting).toMatchObject(key('requests.failed'))
+    expect((await user(budi))!.role).toBe('admin')
+    expect(await requests()).toEqual([])
+    expect(await events('admin_removed')).toEqual([])
   })
 })
 
-test('the role of the only able admin is not taken', async () => {
-  await objected(budi, 'take')
-  await change(siti, { password_hash: null })
-  await expect(overrule(budi, 'take')).rejects.toMatchObject(key('role.lastAdmin'))
+test("the only admin's role is taken when somebody can follow, and the next longest is admin at the next reading", async () => {
+  await change(siti, { role: 'manager' })
+  for (const [id, days] of [
+    [budi, 30],
+    [siti, 20],
+    [joko, 10],
+  ] as const)
+    await change(id, { created_at: sql`now() - ${days} * interval '1 day'` })
+  await removeAdmin(budi, 'take')
+  const roles = async () => [(await user(budi))!.role, (await user(siti))!.role, (await user(joko))!.role]
+  expect(await roles()).toEqual(['manager', 'manager', 'manager'])
+  await settle()
+  expect(await roles()).toEqual(['manager', 'admin', 'manager'])
+  await settle()
+  expect(await roles()).toEqual(['manager', 'admin', 'manager'])
+})
+
+test('the role of an admin is not taken when nobody else there can sign in', async () => {
+  for (const id of [siti, joko]) await change(id, { password_hash: null })
+  await expect(removeAdmin(budi, 'take')).rejects.toMatchObject(key('role.lastAdmin'))
   expect((await user(budi))!.role).toBe('admin')
-  expect(await requests()).toHaveLength(1)
+  expect(await requests()).toEqual([])
+  expect(await events('admin_removed')).toEqual([])
 })
 
-test('a step that is already open again is not made twice', async () => {
-  await objected(budi, 'take')
-  await db.insertInto('access_requests').values({ kind: 'role_take', subject_user_id: budi, once: budi }).execute()
-  await expect(overrule(budi, 'take')).rejects.toMatchObject(key('users.alreadyOpen'))
-  expect(await events('overruled')).toEqual([])
+test.each(['off', 'take'] as const)('an open request by approval about the same step ends: %s', async (what) => {
+  await addTaxpayerOf(budi, household)
+  const propose = () => (what === 'off' ? proposeSwitch('budi', 'off') : proposeRoleTake('budi'))
+  // By the server admin too, whose own request gives way as well.
+  await change(ani, { household_id: household, role: 'manager' })
+  await propose()
+  expect(await requests()).toMatchObject([{ proposer_user_id: ani, closed_at: null }])
+  await removeAdmin(budi, what)
+  expect((await requests()).map(({ outcome }) => outcome)).toEqual(['lapsed', 'done'])
 })
 
 describe('what a server admin did is told', () => {
@@ -494,21 +358,19 @@ describe('what a server admin did is told', () => {
 
   test('to the person and to every user of the household for 30 days, and to nobody else', async () => {
     const jauh = await addAbleUser(await addHousehold(household))
-    await objected(budi, 'take')
-    await overrule(budi, 'take')
-    await resetNow(joko)
-    await change(joko, { password_hash: 'set' })
-    const reset = { kind: 'admin_reset', name: 'Joko Contoh', by: 'Ani Contoh', at: today, own: false }
-    const overruled = { kind: 'overruled', name: 'Budi Contoh', by: 'Ani Contoh', at: today, own: false }
-    expect(await told(siti)).toEqual([reset, overruled])
-    expect(await told(joko)).toEqual([{ ...reset, own: true }, overruled])
-    expect(await told(budi)).toEqual([reset, { ...overruled, own: true }])
+    await addTaxpayerOf(siti, household)
+    await removeAdmin(budi, 'take')
+    await removeAdmin(siti, 'off')
+    const taken = { kind: 'role_take', name: 'Budi Contoh', by: 'Ani Contoh', at: today, own: false }
+    const off = { kind: 'user_off', name: 'Siti Contoh', by: 'Ani Contoh', at: today, own: false }
+    expect(await told(joko)).toEqual([off, taken])
+    expect(await told(budi)).toEqual([off, { ...taken, own: true }])
     for (const id of [jauh, ani]) expect(await told(id)).toEqual([])
 
     // The person takes the notice along, and the household keeps it.
-    await change(joko, { household_id: elsewhere })
-    expect(await told(joko)).toEqual([{ ...reset, own: true }])
-    expect(await told(siti)).toEqual([reset, overruled])
+    await change(budi, { household_id: elsewhere })
+    expect(await told(budi)).toEqual([{ ...taken, own: true }])
+    expect(await told(joko)).toEqual([off, taken])
 
     const age = (days: number) =>
       db
@@ -516,37 +378,16 @@ describe('what a server admin did is told', () => {
         .set({ at: sql`now() - ${days} * interval '1 day'` })
         .execute()
     await age(29)
-    expect(await told(siti)).toHaveLength(2)
+    expect(await told(joko)).toHaveLength(2)
     await age(31)
-    expect(await told(siti)).toEqual([])
+    expect(await told(joko)).toEqual([])
   })
 
-  test.each([
-    ['deleted', false],
-    ['kept', true],
-  ])('to the household also when the user who was switched off is %s', async (_, isKept) => {
-    if (isKept) await addTaxpayerOf(budi, household)
-    await objected(budi, 'off')
-    await overrule(budi, 'off')
-    expect((await user(budi)) !== undefined).toBe(isKept)
+  test('to the household also when the user was deleted by the step', async () => {
+    await removeAdmin(budi, 'off')
+    expect(await user(budi)).toBeUndefined()
     expect(await told(siti)).toEqual([
-      { kind: 'overruled', name: 'Budi Contoh', by: 'Ani Contoh', at: today, own: false },
+      { kind: 'user_off', name: 'Budi Contoh', by: 'Ani Contoh', at: today, own: false },
     ])
-  })
-
-  test.each([
-    ['person who was reset', () => joko],
-    ['server admin', () => ani],
-  ])('to the household with both names, also when the %s is deleted', async (_, gone) => {
-    await resetNow(joko)
-    await db.deleteFrom('users').where('id', '=', gone()).execute()
-    expect(await told(siti)).toEqual([
-      { kind: 'admin_reset', name: 'Joko Contoh', by: 'Ani Contoh', at: today, own: false },
-    ])
-  })
-
-  test('but not the reset by the command on the server', async () => {
-    await db.insertInto('access_events').values({ kind: 'admin_reset', subject_user_id: budi }).execute()
-    for (const id of [budi, siti]) expect(await told(id)).toEqual([])
   })
 })

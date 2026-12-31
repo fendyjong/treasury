@@ -21,7 +21,7 @@ import {
 } from './request-kinds'
 import { answer, object, settle } from './requests'
 import { setRole } from './roles'
-import { overrule, resetNow } from './server'
+import { removeAdmin } from './server'
 import { handOver, nameSuccessor } from './succession'
 import {
   addAbleUser,
@@ -437,19 +437,15 @@ test('the bar about a new admin goes when they are switched off or move away', a
   for (const user of [siti, jauh]) expect(await barsOf(user)).not.toContain(OF)
 })
 
-test('a reset and an overruling by a server admin each have a red bar, for the person and for the household', async () => {
+test('what a server admin did to an admin has a red bar, for the person and for the household', async () => {
   const ani = await addAbleUser(elsewhere, { display_name: 'Ani Contoh', server_admin: true })
-  const joko = await addAbleUser(household, { role: 'reader', display_name: 'Joko Contoh' })
+  const joko = await addAbleUser(household, { display_name: 'Joko Contoh' })
   await db.updateTable('users').set({ successor_user_id: ani }).where('household_id', '=', household).execute()
   expect(await html(Notices())).toBe('')
 
-  await proposeRoleTake('siti')
-  await signInAs(siti)
-  await object((await db.selectFrom('access_requests').select('id').executeTakeFirstOrThrow()).id)
   await signInAs(ani)
-  await resetNow(joko)
-  await overrule(siti, 'take')
-  await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', joko).execute()
+  await removeAdmin(siti, 'take')
+  await removeAdmin(joko, 'off')
 
   const today = dayIn(0)
   const barsOf = async (user: string) => {
@@ -457,20 +453,12 @@ test('a reset and an overruling by a server admin each have a red bar, for the p
     const bars = (await html(Notices())).matchAll(/<a [^>]*?class="([^"]*)"[^>]*?href="([^"]*)"[^>]*>([^<]*)/g)
     return [...bars].filter(([, look]) => look.includes('bg-red-500')).map(([, , href, text]) => [href, text])
   }
-  const reset = ['/account', `The sign-in of Joko Contoh was reset by Ani Contoh on ${today}.`]
-  const overruled = ['/households/people', `Ani Contoh overruled the objection of Siti Contoh on ${today}.`]
-  expect(await barsOf(budi)).toEqual([overruled, reset])
-  expect(await barsOf(joko)).toEqual([
-    overruled,
-    [
-      '/account',
-      `Your sign-in was reset by Ani Contoh on ${today}. If you did not ask for it, tell the people of your household.`,
-    ],
+  const off = ['/households/people', `Ani Contoh switched Joko Contoh off on ${today}.`]
+  expect(await barsOf(budi)).toEqual([
+    off,
+    ['/households/people', `Ani Contoh took the admin role of Siti Contoh away on ${today}.`],
   ])
-  expect(await barsOf(siti)).toEqual([
-    ['/households/people', `Ani Contoh overruled your objection on ${today}.`],
-    reset,
-  ])
+  expect(await barsOf(siti)).toEqual([off, ['/households/people', `Ani Contoh took your admin role away on ${today}.`]])
   expect(await barsOf(jauh)).toEqual([])
 })
 

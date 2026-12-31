@@ -9,7 +9,7 @@
 
 **Tech Stack:** Next.js 16, React 19, Kysely on PostgreSQL, next-intl, Vitest, Playwright. No new library.
 
-**Spec:** https://github.com/fendyjong/treasury/issues/65#issuecomment-8220201991 (version 13; amendments 1 to 6 override the body)
+**Spec:** https://github.com/fendyjong/treasury/issues/65#issuecomment-8220201991 (version 16; amendments 1 to 9 override the body)
 
 ## Global Constraints
 
@@ -21,6 +21,7 @@
 - Amendment 4: the first user of a household that a server admin starts has `added_by` set to that server admin, until the user has set up; #82 and #87 tell by it whether an admin has ever set up.
 - Amendment 5, from review #1: the notice of a reset stays for its 30 days when the server admin or the person is deleted, with the names from the event; `--off` is refused for every command but `server-admin`.
 - Amendment 6, after the sweep, from the owner on 2026-12-31: `resetNow` works in the server admin's own household too, also when they may only read there, and the page shows the button there; it stays `denied` for themself, another server admin and somebody switched off. Overruling stays out of their own household. This replaces the first `Spec decision:` line above.
+- Amendments 7 to 9, after amendment 6, from the owner on 2026-12-31, replace amendment 6 and everything here about `resetNow`, `overrule`, objections, `admin_reset` and names in an event: the page resets nobody. `removeAdmin(user, what)` takes the admin role from an admin (`take`) or switches an admin off (`off`), at once, in every household, able or not; `denied` for oneself, for somebody who is no admin or is switched off, and `off` for a user with the mark; `role.lastAdmin` for `take` when nobody else there can sign in. An open request of the same kind gives way. It is a request with `admin_decides`, for which `takeRole` asks for another able user, and otherwise for another able admin. The event is `admin_removed` with `{ household, kind, request }`. A setup code is made on the page once only, for the first user of a started household; `makeSetupCode` is unchanged. Built as one change after the last lap, with a review of its own.
 - The repository is public: invented examples only. No real name or figure in code, tests, commits or reports.
 - No secret in the repository, and none printed: never print `~/.config/treasury/dev.env`, `DATABASE_URL` or `SECRET_KEY`.
 - Every function of `server.ts` that reads or acts calls `requireServerAdmin()` first; no check of `decide.ts` knows the mark, so it opens no book, document or asset. `/server` starts with `const user = await requireUser()` and shows `Denied` without the mark.

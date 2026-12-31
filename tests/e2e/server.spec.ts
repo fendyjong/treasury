@@ -3,43 +3,6 @@ import { createUser, setUpAndSignIn } from './helpers'
 
 test.setTimeout(180_000)
 
-test('a server admin resets a sign-in and reads the code, with which that user sets up again', async ({
-  page,
-  browser,
-}) => {
-  const user = await createUser()
-  const others = await browser.newContext()
-  const theirs = await others.newPage()
-  await setUpAndSignIn(theirs, user)
-
-  await setUpAndSignIn(page, await createUser({ serverAdmin: true }))
-  await page.goto('/server')
-  const row = page.getByRole('row').filter({ hasText: user.username })
-  await expect(row.getByRole('cell', { name: 'Aktif', exact: true })).toBeVisible()
-  const reset = row.getByRole('button', { name: 'Atur ulang masuk' })
-
-  await reset.click()
-  const question = page.getByRole('dialog')
-  await expect(question).toContainText(`Kata sandi dan autentikator ${user.username} dihapus sekarang`)
-  await question.getByRole('button', { name: 'Batal' }).click()
-  await expect(question).toHaveCount(0)
-  await expect(row.getByRole('status')).toHaveCount(0)
-
-  await reset.click()
-  await question.getByRole('button', { name: 'Lanjutkan' }).click()
-  await expect(row.getByRole('status')).toContainText(`Kode untuk ${user.username}:`)
-  await expect(question).toHaveCount(0)
-  await expect(reset).toBeFocused()
-  await expect(row.getByRole('cell', { name: 'Belum disiapkan' })).toBeVisible()
-  const setupCode = (await row.getByRole('status').innerText()).match(/\w{4}-\w{4}-\w{4}/)![0]
-
-  await theirs.goto('/')
-  await expect(theirs).toHaveURL('/sign-in')
-  await setUpAndSignIn(theirs, { ...user, setupCode })
-  await expect(theirs.getByRole('link', { name: 'Masuk Anda diatur ulang oleh' })).toBeVisible()
-  await others.close()
-})
-
 test('a server admin starts a household, and its first user comes in with the code', async ({ page, browser }) => {
   await setUpAndSignIn(page, await createUser({ serverAdmin: true }))
   await page.goto('/server')
@@ -61,42 +24,52 @@ test('a server admin starts a household, and its first user comes in with the co
   await others.close()
 })
 
-for (const { step, button, rowStays } of [
+for (const { button, asks, told, rowStays } of [
   // Nothing refers to this user, so the step deletes them and their row goes with the button that had the focus.
-  { step: 'Nonaktifkan', button: 'Nonaktifkan admin ini', rowStays: false },
-  { step: 'Cabut peran admin', button: 'Cabut peran admin', rowStays: true },
+  {
+    button: 'Nonaktifkan admin ini',
+    asks: 'tidak dapat masuk lagi mulai sekarang',
+    told: (name: string) => `menonaktifkan ${name} pada`,
+    rowStays: false,
+  },
+  {
+    button: 'Cabut peran admin',
+    asks: 'dicabut sekarang',
+    told: (name: string) => `mencabut peran admin ${name} pada`,
+    rowStays: true,
+  },
 ])
-  test(`a server admin overrules an objection to "${step}", and the focus is not lost`, async ({ page, browser }) => {
+  test(`a server admin removes an admin at once with "${button}", and the focus is not lost`, async ({
+    page,
+    browser,
+  }) => {
     const admin = await createUser()
-    // An admin as well: the role of the only one is not taken.
-    const mate = await createUser({ household: admin.household })
-    const contexts = await Promise.all([browser.newContext(), browser.newContext()])
-    const [theirs, other] = await Promise.all(contexts.map((context) => context.newPage()))
-    await setUpAndSignIn(theirs, admin)
-    await setUpAndSignIn(other, mate)
-
-    await other.goto('/households/people')
-    const form = other.getByRole('form', { name: 'Nonaktifkan atau aktifkan pengguna' })
-    await form.getByLabel('Nama pengguna').fill(admin.username)
-    await form.getByRole('button', { name: step, exact: true }).click()
-    await expect(form.getByText('Permintaan sudah dibuat.')).toBeVisible()
-    await theirs.goto('/households/requests')
-    await theirs.getByRole('button', { name: 'Saya keberatan' }).click()
-    await expect(theirs.getByRole('button', { name: 'Saya keberatan' })).toHaveCount(0)
+    const mate = await createUser({ household: admin.household, role: 'manager' })
+    const others = await browser.newContext()
+    const theirs = await others.newPage()
+    await setUpAndSignIn(theirs, mate)
 
     await setUpAndSignIn(page, await createUser({ serverAdmin: true }))
     await page.goto('/server')
     const row = page.getByRole('row').filter({ hasText: admin.username })
-    await row.getByRole('button', { name: button }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Lanjutkan' }).click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const open = row.getByRole('button', { name: button })
+    await open.click()
+    const question = page.getByRole('dialog')
+    await expect(question).toContainText(asks)
+    await question.getByRole('button', { name: 'Batal' }).click()
+    await expect(question).toHaveCount(0)
+    await expect(open).toBeFocused()
+
+    await open.click()
+    await question.getByRole('button', { name: 'Lanjutkan' }).click()
+    await expect(question).toHaveCount(0)
     await expect(page.getByRole('button', { name: `${button}: ${admin.username}` })).toHaveCount(0)
     await expect(row).toHaveCount(rowStays ? 1 : 0)
     await expect(rowStays ? row.getByRole('status') : page.getByRole('heading', { level: 1 })).toBeFocused()
 
-    await other.goto('/')
-    await expect(other.getByRole('link', { name: `mengesampingkan keberatan ${admin.username}` })).toBeVisible()
-    for (const context of contexts) await context.close()
+    await theirs.goto('/')
+    await expect(theirs.getByRole('link', { name: told(admin.username) })).toBeVisible()
+    await others.close()
   })
 
 test('a member who opens the page is refused, and somebody not signed in is sent to sign in', async ({
