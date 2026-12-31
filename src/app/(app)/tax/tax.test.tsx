@@ -1,7 +1,17 @@
 import { db } from '@/db/client'
 import { loadMessages } from '@/i18n/messages'
 import { addGrant, addHousehold, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
-import { accountId, addPrivateCash, enter, openBooksOfKeeper } from '@/modules/books/test-support'
+import {
+  accountId,
+  addForeignCash,
+  addPrivateCash,
+  buy,
+  enter,
+  enterForeign,
+  moved,
+  openBooksOfKeeper,
+  out,
+} from '@/modules/books/test-support'
 import { today } from '@/modules/books/today'
 import { addAccountOf, archive, choose } from '@/modules/tax/test-support'
 import { NextIntlClientProvider } from 'next-intl'
@@ -246,4 +256,25 @@ test('when the file cannot be made the page says so and shows the rest', async (
   expect(html).toContain('Accounts and tax lines')
   expect(log).toHaveBeenCalledOnce()
   log.mockRestore()
+})
+
+test('an archived account whose foreign money came from an entry the user may not open is on the page', async () => {
+  await addForeignCash(taxpayer, owner, { code: '1900', name: 'Kas Siti', isPrivate: true })
+  await addForeignCash(taxpayer, keeper)
+  await give(owner, 'books.entry.create', 'books.entry.view', 'books.account.post', 'books.account.view')
+  await signInAs(owner)
+  await enterForeign(taxpayer, `${YEAR}-01-01`, [buy('1900', '100', '14000'), ['3000', -1400000]])
+  await enterForeign(taxpayer, `${YEAR}-01-01`, [out('1900', '40', '560000'), moved('1010', '40', '560000')])
+  await signInAs(keeper)
+  await archive(taxpayer, '1010')
+  const html = await page()
+  expect(accountsOn(html).map(([text]) => text)).toContainEqual(expect.stringContaining('1010 Kas USD'))
+  expect((await fileOn(html)).content).toContain('1010 Kas USD')
+
+  // Marked as not for tax it leaves the file, and stays on the page because of its line.
+  await choose(taxpayer, keeper, { '1010': 'notForTax' })
+  const marked = await page()
+  expect(accountsOn(marked).map(([text]) => text)).toContainEqual(expect.stringContaining('1010 Kas USD'))
+  expect((await fileOn(marked)).content).not.toContain('1010 Kas USD')
+  expect(textOf(marked)).not.toContain('Kas Siti')
 })
