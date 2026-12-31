@@ -6,6 +6,7 @@ import TaxpayerKeeperPage from '@/app/(app)/households/taxpayers/[id]/keeper/pag
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
 import { loadMessages } from '@/i18n/messages'
+import { sql } from 'kysely'
 import { createTranslator, NextIntlClientProvider } from 'next-intl'
 import { randomUUID } from 'node:crypto'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -21,7 +22,16 @@ import {
 import { answer, object, settle } from './requests'
 import { setRole } from './roles'
 import { handOver, nameSuccessor } from './succession'
-import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, passDays, signInAs } from './test-support'
+import {
+  addAbleUser,
+  addHousehold,
+  addTaxpayerOf,
+  addUser,
+  newBrowser,
+  passDays,
+  signInAs,
+  withoutAbleAdmin,
+} from './test-support'
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
@@ -71,8 +81,6 @@ function listed(page: string, name: string) {
   expect(page).toContain(label)
   return page.split(label)[1].split('</section>')[0]
 }
-/** From now on every step in the households that exist goes by approval. */
-const withoutAdmin = () => db.updateTable('users').set({ role: 'manager' }).execute()
 const DAY = 24 * 60 * 60 * 1000
 const dayIn = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10)
 
@@ -253,7 +261,7 @@ test('without anybody to ask, and after 14 days of silence, it tells the 60th da
 })
 
 test('a request that time will not carry out promises no day when nobody is left to answer', async () => {
-  await withoutAdmin()
+  await withoutAbleAdmin()
   await proposeUser('Ari Contoh', 'ari')
   await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
   const page = await html(RequestsPage())
@@ -304,7 +312,7 @@ test('switching on again names the household for the people asked', async () => 
 })
 
 test('an answered request leaves the list and the count, and a new user gets a button for the code', async () => {
-  await withoutAdmin()
+  await withoutAbleAdmin()
   await proposeUser('Ari Contoh', 'ari')
   const asked = await requestsAs(siti)
   expect(asked).toContain('Budi Contoh wants to add Ari Contoh (ari) to Rumah Contoh.')
@@ -329,7 +337,7 @@ test('the bars: each when it has something to say, the one about being switched 
   expect(await html(Notices())).toContain('You have no successor.')
   await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', siti).execute()
 
-  await withoutAdmin()
+  await withoutAbleAdmin()
   await signInAs(siti)
   await proposeSwitch('budi', 'off')
   await proposeUser('Ari Contoh', 'ari')
@@ -341,6 +349,91 @@ test('the bars: each when it has something to say, the one about being switched 
     bars.indexOf('2 requests wait for your answer.')
   )
   expect(bars.match(/bg-red-500/g)).toHaveLength(2)
+
+  // The one about a new admin stands between them.
+  await db.updateTable('users').set({ role: 'manager' }).where('role', '=', 'admin').execute()
+  const texts = [...(await html(Notices())).matchAll(/<a [^>]*>([^<]*)/g)].map(([, text]) => text)
+  expect(texts).toEqual([
+    expect.stringContaining('switch your account off'),
+    expect.stringContaining('You are now an admin'),
+    expect.stringContaining('2 requests wait'),
+  ])
+})
+
+test('the bar about a new admin: for them and for their household, for 30 days and while they are one', async () => {
+  const why = (who: string) =>
+    `of your household: it had none left, and of those who can take the role, ${who} been in it longest.`
+  const OWN = `You are now an admin ${why('you have')}`
+  const OF = `Budi Contoh is now an admin ${why('Budi Contoh has')}`
+  const barsOf = async (user: string) => {
+    await signInAs(user)
+    return html(Notices())
+  }
+  await db.updateTable('users').set({ role: 'manager' }).where('household_id', '=', household).execute()
+  const own = await barsOf(budi)
+  expect(own).toMatch(new RegExp(`<a [^>]*href="/households/people"[^>]*>${OWN}`))
+  expect(own).not.toContain('bg-red-500')
+  expect(own).not.toContain(OF)
+  expect(await barsOf(siti)).toContain(OF)
+  expect(await barsOf(siti)).not.toContain(OWN)
+  expect(await barsOf(jauh)).not.toContain('now an admin')
+
+  // With nothing else to say, the bar is there alone.
+  await db.updateTable('users').set({ successor_user_id: jauh }).where('id', '=', siti).execute()
+  expect((await barsOf(siti)).match(/<a /g)).toHaveLength(1)
+
+  const age = (days: number) => sql`update access_events set at = at - ${days} * interval '1 day'`.execute(db)
+  await age(29)
+  expect(await barsOf(siti)).toContain(OF)
+  await signInAs(budi)
+  await setRole(siti, 'admin')
+  // Whom an admin made one is no news of this kind.
+  expect(await html(Notices())).not.toContain('Siti Contoh is now')
+  await setRole(budi, 'reader')
+  for (const user of [budi, siti]) expect(await barsOf(user)).not.toContain('now an admin')
+  await setRole(budi, 'admin')
+  expect(await barsOf(budi)).toContain(OWN)
+  await age(1)
+  for (const user of [budi, siti]) expect(await barsOf(user)).not.toContain('now an admin')
+})
+
+test('two new admins have one bar each, the newer first, also when one became admin twice', async () => {
+  const people = (id: string, values: object) => db.updateTable('users').set(values).where('id', '=', id).execute()
+  const barsOfSiti = async () => {
+    await signInAs(siti)
+    return (await html(Notices())).match(/You are now an admin|Budi Contoh is now an admin/g)
+  }
+  for (const id of [budi, siti]) await people(id, { role: 'manager' })
+  await settle()
+  await people(budi, { switched_off_at: new Date() })
+  await settle()
+  await people(budi, { switched_off_at: null })
+  expect(await barsOfSiti()).toEqual(['You are now an admin', 'Budi Contoh is now an admin'])
+
+  for (const id of [budi, siti]) await people(id, { role: 'manager' })
+  await settle()
+  await people(siti, { role: 'admin' })
+  expect(await barsOfSiti()).toEqual(['Budi Contoh is now an admin', 'You are now an admin'])
+})
+
+test('the bar about a new admin goes when they are switched off or move away', async () => {
+  const OF = 'Budi Contoh is now an admin'
+  const barsOf = async (user: string) => {
+    await signInAs(user)
+    return html(Notices())
+  }
+  const budiIs = (set: { switched_off_at?: Date | null; household_id?: string }) =>
+    db.updateTable('users').set(set).where('id', '=', budi).execute()
+  await db.updateTable('users').set({ role: 'manager' }).where('household_id', '=', household).execute()
+  await barsOf(budi)
+  expect(await barsOf(siti)).toContain(OF)
+
+  await budiIs({ switched_off_at: new Date() })
+  expect(await barsOf(siti)).not.toContain(OF)
+
+  // Moved with the role, so only where they are now and where it happened keep the bar away.
+  await budiIs({ switched_off_at: null, household_id: elsewhere })
+  for (const user of [siti, jauh]) expect(await barsOf(user)).not.toContain(OF)
 })
 
 test('the page to start or join a household offers the countries by name', async () => {

@@ -19,6 +19,25 @@ export async function lacksSuccessor() {
   return !(await successorNamedBy(id))?.able
 }
 
+/** Who became admin of the signed-in user's household by themselves in the last 30 days and still is, newest first. */
+export async function newAdmins() {
+  const { id: user, householdId } = await requireUser()
+  const rows = await db
+    .selectFrom('access_events')
+    .innerJoin('users', 'users.id', 'subject_user_id')
+    .select(['users.id', 'display_name as name'])
+    .where('kind', '=', 'role_set')
+    .where('at', '>', sql<Date>`now() - interval '30 days'`)
+    .where(sql<boolean>`detail @> ${JSON.stringify({ household: householdId, longest: true })}::jsonb`)
+    .where('household_id', '=', householdId)
+    .where('role', '=', 'admin')
+    .where('switched_off_at', 'is', null)
+    .groupBy('users.id')
+    .orderBy(sql`max(at)`, 'desc')
+    .execute()
+  return rows.map(({ id, name }) => ({ name, own: id === user }))
+}
+
 /**
  * The users whose reset waits for the signed-in user's answer, one line for each, with the names as they were in the newest
  * request. After an approval only a request made later brings the user back: the person approved has their code through.

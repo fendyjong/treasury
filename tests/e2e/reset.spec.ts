@@ -35,8 +35,9 @@ async function ask(page: Page, username: string) {
 
 test('a member gets back in with the approval of an admin, after the days of waiting', async ({ page, browser }) => {
   const budi = await createUser({ role: 'reader' })
-  const old = { ...budi, ...(await setUpAndSignIn(page, budi)) }
+  // Before Budi signs in: a household without an admin would make Budi one.
   const siti = await createUser({ household: budi.household })
+  const old = { ...budi, ...(await setUpAndSignIn(page, budi)) }
   const theirs = await (await browser.newContext()).newPage()
   await setUpAndSignIn(theirs, siti)
   const locked = await (await browser.newContext()).newPage()

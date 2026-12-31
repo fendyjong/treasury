@@ -35,7 +35,7 @@ export async function nameSuccessor(typed: string) {
 export async function switchOff({ subject_user_id }: Request, trx: Trx, actor: string | null) {
   const user = await trx
     .selectFrom('users')
-    .select(['id', 'household_id as household', 'successor_user_id'])
+    .select(['id', 'household_id as household', 'role', 'successor_user_id'])
     .where('id', '=', subject_user_id)
     .where('switched_off_at', 'is', null)
     .forUpdate()

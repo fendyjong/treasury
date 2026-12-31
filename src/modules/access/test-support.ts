@@ -54,6 +54,18 @@ export async function addUser(household_id: string, more: Partial<Insertable<Use
 export const addAbleUser = (household_id: string, more: Partial<Insertable<Users>> = {}) =>
   addUser(household_id, { password_hash: 'set', ...more })
 
+/**
+ * An admin who cannot sign in at the moment. While one is there, nobody becomes admin of the household by themselves, and
+ * without another every step in it goes by approval. They are never asked.
+ */
+export const addAdminWhoIsAway = (household_id: string) => addUser(household_id)
+
+/** From now on every step in the households that exist goes by approval. */
+export async function withoutAbleAdmin() {
+  await db.updateTable('users').set({ role: 'manager' }).execute()
+  for (const { id } of await db.selectFrom('households').select('id').execute()) await addAdminWhoIsAway(id)
+}
+
 /** Makes every open request so many days older. */
 export const passDays = (days: number) =>
   db

@@ -20,7 +20,7 @@ Users, sign-in, households, taxpayers, and who may do what.
 - Access is given by policies, down to the single action on the single kind of record, and also to a user of another household. A grant covers one taxpayer or one single record, lists its exact actions, and lasts until it is taken back or until its end date. (ruled 2026-12-23, #1, #12)
 - A taxpayer's keeper and the admins of its household give and take back access to its books; for a private account, only its owner; for a personal document, only the keeper. Access cannot be passed on. (ruled 2026-12-23, #12; 2026-12-30, #63)
 - A household's documents are corrected and removed by its admins and its members who manage; only an admin gives and takes back access to them. (ruled 2026-12-30, #63)
-- An admin makes a member an admin and gives up their own role while another able admin is there; a household's only admin who is switched off is followed as admin by their heir in the household. Every member adds the one taxpayer record that is themselves; only an admin adds another. A keeper keeps what a keeper may do, whatever their role. (ruled 2026-12-30, #63)
+- An admin makes a member an admin and gives up their own role while another able admin is there; a household's only admin who is switched off is followed as admin by their heir in the household. A household that has users who can sign in, and no admin who is not switched off, gets one at once and by itself: the one of them who has been in it longest, and somebody whose admin role was taken away there only when nobody else can sign in. An admin who has never set up counts only while their setup code is valid. Every member adds the one taxpayer record that is themselves; only an admin adds another. A keeper keeps what a keeper may do, whatever their role. (ruled 2026-12-30 and 2026-12-31, #63, #87)
 - Related people take the admin role from an admin by approval, never from the household's only admin who can act; that person is then a member who manages. (ruled 2026-12-30, #64)
 
 ## How it is built
@@ -36,6 +36,7 @@ Users, sign-in, households, taxpayers, and who may do what.
 - Requests whose time is up are settled before the signed-in user is read, because nothing on the server runs by the clock. (#17)
 - A column named `owner_user_id` that refers to `users` is passed on to the successor, so a part with owned records only has to name it so. (#17)
 - The bars above the page are a page of their own in the slot `@notices`, made anew at each move by a link; a part adds its bar there. (#17)
+- A household without an admin is given one where requests whose time is up are settled, so no step that can leave it without one has to think of it. (#87)
 - While a user is signed in, the language is the one stored with the user; the cookie counts only while nobody is. (#11)
 - Grants only allow; no rule forbids. A private record is opened by a grant on that one record that its owner gave, and by nothing else. (#12)
 - What is done inside a record is named under the record's kind: posting to an account is `books.account.post`. (#12)

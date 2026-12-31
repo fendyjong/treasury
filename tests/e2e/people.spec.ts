@@ -42,7 +42,10 @@ test('Enter in the field of the form that switches users off or on sends nothing
 })
 
 test('a user alone adds a second one, who comes in and objects to being switched off', async ({ page, browser }) => {
-  await setUpAndSignIn(page, await createUser({ role: 'manager' }))
+  const user = await createUser({ role: 'manager' })
+  // An admin who cannot sign in. Without one the user would become admin, and nothing would be proposed.
+  await createUser({ household: user.household })
+  await setUpAndSignIn(page, user)
   await toMenu(page, 'Rumah tangga')
   await page.getByRole('link', { name: 'Orang dan perubahan' }).click()
 
@@ -118,14 +121,35 @@ test('an admin adds a user and switches them off alone, and a member finds no fo
   await others.close()
 })
 
+test('a member becomes admin when the only one is switched off, and is told so', async ({ page, browser }) => {
+  const admin = await createUser()
+  const member = await createUser({ household: admin.household, role: 'reader' })
+  const others = await browser.newContext()
+  await setUpAndSignIn(await others.newPage(), admin)
+  await others.close()
+  await setUpAndSignIn(page, member)
+  const bar = page.getByRole('link', { name: 'Anda sekarang admin rumah tangga Anda' })
+  await expect(successorBar(page)).toBeVisible()
+  await expect(bar).toHaveCount(0)
+
+  await query('update users set switched_off_at = now() where username = $1', [admin.username])
+  await page.goto('/')
+  await bar.click()
+  await expect(page).toHaveURL('/households/people')
+  const add = page.getByRole('form', { name: 'Tambah pengguna' })
+  await expect(add.getByRole('button', { name: 'Tambahkan' })).toBeVisible()
+  await expect(add.getByRole('button', { name: 'Ajukan' })).toHaveCount(0)
+})
+
 test('the bars come and go as the user moves by links, without the app being loaded again', async ({
   page,
   browser,
 }) => {
-  // Without an admin every step is a request.
+  // With only an admin who cannot sign in every step is a request.
   const role = 'manager'
   const user = await createUser({ role })
   const { household, username } = user
+  await createUser({ household })
   const [siti, joko] = [await createUser({ household, role }), await createUser({ household, role })]
   const others = await browser.newContext()
   const theirs = await others.newPage()
@@ -335,10 +359,11 @@ test('an answer to a request that was just closed is told so above the lists, un
   page,
   browser,
 }) => {
-  // Without an admin every step is a request.
+  // With only an admin who cannot sign in every step is a request.
   const role = 'manager'
   const user = await createUser({ role })
   const { household } = user
+  await createUser({ household })
   const second = await createUser({ household, role })
   const newPage = async () => (await browser.newContext()).newPage()
   const [siti, joko, locked] = [await newPage(), await newPage(), await newPage()]
