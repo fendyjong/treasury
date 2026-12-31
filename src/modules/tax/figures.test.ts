@@ -496,7 +496,7 @@ test('foreign money is listed purchase by purchase at its own rate, as held at t
 
 test('foreign money from a private account is listed with its day and rate, and nothing else of that account', async () => {
   const secret = await addForeignCash(taxpayer, owner, { code: '1900', name: 'Kas Siti', isPrivate: true })
-  await addForeignCash(taxpayer, keeper)
+  const usd = await addForeignCash(taxpayer, keeper)
   const actions = ['books.entry.create', 'books.entry.view', 'books.account.post', 'books.account.view']
   await addGrant({ to_user_id: owner, given_by: keeper, taxpayer_id: taxpayer }, actions)
   await signInAs(owner)
@@ -509,4 +509,15 @@ test('foreign money from a private account is listed with its day and rate, and 
   ])
   expect(file.hidden).toBe(2)
   for (const word of [secret, 'Kas Siti', '1900']) expect(JSON.stringify(file)).not.toContain(word)
+
+  // Marked as not for tax it is left out with the same value, though the user may open no entry on it.
+  await choose(taxpayer, keeper, { '1010': 'notForTax' })
+  const marked = await of('2025')
+  expect(marked.file.assets.rows).toEqual([])
+  expect(marked.left).toMatchObject([{ id: usd, total: '560000.00' }])
+  expect(marked.accounts.find(({ account }) => account.id === usd)?.stands).toBe(true)
+  const before = await of('2024')
+  expect(before.left).toMatchObject([{ id: usd, total: '0.00' }])
+  expect(before.accounts.find(({ account }) => account.id === usd)?.stands).toBe(false)
+  for (const word of [secret, 'Kas Siti', '"1900"']) expect(JSON.stringify(marked)).not.toContain(word)
 })
