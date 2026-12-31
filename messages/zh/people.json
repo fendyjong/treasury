@@ -56,6 +56,7 @@
     "withdraw": "撤回",
     "count": "已同意 {approved} / 需 {needed}",
     "until": "截至 {date}",
+    "households": "已批准的家庭：{approved}，需要：{needed} · 表决于 {until} 结束",
     "closed": "该请求已结束。",
     "failed": "出现错误，未保存任何内容。请重试。",
     "done": "已生效。",
@@ -63,11 +64,24 @@
     "nobody": "目前没有人可以批准此事。",
     "notice": "有 {count} 个请求等待您的答复。"
   },
+  "server": {
+    "title": "服务器管理员",
+    "hint": "服务器管理员负责各家庭的管理员，但不会因此看到账簿。任命或撤销服务器管理员需要三个不同家庭的管理员批准（可征询的家庭不足三个时需全部批准）。表决持续 7 天，一次拒绝即告终止。提议人和当事人不参与批准。",
+    "name": "提议为服务器管理员",
+    "take": "提议撤销",
+    "takeConfirm": "将请所有家庭的管理员批准。{name} 无法阻止。",
+    "cancel": "取消",
+    "already": "此人已是服务器管理员。",
+    "notOne": "此人不是服务器管理员。",
+    "last": "没有其他可以登录的服务器管理员。请先任命另一位。"
+  },
   "kinds": {
     "household_join": "{proposer} 想迁入 {household}。",
     "household_join_own": "您想迁入 {username} 的家庭。",
     "household_delete": "{proposer} 想删除{shown, select, yes {家庭 {household}} other {一个空的家庭}}。",
-    "taxpayer_hand_over": "{proposer} 想将其管理的账簿移交给{shown, select, yes { {household} } other {其他家庭}}的 {person}（{username}）。"
+    "taxpayer_hand_over": "{proposer} 想将其管理的账簿移交给{shown, select, yes { {household} } other {其他家庭}}的 {person}（{username}）。",
+    "server_admin_name": "{proposer} 想让{shown, select, yes { {household} 的} other {}} {person}（{username}）成为服务器管理员。",
+    "server_admin_take": "{proposer} 想撤销{shown, select, yes { {household} 的} other {}} {person}（{username}）的服务器管理员身份。"
   },
   "move": {
     "title": "更换家庭",
