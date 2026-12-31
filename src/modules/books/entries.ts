@@ -206,7 +206,7 @@ function readFields({ date, description: typed, lines }: EntryFields) {
 }
 
 type Version = { entry: string; version: number; description: string; cancelled: boolean; saved_by: string }
-type Line = { account_id: string; debit: string; credit: string; memo: string | null; asset_id: string | null }
+export type Line = { account_id: string; debit: string; credit: string; memo: string | null; asset_id: string | null }
 
 async function storeVersion(trx: Transaction<DB>, { entry, ...version }: Version, date: string, lines: Line[]) {
   const { id: version_id } = await trx
@@ -218,6 +218,34 @@ async function storeVersion(trx: Transaction<DB>, { entry, ...version }: Version
     .insertInto('books_lines')
     .values(lines.map((line, position) => ({ ...line, version_id, position })))
     .execute()
+}
+
+type NewEntry = {
+  taxpayer: string
+  /** The user it is stored under. */
+  by: string
+  description: string
+  date: string
+  lines: Line[]
+  /** Whether a closing makes it. */
+  carried?: boolean
+}
+
+/** Stores a new entry with the next number and returns its id. The caller has checked it and holds the lock. */
+export async function storeEntry(trx: Transaction<DB>, entry: NewEntry) {
+  const { taxpayer, by, description, date, lines, carried = false } = entry
+  const { number } = await trx
+    .selectFrom('books_entries')
+    .select(sql<number>`coalesce(max(number), 0) + 1`.as('number'))
+    .where('taxpayer_id', '=', taxpayer)
+    .executeTakeFirstOrThrow()
+  const { id } = await trx
+    .insertInto('books_entries')
+    .values({ taxpayer_id: taxpayer, number, current_version: 1, created_by: by, carried })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  await storeVersion(trx, { entry: id, version: 1, description, cancelled: false, saved_by: by }, date, lines)
+  return id
 }
 
 const currentOf = (trx: Transaction<DB>, entry: string) =>
@@ -352,18 +380,7 @@ export async function saveEntry(fields: EntryFields): Promise<Saved> {
       )
       return { ok: true, entry: based.id }
     }
-    const { number } = await trx
-      .selectFrom('books_entries')
-      .select(sql<number>`coalesce(max(number), 0) + 1`.as('number'))
-      .where('taxpayer_id', '=', taxpayer)
-      .executeTakeFirstOrThrow()
-    const { id } = await trx
-      .insertInto('books_entries')
-      .values({ taxpayer_id: taxpayer, number, current_version: 1, created_by: user.id })
-      .returning('id')
-      .executeTakeFirstOrThrow()
-    await storeVersion(trx, { entry: id, version: 1, description, cancelled: false, saved_by: user.id }, date, lines)
-    return { ok: true, entry: id }
+    return { ok: true, entry: await storeEntry(trx, { taxpayer, by: user.id, description, date, lines }) }
   })
 }
 

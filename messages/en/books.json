@@ -1,6 +1,18 @@
 {
   "title": "Books",
   "notOpened": "The books are not open yet.",
+  "closed": "These books are closed. Nothing is booked in them any more.",
+  "closedInto": "These books closed on {date} and were carried into the books of <books>{name}</books>.",
+  "carriedOut": "Closed and carried into other books",
+  "carriedIn": "Carried over from the books of {name}",
+  "closing": {
+    "day": "Books close only on a 31 December that has passed.",
+    "currency": "The two books have different currencies.",
+    "later": "There is an entry or a passed asset after that day. Move or cancel the entry, enter it in the other books, or take a later year.",
+    "private": "A private account still has a balance. Its owner opens it to the others, or empties it with an entry dated on the last day of the year or before.",
+    "equity": "The old books have no equity account for the result so far.",
+    "picked": "Pick an account of the same kind in the new books for every balance. It may not be archived or private."
+  },
   "open": {
     "title": "Open the books",
     "currency": "Currency",
@@ -47,7 +59,8 @@
     "amountInvalid": "The amount is not valid. Type it without thousands separators and with at most two decimals, for example 1500000 or 1500000.50.",
     "unbalanced": "Debits and credits differ.",
     "stale": "Someone else changed this entry. Reload the page.",
-    "assetInvalid": "What was typed about the asset is not valid, or this account cannot have an asset."
+    "assetInvalid": "What was typed about the asset is not valid, or this account cannot have an asset.",
+    "carried": "This entry was made when books closed, and it is never changed or cancelled. Put a mistake right with an ordinary entry."
   },
   "save": "Save",
   "accounts": {
@@ -66,7 +79,8 @@
     "archived": "Archived",
     "balance": "Balance",
     "codeTaken": "The code is already used.",
-    "invalid": "The code or the name is not valid."
+    "invalid": "The code or the name is not valid.",
+    "carried": "This account took over a balance when books closed, so it is not made private. Open a new account for a private one."
   },
   "account": {
     "archived": "An archived account cannot be used."
