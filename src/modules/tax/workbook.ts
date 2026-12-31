@@ -106,18 +106,21 @@ export async function workbook(file: Figures['file'], { name, country, currency,
     const record = row.of === 'asset' ? row.record : null
     const assessed = record?.assessed[year]
     const notes = text(record?.notes)
+    const purchase = row.of === 'asset' ? undefined : row.purchase
     return [
       text(nameOf(row)),
       text(record?.group),
-      text(record?.year),
+      text(record?.year ?? purchase?.day.slice(0, 4)),
       amount(row.cost),
       assessed ? amount(assessed) : null,
       amount(row.amount),
       row.of === 'asset' && row.sold ? { value: Number(row.sold), type: Number } : null,
       text(record?.documentType),
       text(record?.documentNumber),
-      text(record?.quantity && inLocale(record.quantity)),
-      text(record?.unit),
+      purchase ? amount(purchase.amount) : text(record?.quantity && inLocale(record.quantity)),
+      text(record?.unit ?? purchase?.currency),
+      text(purchase?.day),
+      text(purchase && inLocale(purchase.rate)),
       text(record?.country && countries.of(record.country)),
       notes && { ...notes, wrap: true },
     ]
@@ -126,9 +129,10 @@ export async function workbook(file: Figures['file'], { name, country, currency,
     [
       ...['field.name', 'field.group', 'field.year', 'cost', 'assessed', 'amount'].map((key) => tAssets(key)),
       t('column.sold'),
-      ...['documentType', 'documentNumber', 'quantity', 'unit', 'country', 'notes'].map((key) =>
-        tAssets(`field.${key}`)
-      ),
+      ...['documentType', 'documentNumber', 'quantity', 'unit'].map((key) => tAssets(`field.${key}`)),
+      t('column.boughtOn'),
+      t('column.rate'),
+      ...['country', 'notes'].map((key) => tAssets(`field.${key}`)),
     ].map(head),
     ...file.assets.rows.map(assetRow),
     [text(t('total')), null, null, null, null, amount(file.assets.total)],
