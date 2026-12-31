@@ -37,6 +37,8 @@ export const steps: Record<string, Step> = {
   taxpayer_hand_over: (...of) => carryOutHandOver(...of),
   household_delete: deleteHousehold,
   sign_in_reset: (request, trx) => allowReset(request, trx),
+  server_admin_name: nameServerAdmin,
+  server_admin_take: takeServerAdmin,
 }
 
 /** Everybody who could approve a step for the user, without the user. */
@@ -59,7 +61,7 @@ export async function otherUser(trx: Trx, typed: string, self: string) {
       .selectFrom('users')
       .innerJoin('households', 'households.id', 'household_id')
       .select(['users.id', 'username', 'display_name as person', 'household_id', 'households.name as household'])
-      .select(['role', 'switched_off_at', isAble.as('able')])
+      .select(['role', 'switched_off_at', 'server_admin', isAble.as('able')])
       .where('username', '=', username)
       .executeTakeFirst())
   if (!found) throw new Refusal('users.notFound')
@@ -125,17 +127,97 @@ async function addUser({ proposer_user_id, household_id, detail }: Request, trx:
   await writePeopleEvent(trx, { kind: 'user_added', actor, subject: id, detail: { household: household_id } })
 }
 
+/** Every user with the mark of the server, by id: whoever holds them all does so in one order. */
+const serverAdmins = (trx: Trx) =>
+  trx
+    .selectFrom('users')
+    .select(['id', isAble.as('able')])
+    .where('server_admin', '=', true)
+    .orderBy('id')
+
+/** Whether nobody else with the mark can sign in. */
+const isLastOf = (marked: { id: string; able: boolean }[], user: string) =>
+  !marked.some(({ id, able }) => able && id !== user)
+
+/** Proposes to make somebody a server admin or to take the mark from one. The admins of all households are asked. */
+export async function proposeServerAdmin(typed: string, to: 'name' | 'take'): Promise<Proposed> {
+  const { id: proposer, role, serverAdmin } = await requireUser()
+  if (role !== 'admin' && !serverAdmin) throw new AccessDenied('neither an admin nor a server admin')
+  return allOrNothing('proposing a vote about a server admin', async (trx) => {
+    const { id: subject, person, username, household, ...user } = await otherUser(trx, typed, proposer)
+    if (to === 'name') {
+      if (!user.able) throw new Refusal('users.notFound')
+      if (user.server_admin) throw new Refusal('server.already')
+    } else {
+      if (!user.server_admin) throw new Refusal('server.notOne')
+      // Without the locks, only to refuse early: `takeServerAdmin` looks again under them.
+      if (isLastOf(await serverAdmins(trx).execute(), subject)) throw new Refusal('server.last')
+    }
+    // Also one whose sign-in is being reset, who answers once they are back; not one who has never set up.
+    const admins = await trx
+      .selectFrom('users')
+      .select(['id', 'household_id'])
+      .where('role', '=', 'admin')
+      .where('switched_off_at', 'is', null)
+      .where('added_by', 'is', null)
+      .where('id', 'not in', [proposer, subject])
+      .execute()
+    if (admins.length === 0) throw new Refusal('requests.nobody')
+    const voters = Object.fromEntries(admins.map(({ id, household_id }) => [id, household_id]))
+    const about = { subject, detail: { person, username, household, voters }, once: subject }
+    return propose({ kind: `server_admin_${to}`, proposer, ...about, asked: Object.keys(voters) }, trx)
+  })
+}
+
+async function nameServerAdmin({ subject_user_id: subject }: Request, trx: Trx, actor: string | null) {
+  const { numUpdatedRows } = await trx
+    .updateTable('users')
+    .set({ server_admin: true })
+    .where('id', '=', subject)
+    .where('server_admin', '=', false)
+    .where(isAble)
+    .executeTakeFirst()
+  if (!numUpdatedRows) throw new CannotCarryOut('the user cannot sign in or is a server admin already')
+  await writePeopleEvent(trx, { kind: 'server_admin_set', actor, subject, detail: { on: true } })
+}
+
+async function takeServerAdmin({ subject_user_id }: Request, trx: Trx, actor: string | null) {
+  const subject = subject_user_id!
+  // All of them are held: of two removals at once the second sees whom the first left.
+  const marked = await serverAdmins(trx).forNoKeyUpdate().execute()
+  if (!marked.some(({ id }) => id === subject) || isLastOf(marked, subject))
+    throw new CannotCarryOut('no server admin, or the last one who can sign in')
+  await trx.updateTable('users').set({ server_admin: false }).where('id', '=', subject).execute()
+  await writePeopleEvent(trx, { kind: 'server_admin_set', actor, subject, detail: { on: false } })
+}
+
 /**
  * Switches a member of the household off, or anybody of it on again, at once. For its admins alone; another admin is
- * switched off by a server admin only.
+ * switched off by a server admin only. The last server admin who can sign in stays.
  */
 export async function proposeSwitch(typed: string, to: 'off' | 'on'): Promise<Proposed> {
   const { id: proposer } = await requireUser()
   return allOrNothing('switching a user', async (trx) => {
+    // Before the subject's own row, in the order in which `takeServerAdmin` holds them.
+    const isMarked = to === 'off' && (await otherUser(trx, typed, proposer)).server_admin
+    const marked = isMarked ? await serverAdmins(trx).forNoKeyUpdate().execute() : null
     const { id: subject, person, username, ...user } = await subjectOf(trx, typed, proposer)
     if (!(await ableAdmins(trx, user.household_id)).includes(proposer)) throw new Refusal('users.adminOnly')
     if ((user.switched_off_at === null) === (to === 'on')) throw new Refusal('users.alreadySo')
     if (to === 'off' && user.role === 'admin') throw new Refusal('users.byServerAdmin')
+    if (to === 'off' && user.server_admin) {
+      // The mark came after the first look, so not all of them are held.
+      if (!marked) throw new Refusal('requests.failed')
+      if (isLastOf(marked, subject)) throw new Refusal('server.last')
+      const onProposer = await trx
+        .selectFrom('access_requests')
+        .select('id')
+        .where('kind', '=', 'server_admin_take')
+        .where('subject_user_id', '=', proposer)
+        .where('closed_at', 'is', null)
+        .executeTakeFirst()
+      if (onProposer) throw new AccessDenied('a vote to remove them as server admin is open')
+    }
     const detail = { person, username, household: user.household }
     const about = { subject, household: user.household_id, detail, once: subject }
     return propose({ kind: `user_${to}`, proposer, ...about, asked: [], adminDecides: true }, trx)

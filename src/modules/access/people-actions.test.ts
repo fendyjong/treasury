@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import {
   addUser,
   answerRequest,
+  changeServerAdmin,
   deleteHousehold,
   handTaxpayerOver,
   joinHousehold,
@@ -51,8 +52,8 @@ test('a form with nothing in it is refused by every action, and no page is made 
   expect(await saveSuccessor(null, empty)).toEqual(refused('users.notFound'))
   for (const action of [startOwnHousehold, joinHousehold, handTaxpayerOver])
     expect(await action(null, empty)).toEqual(refused('move.confirmNeeded'))
-  for (const action of [deleteHousehold, answerRequest, withdrawRequest, makeCode, setRoleAction])
-    expect(await action(null, empty)).toEqual(refused('denied'))
+  const rest = [deleteHousehold, answerRequest, withdrawRequest, makeCode, setRoleAction, changeServerAdmin]
+  for (const action of rest) expect(await action(null, empty)).toEqual(refused('denied'))
   expect(revalidatePath).not.toHaveBeenCalled()
 })
 
@@ -127,4 +128,16 @@ test('an answer that is neither yes nor no is refused, and the request stays una
 test('the step that took the admin role away is none of this page any more', async () => {
   expect(await switchUser(null, formOf({ username: 'siti', to: 'take' }))).toEqual(refused('denied'))
   expect(await db.selectFrom('access_requests').select('id').execute()).toEqual([])
+})
+
+test('a vote about a server admin is proposed by the form, and another word than the two is refused', async () => {
+  await addAbleUser(await addHousehold())
+  expect(await changeServerAdmin(null, formOf({ username: 'siti', to: 'both' }))).toEqual(refused('denied'))
+  expect(await changeServerAdmin(null, formOf({ username: 'siti', to: 'take' }))).toEqual(refused('server.notOne'))
+  expect(revalidatePath).not.toHaveBeenCalled()
+  expect(await changeServerAdmin(null, formOf({ username: 'siti', to: 'name' }))).toEqual({ ok: true, done: false })
+  expect(revalidatePath).toHaveBeenCalledTimes(1)
+  await db.updateTable('users').set({ role: 'manager' }).where('id', '=', siti).execute()
+  await signInAs(siti)
+  expect(await changeServerAdmin(null, formOf({ username: 'budi', to: 'name' }))).toEqual(refused('denied'))
 })

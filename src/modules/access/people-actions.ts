@@ -6,6 +6,7 @@ import {
   makeSetupCode,
   proposeDeletion,
   proposeJoin,
+  proposeServerAdmin,
   proposeSwitch,
   proposeUser,
   startHousehold,
@@ -32,6 +33,14 @@ export async function switchUser(_: unknown, form: FormData): Promise<MaybeDone>
     const to = text(form, 'to')
     if (to !== 'off' && to !== 'on') throw new AccessDenied('no such change')
     return proposeSwitch(text(form, 'username'), to)
+  })
+}
+
+export async function changeServerAdmin(_: unknown, form: FormData): Promise<MaybeDone> {
+  return acted(async () => {
+    const to = text(form, 'to')
+    if (to !== 'name' && to !== 'take') throw new AccessDenied('no such vote')
+    return proposeServerAdmin(text(form, 'username'), to)
   })
 }
 

@@ -147,7 +147,7 @@ export async function keptTaxpayer(id: string) {
 
 /** What `/households/people` shows the signed-in user. */
 export async function peoplePage() {
-  const { id: user, householdId, role } = await requireUser()
+  const { id: user, householdId, role, serverAdmin } = await requireUser()
   const maySetRoles = await can('access.user.role', { household: householdId })
 
   const others = await db
@@ -195,6 +195,17 @@ export async function peoplePage() {
     .orderBy('created_at')
     .execute()
 
+  const serverAdmins =
+    role === 'admin' || serverAdmin
+      ? await db
+          .selectFrom('users')
+          .select(['id', 'display_name as name', 'username', 'switched_off_at'])
+          .where('server_admin', '=', true)
+          .orderBy('display_name')
+          .orderBy('username')
+          .execute()
+      : null
+
   return {
     isAdmin: role === 'admin',
     users: (await ownHouseholdUsers()).map(({ id, name, role }) => ({
@@ -210,5 +221,14 @@ export async function peoplePage() {
     successor: (await successorNamedBy(user))?.name ?? null,
     successorOf,
     emptyHouseholds: empty.map(({ id, created_at }) => ({ id, startedOn: dayOf(created_at) })),
+    /** In every household; null for whoever may not know them. */
+    serverAdmins:
+      serverAdmins?.map(({ id, name, username, switched_off_at }) => ({
+        id,
+        name,
+        username,
+        off: switched_off_at !== null,
+        own: id === user,
+      })) ?? null,
   }
 }

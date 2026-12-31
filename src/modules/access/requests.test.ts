@@ -3,9 +3,9 @@ import { resetDatabase } from '@/db/test-reset'
 import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AccessDenied, currentUser } from './check'
-import { proposeDeletion, proposeJoin, steps } from './request-kinds'
+import { proposeDeletion, proposeJoin, proposeServerAdmin, steps } from './request-kinds'
 import { answer, makeWay, openRequests, settle, waitingFor, withdraw } from './requests'
 import { handOver } from './succession'
 import {
@@ -321,4 +321,101 @@ test('the migration ends the votes about people that are open, and leaves every 
       ['user_off', false, 'objected'],
     ])
   )
+})
+
+describe('a vote about a server admin', () => {
+  let jauh: string
+  /** Budi proposes Siti, and the admin of the only other household is asked. */
+  async function naming() {
+    jauh = await addAbleUser(await addHousehold(), { username: 'jauh', display_name: 'Orang Jauh' })
+    expect(await as(budi, () => proposeServerAdmin('siti', 'name'))).toEqual({ ok: true, done: false })
+    return (await requests()).at(-1)!.id
+  }
+  const outcomeOf = async (id: string) => (await requests()).find((request) => request.id === id)!.outcome
+  const hasMark = async (id: string) =>
+    (await db.selectFrom('users').select('server_admin').where('id', '=', id).executeTakeFirstOrThrow()).server_admin
+
+  test('is decided at 7 days and not before, and another request of 7 days is left alone', async () => {
+    const deleting = await deletingAHousehold()
+    await as(siti, () => answer(deleting, 'approve'))
+    const id = await naming()
+    await as(jauh, () => answer(id, 'approve'))
+    expect(await outcomeOf(id)).toBeNull()
+    await passDays(6)
+    await settle()
+    expect([await outcomeOf(id), await hasMark(siti)]).toEqual([null, false])
+    await passDays(1)
+    await settle()
+    expect([await outcomeOf(id), await hasMark(siti)]).toEqual(['done', true])
+    expect(await outcomeOf(deleting)).toBeNull()
+    expect(await events('server_admin_set')).toEqual([
+      { kind: 'server_admin_set', actor: null, subject: siti, detail: { on: true } },
+    ])
+  })
+
+  test('without the approval it needs it lapses, and the same person can be proposed again', async () => {
+    const id = await naming()
+    await passDays(7)
+    await settle()
+    expect([await outcomeOf(id), await hasMark(siti)]).toEqual(['lapsed', false])
+    expect(await as(budi, () => proposeServerAdmin('siti', 'name'))).toEqual({ ok: true, done: false })
+  })
+
+  test('one refusal ends it at once, and the same person can be proposed again at once', async () => {
+    const id = await naming()
+    await as(jauh, () => answer(id, 'refuse'))
+    expect(await outcomeOf(id)).toBe('refused')
+    expect(await as(budi, () => proposeServerAdmin('siti', 'name'))).toEqual({ ok: true, done: false })
+  })
+
+  test('two pages that ask for the outcome at one moment settle it once', async () => {
+    const id = await naming()
+    await as(jauh, () => answer(id, 'approve'))
+    await passDays(7)
+    // The events are held, so the first is still at its step when the second comes.
+    const calls = await db.transaction().execute(async (trx) => {
+      await sql`lock table access_events in share mode`.execute(trx)
+      const first = settle()
+      await connectionsWait(1)
+      const both = Promise.all([first, settle()])
+      await connectionsWait(2)
+      return { both }
+    })
+    await calls.both
+    expect(await outcomeOf(id)).toBe('done')
+    expect(await events('server_admin_set')).toHaveLength(1)
+    expect(await events('request_closed')).toHaveLength(1)
+  })
+
+  test('only somebody asked answers it, so neither its proposer, the one concerned nor a member does', async () => {
+    const id = await naming()
+    for (const user of [budi, siti, joko])
+      for (const given of ['approve', 'refuse'] as const)
+        await expect(as(user, () => answer(id, given))).rejects.toThrow(AccessDenied)
+    expect(await outcomeOf(id)).toBeNull()
+    await as(budi, () => withdraw(id))
+    expect(await outcomeOf(id)).toBe('withdrawn')
+  })
+
+  test('is listed with its households and its day, also while nobody asked can sign in', async () => {
+    const deleting = await deletingAHousehold()
+    await naming()
+    const until = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    const vote = { kind: 'server_admin_name', proposer: 'Budi Contoh', person: 'Siti Contoh', username: 'siti' }
+    const counted = { approvals: { approved: 0, needed: 1 }, until, isVote: true }
+    expect(await as(jauh, openRequests)).toEqual([
+      { id: expect.any(String), ...vote, ...counted, role: 'asked', household: 'Rumah Contoh' },
+    ])
+    expect(await as(siti, openRequests)).toMatchObject([
+      { ...vote, ...counted, role: 'subject', household: 'Rumah Contoh' },
+      { id: deleting, isVote: false },
+    ])
+    await db.updateTable('users').set({ password_hash: null }).where('id', '=', jauh).execute()
+    expect((await as(budi, openRequests))[0]).toMatchObject({
+      ...vote,
+      ...counted,
+      role: 'proposer',
+      household: null,
+    })
+  })
 })

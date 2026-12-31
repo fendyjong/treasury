@@ -9,11 +9,13 @@ import {
   newUsers,
   proposeDeletion,
   proposeJoin,
+  proposeServerAdmin,
   proposeSwitch,
   proposeUser,
   startHousehold,
+  steps,
 } from './request-kinds'
-import { answer, openRequests, settle, type Proposed } from './requests'
+import { answer, CannotCarryOut, openRequests, settle, type Proposed } from './requests'
 import { hashSetupCode, newSetupCode, setupCodeExpiry } from './setup-code'
 import { finishSetup } from './sign-in'
 import { nameSuccessor } from './succession'
@@ -709,11 +711,336 @@ test('a deletion lapses when something came to refer to the household meanwhile'
   expect((await requests())[0].outcome).toBe('lapsed')
 })
 
+describe('a vote about a server admin', () => {
+  let ani: string
+  let joko: string
+  let homes: string[]
+  let tuti: string
+  let wati: string
+  let rina: string
+
+  // Ani has the mark and is, like Joko, a member of Budi's household. The other three are admins of a household each.
+  beforeEach(async () => {
+    ani = await addAbleUser(household, { username: 'ani', role: 'reader', server_admin: true })
+    joko = await addAbleUser(household, { username: 'joko', display_name: 'Joko Contoh', role: 'manager' })
+    homes = [await addHousehold(), await addHousehold(household), await addHousehold()]
+    tuti = await addAbleUser(homes[0], { username: 'tuti' })
+    wati = await addAbleUser(homes[1], { username: 'wati' })
+    rina = await addAbleUser(homes[2], { username: 'rina' })
+  })
+
+  const set = (id: string, values: object) => db.updateTable('users').set(values).where('id', '=', id).execute()
+  const marked = async () =>
+    (await db.selectFrom('users').select('id').where('server_admin', '=', true).execute()).map(({ id }) => id).sort()
+  const vote = async () => (await requests()).at(-1)!
+  const approve = async (...people: string[]) => {
+    const { id } = await vote()
+    for (const person of people) {
+      await signInAs(person)
+      await answer(id, 'approve')
+    }
+  }
+  const sevenDays = async () => {
+    await passDays(7)
+    await settle()
+  }
+
+  test('an admin or a server admin proposes one, and nobody else, signed out or switched off', async () => {
+    for (const to of ['name', 'take'] as const) {
+      await signInAs(joko)
+      await expect(proposeServerAdmin(to === 'name' ? 'tuti' : 'ani', to)).rejects.toThrow(AccessDenied)
+      // Not even whether a user name exists.
+      await expect(proposeServerAdmin('nobody', to)).rejects.toThrow(AccessDenied)
+    }
+    await set(tuti, { switched_off_at: new Date() })
+    await signInAs(tuti)
+    await expect(proposeServerAdmin('joko', 'name')).rejects.toThrow('redirect to /sign-in')
+    newBrowser()
+    await expect(proposeServerAdmin('joko', 'name')).rejects.toThrow('redirect to /sign-in')
+    expect(await requests()).toEqual([])
+
+    // Ani only reads in her household, and has the mark.
+    await signInAs(ani)
+    expect(await proposeServerAdmin('joko', 'name')).toEqual(waits)
+  })
+
+  test('each refusal, with nothing stored', async () => {
+    await addUser(household, { username: 'baru' })
+    await addAbleUser(household, { username: 'pergi', switched_off_at: new Date() })
+    for (const name of ['nobody', 'x!', 'baru', 'pergi'])
+      await expect(proposeServerAdmin(name, 'name')).rejects.toMatchObject(key('users.notFound'))
+    await expect(proposeServerAdmin('nobody', 'take')).rejects.toMatchObject(key('users.notFound'))
+    for (const to of ['name', 'take'] as const)
+      await expect(proposeServerAdmin(' BUDI ', to)).rejects.toMatchObject(key('users.self'))
+    await expect(proposeServerAdmin('ani', 'name')).rejects.toMatchObject(key('server.already'))
+    await expect(proposeServerAdmin('joko', 'take')).rejects.toMatchObject(key('server.notOne'))
+    // Another one with the mark who cannot sign in does not help.
+    await set(tuti, { server_admin: true, password_hash: null })
+    await expect(proposeServerAdmin('ani', 'take')).rejects.toMatchObject(key('server.last'))
+    expect(await requests()).toEqual([])
+  })
+
+  test('the same vote is open once, whoever proposes it', async () => {
+    await set(tuti, { server_admin: true })
+    expect(await proposeServerAdmin('ani', 'take')).toEqual(waits)
+    await signInAs(tuti)
+    await expect(proposeServerAdmin('ani', 'take')).rejects.toMatchObject(key('users.alreadyOpen'))
+    expect(await requests()).toHaveLength(1)
+  })
+
+  test('without another admin to ask, nothing is stored', async () => {
+    for (const id of [tuti, wati]) await set(id, { switched_off_at: new Date() })
+    // Never set up.
+    await set(rina, { password_hash: null, added_by: budi })
+    await expect(proposeServerAdmin('joko', 'name')).rejects.toMatchObject(key('requests.nobody'))
+    // The one concerned is not asked either.
+    await set(rina, { password_hash: 'set', added_by: null })
+    await expect(proposeServerAdmin('rina', 'name')).rejects.toMatchObject(key('requests.nobody'))
+    expect(await requests()).toEqual([])
+  })
+
+  test('the admins of every household are asked, with one whose sign-in is being reset', async () => {
+    const second = await addAbleUser(household)
+    await set(wati, { password_hash: null })
+    await addUser(homes[0], { added_by: tuti })
+    await addAbleUser(homes[0], { switched_off_at: new Date() })
+    await addAbleUser(homes[0], { role: 'manager' })
+    expect(await proposeServerAdmin('joko', 'name')).toEqual(waits)
+    expect(await asked()).toEqual([second, tuti, wati, rina].sort())
+    expect(await vote()).toMatchObject({
+      kind: 'server_admin_name',
+      proposer_user_id: budi,
+      subject_user_id: joko,
+      household_id: null,
+      once: joko,
+      admin_decides: false,
+      detail: {
+        person: 'Joko Contoh',
+        username: 'joko',
+        household: 'Rumah Contoh',
+        voters: { [second]: household, [tuti]: homes[0], [wati]: homes[1], [rina]: homes[2] },
+      },
+    })
+    // Wati answers once she is back.
+    await set(wati, { password_hash: 'set' })
+    await approve(tuti, wati, rina)
+    await sevenDays()
+    expect(await marked()).toEqual([ani, joko].sort())
+  })
+
+  test.each([
+    ['one household', 1],
+    ['two households', 2],
+  ])('with %s to ask, all of them are needed', async (_, count) => {
+    const admins = [tuti, wati, rina]
+    for (const other of admins.slice(count)) await set(other, { switched_off_at: new Date() })
+    await proposeServerAdmin('joko', 'name')
+    const { voters } = (await vote()).detail as { voters: Record<string, string> }
+    expect(Object.values(voters).sort()).toEqual(homes.slice(0, count).sort())
+    await approve(...admins.slice(0, count - 1))
+    await sevenDays()
+    expect((await vote()).outcome).toBe('lapsed')
+    await signInAs(budi)
+    await proposeServerAdmin('joko', 'name')
+    await approve(...admins.slice(0, count))
+    await sevenDays()
+    expect((await vote()).outcome).toBe('done')
+  })
+
+  test('of four households three name one, and three people of two do not', async () => {
+    const second = await addAbleUser(homes[0])
+    await addAbleUser(await addHousehold())
+    await proposeServerAdmin('joko', 'name')
+    await approve(tuti, second, wati)
+    await sevenDays()
+    expect([(await vote()).outcome, await marked()]).toEqual(['lapsed', [ani]])
+
+    await signInAs(budi)
+    await proposeServerAdmin('joko', 'name')
+    await approve(tuti, wati, rina)
+    // Not before the day.
+    expect(await marked()).toEqual([ani])
+    await sevenDays()
+    expect([(await vote()).outcome, await marked()]).toEqual(['done', [ani, joko].sort()])
+    expect((await events()).at(-1)).toEqual(['server_admin_set', null, joko, { on: true }])
+  })
+
+  test('whoever moved counts for the household they were asked for, and only as an admin who can sign in', async () => {
+    await proposeServerAdmin('joko', 'name')
+    // Not asked. Without this admin Rina would get her role back by herself.
+    await addAbleUser(homes[2])
+    await approve(tuti, wati, rina)
+    // Now two of them are in one household, and still speak for two.
+    await set(wati, { household_id: homes[0] })
+    const { id } = await vote()
+    const approvals = async () => {
+      await signInAs(budi)
+      return (await openRequests()).find((request) => request.id === id)!.approvals
+    }
+    expect(await approvals()).toEqual({ approved: 3, needed: 3 })
+    await set(rina, { role: 'manager' })
+    expect(await approvals()).toEqual({ approved: 2, needed: 3 })
+    await set(rina, { role: 'admin', password_hash: null })
+    expect(await approvals()).toEqual({ approved: 2, needed: 3 })
+    await sevenDays()
+    expect([(await vote()).outcome, await marked()]).toEqual(['lapsed', [ani]])
+  })
+
+  test('the vote goes on when its proposer is switched off', async () => {
+    await proposeServerAdmin('joko', 'name')
+    await approve(tuti, wati, rina)
+    await set(budi, { switched_off_at: new Date() })
+    await sevenDays()
+    expect((await vote()).outcome).toBe('done')
+  })
+
+  test.each([
+    ['cannot sign in', { password_hash: null }],
+    ['is switched off', { switched_off_at: new Date() }],
+    ['has the mark already', { server_admin: true }],
+  ])('on the last day somebody who %s is not named', async (_, values) => {
+    await proposeServerAdmin('joko', 'name')
+    await approve(tuti, wati, rina)
+    await set(joko, values)
+    await sevenDays()
+    expect((await vote()).outcome).toBe('lapsed')
+    expect(await events()).toEqual([])
+  })
+
+  test('the mark is taken, also from one who is switched off and against their will', async () => {
+    await set(tuti, { server_admin: true, switched_off_at: new Date() })
+    await proposeServerAdmin('tuti', 'take')
+    await approve(wati, rina)
+    await sevenDays()
+    expect([(await vote()).outcome, await marked()]).toEqual(['done', [ani]])
+    expect(await events()).toEqual([['server_admin_set', null, tuti, { on: false }]])
+  })
+
+  // The other one with the mark, whom nobody asks, so all three approvals count.
+  let lain: string
+  test.each([
+    ['lost the mark already', () => set(ani, { server_admin: false })],
+    ['is the last one who can sign in', () => set(lain, { password_hash: null })],
+  ])('on the last day nothing is taken from somebody who %s', async (_, change) => {
+    lain = await addAbleUser(homes[0], { role: 'reader', server_admin: true })
+    await proposeServerAdmin('ani', 'take')
+    await approve(tuti, wati, rina)
+    await change()
+    const before = await marked()
+    await sevenDays()
+    expect([(await vote()).outcome, await marked()]).toEqual(['lapsed', before])
+    expect(await events()).toEqual([])
+  })
+
+  /** What the step of a removal gets; it reads the subject only. */
+  const removing = async (subject: string) => {
+    await db.insertInto('access_requests').values({ kind: 'server_admin_take', subject_user_id: subject }).execute()
+    return vote()
+  }
+
+  test('of two removals at one moment one server admin is left', async () => {
+    await set(tuti, { server_admin: true })
+    const [first, second] = [await removing(ani), await removing(tuti)]
+    const calls = await db.transaction().execute(async (trx) => {
+      await steps.server_admin_take(first, trx, null)
+      const other = db.transaction().execute((on) => steps.server_admin_take(second, on, null))
+      const refused = expect(other).rejects.toThrow(CannotCarryOut)
+      // Without the lock it would end here, having counted Ani.
+      await Promise.race([refused, connectionsWait(1)])
+      return { refused }
+    })
+    await calls.refused
+    expect(await marked()).toEqual([tuti])
+  })
+
+  test('a removal and a switching off at one moment leave one', async () => {
+    await set(tuti, { server_admin: true })
+    const request = await removing(tuti)
+    const calls = await db.transaction().execute(async (trx) => {
+      await steps.server_admin_take(request, trx, null)
+      const refused = expect(proposeSwitch('ani', 'off')).rejects.toMatchObject(key('server.last'))
+      await Promise.race([refused, connectionsWait(1)])
+      return { refused }
+    })
+    await calls.refused
+    expect([await marked(), await switchedOff(ani)]).toEqual([[ani], false])
+  })
+
+  test('a switching off and a removal at one moment leave one, with the switching off first', async () => {
+    await set(tuti, { server_admin: true })
+    // Ani keeps a taxpayer, so they are switched off and not deleted.
+    await addTaxpayerOf(ani, household)
+    const request = await removing(tuti)
+    const calls = await db.transaction().execute(async (trx) => {
+      // Holds the switching off at its first event, when it holds the rows of everybody with the mark.
+      await sql`lock table access_events in share mode`.execute(trx)
+      const switching = proposeSwitch('ani', 'off')
+      await connectionsWait(1)
+      const other = db.transaction().execute((on) => steps.server_admin_take(request, on, null))
+      const refused = expect(other).rejects.toThrow(CannotCarryOut)
+      await connectionsWait(2)
+      return { switching, refused }
+    })
+    expect(await calls.switching).toEqual(atOnce)
+    await calls.refused
+    // Whoever is switched off keeps the mark, so only Tuti can sign in with it.
+    expect([await marked(), await switchedOff(ani)]).toEqual([[ani, tuti].sort(), true])
+  })
+
+  test('an admin switches off a member with the mark, but not the last who can sign in', async () => {
+    await expect(proposeSwitch('ani', 'off')).rejects.toMatchObject(key('server.last'))
+    await set(tuti, { server_admin: true, password_hash: null })
+    await expect(proposeSwitch('ani', 'off')).rejects.toMatchObject(key('server.last'))
+    expect([await requests(), await switchedOff(ani)]).toEqual([[], false])
+    await set(tuti, { password_hash: 'set' })
+    await addTaxpayerOf(ani, household)
+    expect(await proposeSwitch('ani', 'off')).toEqual(atOnce)
+    expect([await marked(), await switchedOff(ani)]).toEqual([[ani, tuti].sort(), true])
+    // The mark comes back with them.
+    expect(await proposeSwitch('ani', 'on')).toEqual(atOnce)
+    expect(await user(ani)).toMatchObject({ server_admin: true, switched_off_at: null })
+  })
+
+  test('nobody learns of the mark who may not switch the user off', async () => {
+    await signInAs(joko)
+    await expect(proposeSwitch('ani', 'off')).rejects.toMatchObject(key('users.adminOnly'))
+    await signInAs(tuti)
+    await expect(proposeSwitch('ani', 'off')).rejects.toMatchObject(key('users.notFound'))
+  })
+
+  test('whoever is to be removed switches off no server admin until the vote is over, and other members still', async () => {
+    await set(budi, { server_admin: true })
+    await signInAs(tuti)
+    await proposeServerAdmin('budi', 'take')
+    await signInAs(budi)
+    await expect(proposeSwitch('ani', 'off')).rejects.toThrow(AccessDenied)
+    expect(await switchedOff(ani)).toBe(false)
+    expect(await proposeSwitch('joko', 'off')).toEqual(atOnce)
+    const { id } = (await requests()).find(({ kind }) => kind === 'server_admin_take')!
+    await signInAs(wati)
+    await answer(id, 'refuse')
+    await signInAs(budi)
+    expect(await proposeSwitch('ani', 'off')).toEqual(atOnce)
+  })
+
+  test('a member who gets the mark at that moment is not switched off', async () => {
+    let switching
+    await db.transaction().execute(async (trx) => {
+      await trx.updateTable('users').set({ server_admin: true }).where('id', '=', joko).execute()
+      switching = expect(proposeSwitch('joko', 'off')).rejects.toMatchObject(key('requests.failed'))
+      await connectionsWait(1)
+    })
+    await switching
+    expect(await switchedOff(joko)).toBe(false)
+  })
+})
+
 test('nobody signed in proposes anything', async () => {
   newBrowser()
   for (const act of [
     () => proposeUser('Siti Contoh', 'siti'),
     () => proposeSwitch('budi', 'off'),
+    () => proposeServerAdmin('budi', 'name'),
     () => proposeJoin('budi'),
     () => proposeDeletion(household),
     () => startHousehold('Rumah Baru', 'ID'),

@@ -56,6 +56,7 @@
     "withdraw": "Withdraw",
     "count": "{approved} of {needed} approvals",
     "until": "Until {date}",
+    "households": "Households that have approved: {approved}, needed: {needed} · The vote ends on {until}",
     "closed": "This request is already closed.",
     "failed": "Something went wrong and nothing was saved. Try again.",
     "done": "It has taken effect.",
@@ -63,11 +64,24 @@
     "nobody": "There is nobody yet who can approve this.",
     "notice": "{count, plural, one {# request waits} other {# requests wait}} for your answer."
   },
+  "server": {
+    "title": "Server admins",
+    "hint": "Server admins look after the admins of every household and see no books by it. Appointing or removing one needs the approval of admins of three different households, or of all that can be asked when there are fewer. The vote lasts 7 days, and one refusal ends it. Whoever proposes it and the person concerned are not asked.",
+    "name": "Propose as server admin",
+    "take": "Propose removing",
+    "takeConfirm": "The admins of all households are asked to approve. {name} cannot stop it.",
+    "cancel": "Cancel",
+    "already": "This person is already a server admin.",
+    "notOne": "This person is not a server admin.",
+    "last": "No other server admin can sign in. Appoint another first."
+  },
   "kinds": {
     "household_join": "{proposer} wants to move into {household}.",
     "household_join_own": "You want to move into the household of {username}.",
     "household_delete": "{proposer} wants to delete {shown, select, yes {the household {household}} other {an empty household}}.",
-    "taxpayer_hand_over": "{proposer} wants to hand books they keep over to {person} ({username}) in {shown, select, yes {the household {household}} other {another household}}."
+    "taxpayer_hand_over": "{proposer} wants to hand books they keep over to {person} ({username}) in {shown, select, yes {the household {household}} other {another household}}.",
+    "server_admin_name": "{proposer} wants to make {person} ({username}){shown, select, yes { of {household}} other {}} a server admin.",
+    "server_admin_take": "{proposer} wants to remove {person} ({username}){shown, select, yes { of {household}} other {}} as server admin."
   },
   "move": {
     "title": "Change household",

@@ -12,8 +12,8 @@ import { randomUUID } from 'node:crypto'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { writeEvent } from './events'
-import { givenAccounts } from './people-data'
-import { proposeDeletion, proposeJoin, proposeUser, startHousehold } from './request-kinds'
+import { givenAccounts, peoplePage } from './people-data'
+import { proposeDeletion, proposeJoin, proposeServerAdmin, proposeUser, startHousehold } from './request-kinds'
 import { answer, settle } from './requests'
 import { setRole } from './roles'
 import { removeAdmin } from './server'
@@ -468,4 +468,77 @@ test('nobody signed in is sent to the sign-in page', async () => {
   for (const page of [PeoplePage, RequestsPage, NewHouseholdPage, Notices])
     await expect(page()).rejects.toThrow('redirect to /sign-in')
   await expect(keeperPage(household)).rejects.toThrow('redirect to /sign-in')
+})
+
+test('an admin and a server admin see who the server admins are, and a member does not', async () => {
+  await addAbleUser(elsewhere, { username: 'ani', display_name: 'Ani Contoh', server_admin: true, role: 'reader' })
+  const gone = { display_name: 'Tidak Aktif', server_admin: true, switched_off_at: new Date() }
+  await addUser(elsewhere, { username: 'pergi', ...gone })
+  const tasks = (part: string) => [...part.matchAll(/<button[^>]* aria-label="([^"]*)"/g)].map(([, name]) => name)
+
+  const seen = listed(await html(PeoplePage()), 'Server admins')
+  expect(seen).toContain('Ani Contoh (ani)')
+  expect(seen).toMatch(/Tidak Aktif \(pergi\)[^<]*Switched off/)
+  expect(seen).not.toMatch(/Ani Contoh \(ani\)[^<]*Switched off/)
+  expect(tasks(seen)).toEqual(['Propose removing: Ani Contoh', 'Propose removing: Tidak Aktif'])
+  expect(seen).toContain('aria-label="Propose as server admin"')
+  expect(seen).toContain('The vote lasts 7 days, and one refusal ends it.')
+
+  // Ani only reads in her household, and has no button for herself.
+  await signInAs((await db.selectFrom('users').select('id').where('username', '=', 'ani').executeTakeFirstOrThrow()).id)
+  const own = listed(await html(PeoplePage()), 'Server admins')
+  expect(own).toContain('Ani Contoh (ani)')
+  expect(tasks(own)).toEqual(['Propose removing: Tidak Aktif'])
+
+  for (const role of ['manager', 'reader']) {
+    await signInAs(await addAbleUser(household, { role }))
+    expect((await peoplePage()).serverAdmins).toBeNull()
+    const theirs = await html(PeoplePage())
+    for (const text of ['Server admins', 'Ani Contoh', 'Propose']) expect(theirs).not.toContain(text)
+  }
+})
+
+test('a vote counts households on the page of requests, and the one concerned has no button', async () => {
+  const joko = await addAbleUser(household, { username: 'joko', display_name: 'Joko Contoh', role: 'manager' })
+  await proposeServerAdmin('joko', 'name')
+  const votes = (approved: number) =>
+    `Households that have approved: ${approved}, needed: 2 · The vote ends on ${dayIn(7)}`
+
+  const asked = listed(await requestsAs(jauh), 'Waiting for your answer')
+  expect(asked).toContain('Budi Contoh wants to make Joko Contoh (joko) of Rumah Contoh a server admin.')
+  expect(asked).toContain(votes(0))
+  expect(asked).not.toMatch(/approvals|Until/)
+  expect(await html(Notices())).toContain('1 request waits for your answer.')
+  await answer((await db.selectFrom('access_requests').select('id').executeTakeFirstOrThrow()).id, 'approve')
+
+  const own = listed(await requestsAs(budi), 'Your requests')
+  expect(own).toContain('Budi Contoh wants to make Joko Contoh (joko) a server admin.')
+  expect(own).toContain(votes(1))
+  expect(own).toContain('Withdraw')
+  const subject = listed(await requestsAs(joko), 'About you')
+  expect(subject).toContain('Joko Contoh (joko) of Rumah Contoh a server admin.')
+  expect(subject).not.toContain('<button')
+})
+
+test.each([
+  [
+    'id',
+    'Budi ingin menjadikan Joko (joko) dari Rumah admin server.',
+    'Budi ingin memberhentikan Joko (joko) sebagai admin server.',
+  ],
+  [
+    'en',
+    'Budi wants to make Joko (joko) of Rumah a server admin.',
+    'Budi wants to remove Joko (joko) as server admin.',
+  ],
+  ['zh', 'Budi 想让 Rumah 的 Joko（joko）成为服务器管理员。', 'Budi 想撤销 Joko（joko）的服务器管理员身份。'],
+] as const)('the two votes read as a sentence in %s, with the household and without', async (locale, named, taken) => {
+  // The loaded messages have no types of their own, so their keys would be `never`.
+  const t = createTranslator({ locale, messages: await loadMessages(locale), namespace: 'people' }) as (
+    key: string,
+    values: Record<string, string>
+  ) => string
+  const about = { proposer: 'Budi', person: 'Joko', username: 'joko', household: 'Rumah' }
+  expect(t('kinds.server_admin_name', { ...about, shown: 'yes' })).toBe(named)
+  expect(t('kinds.server_admin_take', { ...about, household: '', shown: 'no' })).toBe(taken)
 })

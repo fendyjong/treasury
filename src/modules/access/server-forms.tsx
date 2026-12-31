@@ -1,7 +1,5 @@
 'use client'
 
-import { Alert, AlertActions, AlertTitle } from '@/components/catalyst/alert'
-import { Button } from '@/components/catalyst/button'
 import { Field, Label } from '@/components/catalyst/fieldset'
 import { Input } from '@/components/catalyst/input'
 import { Select } from '@/components/catalyst/select'
@@ -9,7 +7,8 @@ import { Text } from '@/components/catalyst/text'
 import { FormError } from '@/components/ui/form-error'
 import { PendingButton } from '@/components/ui/pending-button'
 import { useTranslations } from 'next-intl'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { AskFirst } from './ask-first'
 import { PeopleAnswerText, usePeopleForm, type PeopleAction, type PeopleAnswer } from './people-form'
 import { removeAdmin, startHouseholdFor, switchOnAgain } from './server-actions'
 
@@ -69,96 +68,31 @@ export function UserForms({ id, name, may }: UserProps) {
   const place = useRef<HTMLDivElement>(null)
 
   const refusal = answer && !answer.ok ? answer.error : undefined
-  const about = { user: id, name, told: setAnswer, place }
+  const about = { name, told: setAnswer, place, confirm: t('confirm'), cancel: t('cancel') }
+  const remove = (what: 'off' | 'take') => ({ action: removeAdmin, fields: { user: id, what } })
   return (
     <div className="space-y-2 whitespace-normal">
       <div className="flex flex-wrap gap-2 empty:hidden">
         {may.switchOff && (
-          <AskFirst {...about} what="off" button={t('switchOff')} question={t('offConfirm', { name })} />
+          <AskFirst {...about} {...remove('off')} button={t('switchOff')} question={t('offConfirm', { name })} />
         )}
         {may.takeRole && (
-          <AskFirst {...about} what="take" button={t('takeRole')} question={t('takeConfirm', { name })} />
+          <AskFirst {...about} {...remove('take')} button={t('takeRole')} question={t('takeConfirm', { name })} />
         )}
-        {may.switchOn && <AskFirst {...about} what="on" button={t('switchOn')} question={t('onConfirm', { name })} />}
+        {may.switchOn && (
+          <AskFirst
+            {...about}
+            action={switchOnAgain}
+            fields={{ user: id }}
+            button={t('switchOn')}
+            question={t('onConfirm', { name })}
+          />
+        )}
       </div>
       <FormError text={refusal && (refusal === 'denied' ? access(refusal) : people(refusal))} />
       <div ref={place} role="status" tabIndex={-1} className="empty:hidden">
         {answer?.ok && <Text>{t('done')}</Text>}
       </div>
     </div>
-  )
-}
-
-type AskProps = {
-  user: string
-  name: string
-  what: 'off' | 'take' | 'on'
-  button: string
-  question: string
-  told: (answer: PeopleAnswer) => void
-  /** Where the answer shows. */
-  place: React.RefObject<HTMLDivElement | null>
-}
-
-/** A button that sends its form only after asking once more, and leaves the answer to the row. */
-function AskFirst({ button, question, told, place, ...form }: AskProps) {
-  const [asking, setAsking] = useState(false)
-  const done = useRef(false)
-
-  // The answer may take this button away, and the dialog then has nothing to give the focus back to.
-  useEffect(
-    () => () => {
-      if (!done.current || document.activeElement !== document.body) return
-      // After the dialog's own hand-back.
-      setTimeout(() => {
-        const heading = document.querySelector<HTMLElement>('main h1')
-        heading?.setAttribute('tabindex', '-1')
-        ;(place.current ?? heading)?.focus()
-      })
-    },
-    [place]
-  )
-
-  return (
-    <>
-      <Button type="button" outline onClick={() => setAsking(true)} aria-label={`${button}: ${form.name}`}>
-        {button}
-      </Button>
-      <Alert open={asking} onClose={setAsking}>
-        <Question
-          {...form}
-          question={question}
-          cancel={() => setAsking(false)}
-          told={(answer) => {
-            done.current = answer.ok
-            told(answer)
-            setAsking(false)
-          }}
-        />
-      </Alert>
-    </>
-  )
-}
-
-type QuestionProps = Pick<AskProps, 'user' | 'what' | 'question' | 'told'> & { cancel: () => void }
-
-function Question({ user, what, question, told, cancel }: QuestionProps) {
-  const t = useTranslations('server')
-  const { submit, pending } = usePeopleForm(what === 'on' ? switchOnAgain : removeAdmin, undefined, told)
-
-  return (
-    <form action={submit}>
-      <input type="hidden" name="user" value={user} />
-      <input type="hidden" name="what" value={what} />
-      <AlertTitle>{question}</AlertTitle>
-      <AlertActions>
-        <Button type="button" plain onClick={cancel}>
-          {t('cancel')}
-        </Button>
-        <PendingButton color="red" pending={pending}>
-          {t('confirm')}
-        </PendingButton>
-      </AlertActions>
-    </form>
   )
 }
