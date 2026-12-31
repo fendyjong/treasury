@@ -582,6 +582,7 @@ git commit -m "feat: an admin gives the account of a switched-off owner to anoth
 **Files:**
 - Create: `src/modules/books/components/give-account-form.tsx`
 - Modify: `src/app/(app)/books/[taxpayer]/accounts/page.tsx`
+- Modify: `src/modules/books/accounts.ts`
 - Modify: `messages/id/books.json`
 - Modify: `messages/en/books.json`
 - Modify: `messages/zh/books.json`
@@ -812,6 +813,8 @@ export function GiveAccountForm({ action, taxpayer, account, users }: Props) {
         )}
 ```
 
+`accounts.ts`, only a comment in `giveAccount`, whose "they" reads as the books: "Until the commit they are neither switched off nor moved." becomes "Until the commit the new owner is neither switched off nor moved."; wrap the comment at 120 characters.
+
 - [ ] **Step 4: Run the tests**
 
 Run: `npm test -- 'src/app/(app)/books' src/i18n && npm run lint && npm run typecheck && npm run test:e2e -- books.spec.ts`
@@ -820,7 +823,7 @@ Expected: PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/modules/books/components messages 'src/app/(app)/books' tests/e2e/books.spec.ts
+git add src/modules/books messages 'src/app/(app)/books' tests/e2e/books.spec.ts
 git commit -m "feat: the list of accounts has a block for those of a switched-off owner (#22)"
 ```
 
