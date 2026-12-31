@@ -6,11 +6,20 @@ import { renameTaxpayer } from '@/modules/access/households'
 import { peoplePage } from '@/modules/access/people-data'
 import { RenameTaxpayerForm } from '@/modules/access/taxpayer-forms'
 import { getTranslations } from 'next-intl/server'
-import { AddUserForm, DeleteHouseholdForm, RoleForm, SuccessorForm, SwitchUserForm } from './people-forms'
+import {
+  AddUserForm,
+  DeleteHouseholdForm,
+  NameServerAdminForm,
+  RoleForm,
+  SuccessorForm,
+  SwitchUserForm,
+  TakeServerAdminForm,
+} from './people-forms'
 
 export default async function PeoplePage() {
   await requireUser()
-  const { isAdmin, users, others, switchedOff, kept, successor, successorOf, emptyHouseholds } = await peoplePage()
+  const { isAdmin, users, others, switchedOff, kept, successor, successorOf, emptyHouseholds, serverAdmins } =
+    await peoplePage()
   const t = await getTranslations('people')
 
   return (
@@ -84,6 +93,24 @@ export default async function PeoplePage() {
                 ))}
               </ul>
             )}
+          </section>
+        )}
+
+        {serverAdmins && (
+          <section aria-label={t('server.title')} className="space-y-4">
+            <Subheading>{t('server.title')}</Subheading>
+            <Text>{t('server.hint')}</Text>
+            <ul className="max-w-md space-y-6">
+              {serverAdmins.map(({ id, name, username, off, own }) => (
+                <li key={id} className="space-y-2">
+                  <Text>
+                    {name} ({username}){off && ` · ${t('users.switchedOff')}`}
+                  </Text>
+                  {!own && <TakeServerAdminForm username={username} name={name} />}
+                </li>
+              ))}
+            </ul>
+            <NameServerAdminForm />
           </section>
         )}
 

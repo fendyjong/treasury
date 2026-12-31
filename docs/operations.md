@@ -86,6 +86,9 @@ audit log. This command gives the page to a user, and with `--off` at its end ta
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts server-admin --username <user name>
 ```
 
+Admins of different households also appoint and remove a server admin, on the page of people; this command asks nobody and
+works at once.
+
 **The only server admin is gone for good.** Give the mark to somebody else with this command and take it from the one who
 is gone with `--off`. If they are a member of their household, its admin switches them off. If they are its admin, the new
 server admin does it on the page "Server", where nobody who still has the mark can be switched off. Two server admins in

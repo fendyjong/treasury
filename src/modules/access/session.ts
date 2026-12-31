@@ -16,7 +16,10 @@ export type User = {
   displayName: string
   householdId: string
   role: Role
-  /** Has the mark of the server, which opens the page Server and nothing else. */
+  /**
+   * The mark of the server: it opens the page Server, the list of server admins and the votes about them, and no book,
+   * document or asset.
+   */
   serverAdmin: boolean
   locale: Locale
 }

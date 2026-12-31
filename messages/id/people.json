@@ -56,6 +56,7 @@
     "withdraw": "Batalkan",
     "count": "{approved} dari {needed} persetujuan",
     "until": "Sampai {date}",
+    "households": "Rumah tangga yang menyetujui: {approved}, diperlukan: {needed} · Pemungutan suara berakhir {until}",
     "closed": "Permintaan ini sudah selesai.",
     "failed": "Terjadi kesalahan dan tidak ada yang disimpan. Coba lagi.",
     "done": "Sudah berlaku.",
@@ -63,11 +64,24 @@
     "nobody": "Belum ada orang yang dapat menyetujui ini.",
     "notice": "{count} permintaan menunggu jawaban Anda."
   },
+  "server": {
+    "title": "Admin server",
+    "hint": "Admin server mengurus admin setiap rumah tangga dan tidak melihat pembukuan karenanya. Menunjuk atau memberhentikan seorang admin server perlu persetujuan admin dari tiga rumah tangga yang berbeda, atau dari semua yang dapat diminta bila kurang dari tiga. Pemungutan suara berlangsung 7 hari, dan satu penolakan mengakhirinya. Yang mengusulkan dan orang yang bersangkutan tidak dimintai persetujuan.",
+    "name": "Usulkan sebagai admin server",
+    "take": "Usulkan pemberhentian",
+    "takeConfirm": "Admin semua rumah tangga diminta menyetujui. {name} tidak dapat menghentikannya.",
+    "cancel": "Batal",
+    "already": "Orang ini sudah menjadi admin server.",
+    "notOne": "Orang ini bukan admin server.",
+    "last": "Tidak ada admin server lain yang dapat masuk. Tunjuk yang lain dulu."
+  },
   "kinds": {
     "household_join": "{proposer} ingin pindah ke {household}.",
     "household_join_own": "Anda ingin pindah ke rumah tangga {username}.",
     "household_delete": "{proposer} ingin menghapus {shown, select, yes {rumah tangga {household}} other {sebuah rumah tangga kosong}}.",
-    "taxpayer_hand_over": "{proposer} ingin menyerahkan pembukuan yang dikelolanya kepada {person} ({username}) di rumah tangga {shown, select, yes {{household}} other {lain}}."
+    "taxpayer_hand_over": "{proposer} ingin menyerahkan pembukuan yang dikelolanya kepada {person} ({username}) di rumah tangga {shown, select, yes {{household}} other {lain}}.",
+    "server_admin_name": "{proposer} ingin menjadikan {person} ({username}){shown, select, yes { dari {household}} other {}} admin server.",
+    "server_admin_take": "{proposer} ingin memberhentikan {person} ({username}){shown, select, yes { dari {household}} other {}} sebagai admin server."
   },
   "move": {
     "title": "Pindah rumah tangga",

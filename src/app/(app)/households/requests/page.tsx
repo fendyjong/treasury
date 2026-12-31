@@ -49,7 +49,13 @@ export default async function RequestsPage() {
             </Text>
             {request.approvals && request.until && (
               <Text>
-                {t('requests.count', request.approvals)} · {t('requests.until', { date: request.until })}
+                {request.isVote ? (
+                  t('requests.households', { ...request.approvals, until: request.until })
+                ) : (
+                  <>
+                    {t('requests.count', request.approvals)} · {t('requests.until', { date: request.until })}
+                  </>
+                )}
               </Text>
             )}
             {button?.(request, sentence(request))}

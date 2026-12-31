@@ -6,7 +6,17 @@ import { cache } from 'react'
 import 'server-only'
 import { AccessDenied, requireUser } from './check'
 import { steps } from './request-kinds'
-import { ANSWER_TIME, outcome, tally, type Asked, type Outcome } from './request-outcome'
+import {
+  ANSWER_TIME,
+  isVote,
+  outcome,
+  tally,
+  VOTE_TIME,
+  VOTES,
+  votesOf,
+  type Asked,
+  type Outcome,
+} from './request-outcome'
 import { isAlive } from './reset'
 import { fillAdmins } from './roles'
 
@@ -16,13 +26,17 @@ import { fillAdmins } from './roles'
 export type Trx = Transaction<DB>
 export type Request = Selectable<AccessRequests>
 
-/** The names are as they were when the request was made. `taxpayer` and `own` belong to `taxpayer_hand_over`. */
+/**
+ * The names are as they were when the request was made. `taxpayer` and `own` belong to `taxpayer_hand_over`, `voters` to a
+ * vote: the household for which each person was asked, by the person's id.
+ */
 export type RequestDetail = {
   person?: string
   username?: string
   household?: string
   taxpayer?: string
   own?: boolean
+  voters?: Record<string, string>
 }
 
 /** A refusal with its screen text: a key of `people`, `taxpayers.nameLength` of `access`, or a `reset.` key of `account`. */
@@ -46,10 +60,11 @@ export const isAble = sql<boolean>`(users.switched_off_at is null and users.pass
 
 /**
  * For a query on `users` and `access_requests`: whether the answer counts. Who moves into a household is for its own users
- * alone.
+ * alone, and in a vote only somebody who is an admin now counts.
  */
-const counts = sql<boolean>`(${isAble} and (access_requests.kind <> 'household_join'
-  or users.household_id = access_requests.household_id))`
+const counts = sql<boolean>`(${isAble}
+  and (access_requests.kind <> 'household_join' or users.household_id = access_requests.household_id)
+  and (access_requests.kind not in (${sql.join(VOTES)}) or users.role = 'admin'))`
 
 type PeopleEvent = {
   kind:
@@ -69,6 +84,7 @@ type PeopleEvent = {
     | 'setup_code_made'
     | 'role_set'
     | 'admin_removed'
+    | 'server_admin_set'
   /** Null when nobody did it: time, or a household without an admin. */
   actor: string | null
   subject?: string | null
@@ -169,7 +185,7 @@ async function peopleAsked(on: Kysely<DB>, requests: string[]) {
     .innerJoin('users', 'users.id', 'user_id')
     .innerJoin('access_requests', 'access_requests.id', 'request_id')
     .leftJoin('users as subject', 'subject.id', 'subject_user_id')
-    .select(['request_id', 'answer', counts.as('able')])
+    .select(['request_id', 'users.id', 'answer', counts.as('able')])
     .select(
       sql<boolean>`users.role = 'admin'
         and users.household_id is not distinct from coalesce(access_requests.household_id, subject.household_id)`.as(
@@ -197,6 +213,8 @@ async function decide(trx: Trx, request: Request, actor: string | null): Promise
     createdAt: request.created_at,
     adminDecides: request.admin_decides,
     proposer,
+    // Never undefined for a vote: without voters it could only lapse.
+    voters: isVote(request.kind) ? ((request.detail as RequestDetail).voters ?? {}) : undefined,
   }
   const decided = outcome(state, people, new Date())
   if (decided === 'open') return 'open'
@@ -337,7 +355,12 @@ export const settle = cache(async () => {
     .selectFrom('access_requests')
     .select('id')
     .where('closed_at', 'is', null)
-    .where('created_at', '<=', new Date(Date.now() - ANSWER_TIME))
+    .where((eb) =>
+      eb.or([
+        eb('created_at', '<=', new Date(Date.now() - ANSWER_TIME)),
+        eb('kind', 'in', VOTES).and('created_at', '<=', new Date(Date.now() - VOTE_TIME)),
+      ])
+    )
     .orderBy('created_at')
     .execute()
   for (const { id } of due) {
@@ -364,10 +387,12 @@ export type OpenRequest = {
   person?: string
   username?: string
   household: string | null
-  /** While somebody counts, the approvals; null when nobody does any more. */
+  /** While somebody counts, the approvals; null when nobody does any more. Of a vote they are households, never null. */
   approvals: { approved: number; needed: number } | null
   /** The day in UTC on which the time given ends; null when nobody counts any more. */
   until: string | null
+  /** Whether it is a vote about a server admin. */
+  isVote: boolean
 }
 
 /** The day of a time, in UTC. */
@@ -422,9 +447,11 @@ export async function openRequests(): Promise<OpenRequest[]> {
 
   return rows.map((row) => {
     const role = row.proposer_user_id === user ? 'proposer' : row.subject_user_id === user ? 'subject' : 'asked'
-    const { person, username, household } = row.detail as RequestDetail
+    const { person, username, household, voters } = row.detail as RequestDetail
     const asked = people.filter(({ request_id }) => request_id === row.id)
-    const { counting, approved, needed } = tally(row.created_at, asked, new Date(), row.admin_decides)
+    const { counting, ...tallied } = tally(row.created_at, asked, new Date(), row.admin_decides)
+    const vote = isVote(row.kind)
+    const time = vote ? VOTE_TIME : ANSWER_TIME
     return {
       id: row.id,
       kind: row.kind,
@@ -434,8 +461,9 @@ export async function openRequests(): Promise<OpenRequest[]> {
       username,
       // Only the people asked and the subject are told which household it is.
       household: role === 'proposer' ? null : (household ?? null),
-      approvals: counting > 0 ? { approved, needed } : null,
-      until: counting > 0 ? dayOf(new Date(row.created_at.getTime() + ANSWER_TIME)) : null,
+      approvals: vote ? votesOf(asked, voters ?? {}) : counting > 0 ? tallied : null,
+      until: vote || counting > 0 ? dayOf(new Date(row.created_at.getTime() + time)) : null,
+      isVote: vote,
     }
   })
 }
