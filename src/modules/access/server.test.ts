@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AccessDenied } from './check'
 import { byServer } from './people-data'
 import { makeSetupCode, proposeJoin, proposeSwitch, proposeUser } from './request-kinds'
-import { answer, settle } from './requests'
+import { answer, Refusal, settle } from './requests'
 import { everyone, removeAdmin, startFor, switchOnAgain } from './server'
 import * as actions from './server-actions'
 import { finishSetup } from './sign-in'
@@ -354,6 +354,21 @@ test('the role of an admin is not taken when nobody else there can sign in', asy
   expect(await events('admin_removed')).toEqual([])
 })
 
+test('nor when the only one who could follow stops being able to sign in at that moment', async () => {
+  await change(siti, { password_hash: null })
+  let taking
+  await db.transaction().execute(async (trx) => {
+    await trx.selectFrom('households').select('id').where('id', '=', household).forNoKeyUpdate().execute()
+    await trx.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', joko).execute()
+    taking = expect(removeAdmin(budi, 'take')).rejects.toThrow(Refusal)
+    // Without the lock it would end here, with Joko still counted.
+    await Promise.race([taking, connectionsWait(1)])
+  })
+  await taking
+  expect((await user(budi))!.role).toBe('admin')
+  expect(await requests()).toEqual([])
+})
+
 test('the mark alone gives no step of a household: nobody is added, switched, given a code or let in by it', async () => {
   const baru = await addUser(household, { username: 'baru', role: 'reader', added_by: budi })
   await expect(proposeSwitch('joko', 'off')).rejects.toMatchObject(key('users.notFound'))
@@ -418,6 +433,13 @@ describe('switching somebody on again', () => {
     await settle()
     expect((await user(pergi))!.role).toBe('admin')
     // They are on now, so there is nothing left to switch.
+    await denied(pergi)
+  })
+
+  test('somebody without a password who is on again is not offered once more', async () => {
+    const pergi = await goneFromAnEmptyHousehold({ password_hash: null })
+    await switchOnAgain(pergi)
+    expect(await user(pergi)).toMatchObject({ switched_off_at: null, password_hash: null })
     await denied(pergi)
   })
 

@@ -2,8 +2,8 @@
 export type Outcome = 'done' | 'refused' | 'objected' | 'withdrawn' | 'lapsed'
 
 /**
- * One of the people asked, as they are now. `able`: switched on, with a password, and for a step that lets somebody into a
- * household still of that household. `admin`: an admin of the household it is about.
+ * One of the people asked, as they are now. `able`: switched on, with a password, and for a move into a household still of
+ * that household. `admin`: an admin of the household it is about.
  */
 export type Asked = { answer: 'approve' | 'refuse' | null; able: boolean; admin: boolean }
 

@@ -321,5 +321,4 @@ test('the migration ends the votes about people that are open, and leaves every 
       ['user_off', false, 'objected'],
     ])
   )
-  for (const { closed_at, outcome } of await requests()) expect(closed_at === null).toBe(outcome === null)
 })

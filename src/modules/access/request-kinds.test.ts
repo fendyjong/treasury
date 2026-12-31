@@ -131,6 +131,21 @@ test('a user is not added with a bad or a taken name, and nothing is stored', as
   expect(await requests()).toEqual([])
 })
 
+test('a user name that another household takes at that moment is refused, and nothing is stored', async () => {
+  const elsewhere = await addHousehold()
+  let adding
+  await db.transaction().execute(async (trx) => {
+    const siti = { username: 'siti', display_name: 'Siti Lain', household_id: elsewhere, role: 'admin' }
+    await trx.insertInto('users').values(siti).execute()
+    adding = expect(proposeUser('Siti Contoh', 'siti')).rejects.toMatchObject(key('users.usernameTaken'))
+    await connectionsWait(1)
+  })
+  await adding
+  expect((await named('siti')).household_id).toBe(elsewhere)
+  expect(await requests()).toEqual([])
+  expect(await events()).toEqual([])
+})
+
 test('the code of an admin finishes the setup, a second one replaces it, and nobody else makes one', async () => {
   await proposeUser('Siti Contoh', 'siti')
   const { id } = await named('siti')
@@ -205,9 +220,9 @@ test('a user whose sign-in the command on the server cleared stays without someb
 test('an admin adds a member at once, whoever else is there, with the request made and closed', async () => {
   await addAbleUser(household)
   await addAbleUser(household, { role: 'manager' })
-  expect(await proposeUser('Siti Contoh', 'siti')).toEqual(atOnce)
+  expect(await proposeUser(' Siti Contoh ', ' SITI ')).toEqual(atOnce)
   const siti = await named('siti')
-  expect(siti).toMatchObject({ household_id: household, added_by: budi, role: 'reader' })
+  expect(siti).toMatchObject({ display_name: 'Siti Contoh', household_id: household, added_by: budi, role: 'reader' })
   const [request] = await requests()
   expect(request).toMatchObject({ kind: 'user_add', proposer_user_id: budi, admin_decides: true, outcome: 'done' })
   expect(await asked()).toEqual([])

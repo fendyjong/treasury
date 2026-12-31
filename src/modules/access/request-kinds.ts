@@ -120,7 +120,7 @@ async function addUser({ proposer_user_id, household_id, detail }: Request, trx:
     .executeTakeFirstOrThrow()
     .catch((error) => {
       const taken = error instanceof DatabaseError && error.constraint === 'users_username_key'
-      throw taken ? new CannotCarryOut('the user name was taken meanwhile') : error
+      throw taken ? new Refusal('users.usernameTaken') : error
     })
   await writePeopleEvent(trx, { kind: 'user_added', actor, subject: id, detail: { household: household_id } })
 }

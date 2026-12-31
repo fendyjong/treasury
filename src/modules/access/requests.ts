@@ -209,7 +209,7 @@ async function decide(trx: Trx, request: Request, actor: string | null): Promise
 const lock = (trx: Trx, id: string) =>
   trx.selectFrom('access_requests').selectAll().where('id', '=', id).forUpdate().executeTakeFirst()
 
-export type NewRequest = {
+type NewRequest = {
   kind: string
   proposer: string | null
   subject?: string
