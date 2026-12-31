@@ -1250,7 +1250,7 @@ import {
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
-vi.mock('next-intl/server', () => import('./test-support'))
+vi.mock('next-intl/server', () => import('@/i18n/test-support'))
 
 let keeper: string
 let owner: string
@@ -2089,7 +2089,7 @@ import {
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
-vi.mock('next-intl/server', () => import('./test-support'))
+vi.mock('next-intl/server', () => import('@/i18n/test-support'))
 
 let household: string
 let keeper: string
