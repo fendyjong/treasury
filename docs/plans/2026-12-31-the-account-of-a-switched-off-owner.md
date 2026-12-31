@@ -9,12 +9,12 @@
 
 **Tech Stack:** Next.js server components and actions, Kysely on Postgres, next-intl, Vitest, Playwright.
 
-**Spec:** issue #22, the comment that starts with `# Spec:` (version 17), https://github.com/fendyjong/treasury/issues/22#issuecomment-8006368120
+**Spec:** issue #22, the comment that starts with `# Spec:` (version 18, with amendment 1), https://github.com/fendyjong/treasury/issues/22#issuecomment-8006368120
 
 ## Global Constraints
 
 - Only an admin of the household the taxpayer belongs to gives an account away, and only while its owner is switched off. The server refuses everybody else; the page hiding the block is not the check.
-- The new owner is a user of that household who is not switched off and has a password. The admin may take the account themself.
+- The new owner is a user of the household whose admin the signed-in user was when they asked, not switched off and with a password; the event names that household. It is never looked up again through the taxpayer, who may move away meanwhile. The admin may take the account themself.
 - In closed books nothing is given away: the answer is `closed`. Every other refusal is `denied`. A refusal leaves the owner and the access as they were.
 - `private` stays as it is. The access given on the account is removed after the owner has changed, never before, because `underLock` keeps what was done before a refusal.
 - Only the row of the new owner is locked, with `for share`; the old owner's row is not, because a switch-off locks along the chain of successors and two locks here could wait for each other with it.
@@ -460,9 +460,28 @@ test('giving an account away waits for what happens to the people in it, and the
   expect(await giveWhile(id, staying, 'to', passOn)).toEqual(denied)
   await isStill(heir)
 })
+
+test('a keeper who moves away with the books meanwhile is not given an account in them', async () => {
+  const gone = await addUser(household, { switched_off_at: new Date() })
+  const id = await addPrivateCash(taxpayer, gone)
+  const viewer = await addUser(await addHousehold())
+  const record = { record_kind: 'books.account', record_id: id }
+  await addGrant({ to_user_id: viewer, given_by: gone, taxpayer_id: taxpayer, ...record }, ['books.account.view'])
+  await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', keeper).execute()
+  const household_id = await addHousehold()
+  await signInAs(await addAbleUser(household))
+  const answer = await giveWhile(id, keeper, 'to', async (trx) => {
+    await trx.updateTable('users').set({ household_id }).where('id', '=', keeper).execute()
+    await trx.updateTable('taxpayers').set({ household_id }).where('id', '=', taxpayer).execute()
+  })
+  expect(answer).toEqual({ ok: false, error: 'denied' })
+  const left = await db.selectFrom('books_accounts').select('owner_user_id').where('id', '=', id).execute()
+  expect(left).toEqual([{ owner_user_id: gone }])
+  expect(await db.selectFrom('access_grants').select('id').execute()).toHaveLength(1)
+})
 ```
 
-with `type Transaction` added to its import from `kysely`.
+with `signInAs` in the import of the test support and `type Transaction` added to its import from `kysely`.
 
 - [ ] **Step 2: Run them to see them fail**
 
@@ -491,18 +510,15 @@ export async function ownerless(taxpayer: string) {
     .execute()
 }
 
-/** The users of the taxpayer's household who can sign in. */
-const ableUsers = (on: Reader, taxpayer: string) =>
-  on
-    .selectFrom('users')
-    .innerJoin('taxpayers', 'taxpayers.household_id', 'users.household_id')
-    .where('taxpayers.id', '=', taxpayer)
-    .where(isAble)
+/** The users of a household who can sign in. */
+const ableUsers = (on: Reader, household: string) =>
+  on.selectFrom('users').where('household_id', '=', household).where(isAble)
 
 /** For an admin: who may be given such an account, by name. */
 export async function newOwners(taxpayer: string) {
   if (!(await isAdminOfBooks(taxpayer))) return []
-  return ableUsers(db, taxpayer).select(['users.id', 'display_name as name']).orderBy('display_name').execute()
+  const { householdId } = await requireUser()
+  return ableUsers(db, householdId).select(['id', 'display_name as name']).orderBy('display_name').execute()
 }
 
 /** Gives the cash account of a switched-off owner to a user of the household. Only an admin does, also to themself. */
@@ -512,14 +528,10 @@ export async function giveAccount(taxpayer: string, id: string, to: string): Pro
   return underLock(taxpayer, async (trx) => {
     const from = (await accountsOf(taxpayer, trx)).find((account) => account.id === id)?.owner_user_id
     if (!from) return refused('denied')
-    // Until the commit they are neither switched off nor moved. The old owner's row is not locked: a switch-off locks along
-    // the chain of successors, and the two could wait for each other.
-    const able = await ableUsers(trx, taxpayer)
-      .select('users.id')
-      .where('users.id', '=', to)
-      .where('users.household_id', '=', user.householdId)
-      .forShare('users')
-      .executeTakeFirst()
+    // Of the admin's household, because the books may have moved away with their keeper meanwhile. Until the commit they are
+    // neither switched off nor moved. The old owner's row is not locked: a switch-off locks along the chain of successors,
+    // and the two could wait for each other.
+    const able = await ableUsers(trx, user.householdId).select('id').where('id', '=', to).forShare().executeTakeFirst()
     if (!able) return refused('denied')
     const { numUpdatedRows } = await trx
       .updateTable('books_accounts')
@@ -555,7 +567,7 @@ export async function giveAccount(_: Answer | null, form: FormData): Promise<Ans
 Run: `npm test -- src/modules/books && npm run lint && npm run typecheck`
 Expected: PASS
 
-Then take out, one at a time, and name in the report the test that fails for each: the check `isAdminOfBooks` in `giveAccount`; `where(isAble)`; the join on the household together with its `where`; `forShare`; the `where` on `owner_user_id`; the `exists` on the switched-off owner; and move `removeRecordGrants` above the update. Put each back and check with `git diff` that the file is as before.
+Then take out, one at a time, and name in the report the test that fails for each: the check `isAdminOfBooks` in `giveAccount`; `where(isAble)`; the household in `ableUsers`, and the same with the taxpayer's present household in its place; `forShare`; the `where` on `owner_user_id`; the `exists` on the switched-off owner; and move `removeRecordGrants` above the update. Put each back and check with `git diff` that the file is as before.
 
 - [ ] **Step 5: Commit**
 
@@ -615,7 +627,7 @@ test('an admin finds the accounts of a switched-off owner under the list, withou
   ])
   expect(block).toMatch(/<select[^>]* name="to"[^>]*>\s*<option value=""( selected="")?><\/option>/)
   expect(block).toMatch(/<select[^>]* required=""/)
-  expect(page).not.toMatch(/7[.,]?531/)
+  expect(page).not.toMatch(/7[.,]531|>7531/)
   expect(page).not.toContain(`/accounts/${hidden}`)
 
   await signInAs(ani)
@@ -626,7 +638,7 @@ test('an admin finds the accounts of a switched-off owner under the list, withou
 })
 ```
 
-In the test 'closed books say into whose they went, and have no form and no link to book', before the first `closeIntoOther`, add a switched-off owner with a plain cash account:
+In the test 'closed books say into whose they went, and have no form and no link to book', before the first `closeIntoOther`, add a switched-off owner with a cash account:
 
 ```tsx
   await addPrivateCash(taxpayer, await addUser(household, { switched_off_at: new Date() }))
