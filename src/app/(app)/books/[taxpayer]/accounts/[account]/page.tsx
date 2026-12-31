@@ -48,27 +48,36 @@ async function Held({ purchases, currency, show }: { purchases: Purchase[]; curr
       <Table dense>
         <TableHead>
           <TableRow>
-            <TableHeader>{t('accounts.boughtOn')}</TableHeader>
+            <TableHeader className="max-sm:hidden">{t('accounts.boughtOn')}</TableHeader>
             <TableHeader className="text-right">{currency}</TableHeader>
-            <TableHeader className="text-right">{t('accounts.rate')}</TableHeader>
+            <TableHeader className="text-right max-sm:hidden">{t('accounts.rate')}</TableHeader>
             <TableHeader className="text-right">{t('accounts.value')}</TableHeader>
           </TableRow>
         </TableHead>
         <TableBody>
           {purchases.map(({ day, amount, rate, value }, index) => (
             <TableRow key={index}>
-              <TableCell>{day}</TableCell>
-              <TableCell className="text-right tabular-nums">{showForeign(amount)}</TableCell>
-              <TableCell className="text-right tabular-nums">{rateOf(rate)}</TableCell>
+              <TableCell className="max-sm:hidden">{day}</TableCell>
+              <TableCell className="text-right tabular-nums">
+                {showForeign(amount)}
+                <div className="text-zinc-500 sm:hidden dark:text-zinc-400">
+                  <div>{day}</div>
+                  <div>
+                    {t('accounts.rate')} {rateOf(rate)}
+                  </div>
+                </div>
+              </TableCell>
+              <TableCell className="text-right tabular-nums max-sm:hidden">{rateOf(rate)}</TableCell>
               <TableCell className="text-right tabular-nums">{show(value)}</TableCell>
             </TableRow>
           ))}
           <TableRow className="font-semibold">
-            <TableCell>{t('report.total')}</TableCell>
+            <TableCell className="max-sm:hidden">{t('report.total')}</TableCell>
             <TableCell className="text-right tabular-nums">
+              <div className="sm:hidden">{t('report.total')}</div>
               {showForeign(sumOf(purchases.map(({ amount }) => amount)))}
             </TableCell>
-            <TableCell />
+            <TableCell className="max-sm:hidden" />
             <TableCell className="text-right tabular-nums">
               {show(sumOf(purchases.map(({ value }) => value)))}
             </TableCell>

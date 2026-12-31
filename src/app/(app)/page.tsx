@@ -109,7 +109,7 @@ async function Balances({ taxpayer, cash, show }: { taxpayer: string; cash: Dash
                 {code} {name}
               </TextLink>
               {foreign && (
-                <div className="text-zinc-500 tabular-nums dark:text-zinc-400">
+                <div className="text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
                   {amountFormat(locale, foreign.currency)(foreign.amount)}
                 </div>
               )}

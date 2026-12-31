@@ -391,4 +391,5 @@ test('the foreign amount stands under the name of its account', async () => {
   await addForeignCash(taxpayer, keeper)
   await enterForeign(taxpayer, '2026-01-05', [buy('1010', '100', '14000'), ['1000', -1400000]])
   expect(block(await home(), 'Cash and bank balances')).toContain('1010 Kas USD $100.00 IDR 1,400,000.00')
+  expect(await home()).toMatch(/<div class="text-xs[^"]*">\$100\.00<\/div>/)
 })

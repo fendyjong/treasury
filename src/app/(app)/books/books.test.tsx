@@ -866,11 +866,15 @@ test('the page of an account in another currency lists its foreign amounts and e
   const text = textOf(html)
   // 50 at 16,000.5 are 800,025.
   expect(text).toContain('Still held, each purchase at its own rate Bought on USD Rate Value')
-  expect(text).toContain('2026-02-10 $50.00 16000.5 IDR 800,025.00 Total $50.00 IDR 800,025.00')
+  expect(text).toContain(
+    '2026-02-10 $50.00 2026-02-10 Rate 16000.5 16000.5 IDR 800,025.00 Total Total $50.00 IDR 800,025.00'
+  )
   expect(text.indexOf('Still held')).toBeLessThan(text.indexOf('-$150.00'))
   expect(text).toContain('-$150.00')
   const january = textOf(await account(usd, { to: '2026-01-31' }))
-  expect(january).toContain('2026-01-05 $100.00 14000 IDR 1,400,000.00 Total $100.00 IDR 1,400,000.00')
+  expect(january).toContain(
+    '2026-01-05 $100.00 2026-01-05 Rate 14000 14000 IDR 1,400,000.00 Total Total $100.00 IDR 1,400,000.00'
+  )
   const cash = await account(await accountId(taxpayer, '1000'))
   for (const words of ['Still held', '· USD']) expect(cash).not.toContain(words)
   // An amount in dollars; a script of React holds a `$` of its own.
