@@ -177,7 +177,7 @@ async function figuresOf(report: Report, taxpayer: string, dates: ReportDates) {
   return { from, to, start, sections: groups.map(sectionOf), netChange, end }
 }
 
-const nameOf = ({ record }: NamedAsset) => record?.name ?? null
+const nameOf = ({ record }: Pick<NamedAsset, 'id' | 'record'>) => record?.name ?? null
 
 const documentsIn = ({ name, side, documents }: Part) => ({
   name,

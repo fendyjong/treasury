@@ -90,14 +90,20 @@ export const paymentsAmong = (lines: AssetLine[]) => lines.filter(({ type }) => 
 /** The accounts of the yearly list whose lines should name an asset. Only for a query that has `books_accounts` as `a`. */
 const isForAssets = sql<boolean>`a.type = 'asset' and a.flow = 'investing' and not a.is_cash`
 
-/** For each account that is there for assets, what no line gave to one at the end of a day, by code; not zero ones. */
-export async function unnamedAt(taxpayer: string, day: string) {
+/**
+ * By account code, what no asset of the list at the end of a day stands for; not zero ones. `held` are the ids of the
+ * assets that may be on it. A line without an asset counts on an account that is there for assets, a line that names
+ * another asset on every account that a cost can be on.
+ */
+export async function unnamedAt(taxpayer: string, day: string, held: string[]) {
   if (!(await can('assets.asset.view', { taxpayer }))) return []
   if (!(await can('books.report.view', { taxpayer }))) return []
   return (await visibleLines(taxpayer))
     .select(['a.id', 'a.code', 'a.name', sql<string>`sum(l.debit - l.credit)`.as('amount')])
-    .where('l.asset_id', 'is', null)
-    .where(isForAssets)
+    .where(
+      sql<boolean>`case when l.asset_id is null then ${isForAssets}
+        else a.type = 'asset' and l.asset_id <> all(${held}::uuid[]) end`
+    )
     .where('v.entry_date', '<=', sql<Date>`${day}::date`)
     .groupBy(['a.id', 'a.code', 'a.name'])
     .having(sql<boolean>`sum(l.debit - l.credit) <> 0`)
