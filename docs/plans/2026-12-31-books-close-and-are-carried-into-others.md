@@ -85,7 +85,7 @@ alter table books_ledgers
 alter table books_entries add column carried boolean not null default false;
 ```
 
-Run: `npm run db:migrate && npm run db:types`. Expected: `src/db/types.ts` gains `carried: Generated<boolean>` in `BooksEntries` and `closed_on: Timestamp | null` and `carried_into: string | null` in `BooksLedgers`. The development database is shared with other worktrees: if `db:types` also brings in tables or columns of another branch, take only the three columns of this task into the commit.
+Run: `npm run db:types`, which uses a throwaway database; the shared development database is not migrated from here. Expected: `src/db/types.ts` gains `carried: Generated<boolean>` in `BooksEntries` and `closed_on: Timestamp | null` and `carried_into: string | null` in `BooksLedgers`.
 
 - [ ] **Step 2: Write the failing tests**
 
