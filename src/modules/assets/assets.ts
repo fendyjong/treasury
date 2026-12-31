@@ -6,7 +6,7 @@ import { cleanText } from '@/modules/access/username'
 import { taxpayersInReach } from '@/modules/books/ledger'
 import { parseAmount } from '@/modules/books/money'
 import { isDay, settingsOf, today } from '@/modules/books/today'
-import { isId } from '@/modules/books/visible'
+import { isId, type Reader } from '@/modules/books/visible'
 import type { Transaction } from 'kysely'
 import { createHmac, randomUUID } from 'node:crypto'
 import 'server-only'
@@ -159,7 +159,7 @@ const sealOf = ({ id, taxpayer_id, current_version }: Omit<Asset, 'seal'>, finge
   hmac('seal', id, taxpayer_id, current_version, fingerprint.toString('hex'))
 
 /** An asset with all its versions, oldest first, in one query: a save at the same moment is there whole or not at all. */
-async function stored(on: Pick<Transaction<DB>, 'selectFrom'>, id: string) {
+async function stored(on: Reader, id: string) {
   const rows = await on
     .selectFrom('assets')
     .leftJoin('asset_versions', 'asset_id', 'assets.id')
@@ -370,13 +370,9 @@ export function isHeldAt({ passes }: Pick<NamedAsset, 'passes'>, taxpayer: strin
   return (passes.findLast(({ on }) => on <= day)?.to ?? passes[0].from) === taxpayer
 }
 
-/**
- * The assets that are or were in the books of a taxpayer by name and year, those that cannot be read last; none for a
- * user who may not view them. One that left is as these books last had it.
- */
-export async function assetsOf(taxpayer: string): Promise<NamedAsset[]> {
-  if (!(await mayView(taxpayer))) return []
-  const rows = await db
+/** Every version, oldest first, of each asset that is or was in the books of a taxpayer. */
+const versionsOf = (on: Reader, taxpayer: string) =>
+  on
     .selectFrom('assets')
     .leftJoin('asset_versions', 'asset_id', 'assets.id')
     .select(['assets.id', 'taxpayer_id', 'data', 'passed_from'])
@@ -392,6 +388,26 @@ export async function assetsOf(taxpayer: string): Promise<NamedAsset[]> {
     )
     .orderBy('version')
     .execute()
+
+/**
+ * The id of each asset that is or was in the books of a taxpayer, whether it is there now, and the day of its last pass
+ * or null. It asks for no permission: the caller has asked.
+ */
+export async function assetsIn(on: Reader, taxpayer: string) {
+  return [...Map.groupBy(await versionsOf(on, taxpayer), ({ id }) => id)].map(([id, all]) => ({
+    id,
+    isIn: all[0].taxpayer_id === taxpayer,
+    lastPass: all.flatMap(({ data }) => (data === null ? [] : (passOf(data) ?? []))).at(-1)?.on ?? null,
+  }))
+}
+
+/**
+ * The assets that are or were in the books of a taxpayer by name and year, those that cannot be read last; none for a
+ * user who may not view them. One that left is as these books last had it.
+ */
+export async function assetsOf(taxpayer: string): Promise<NamedAsset[]> {
+  if (!(await mayView(taxpayer))) return []
+  const rows = await versionsOf(db, taxpayer)
   return [...Map.groupBy(rows, ({ id }) => id)]
     .flatMap(([id, all]) => {
       const versions = all.flatMap(({ data, passed_from }) => (data === null ? [] : [{ data, passed_from }]))

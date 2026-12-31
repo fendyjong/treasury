@@ -1,6 +1,7 @@
 import { db } from '@/db/client'
+import type { DB } from '@/db/types'
 import { can, filterAllowed, type Resource } from '@/modules/access/check'
-import { sql } from 'kysely'
+import { sql, type Transaction } from 'kysely'
 import { cache } from 'react'
 import 'server-only'
 import type { AccountType, Flow } from './standard-chart'
@@ -9,10 +10,13 @@ import type { Period } from './today'
 /** Whether a text from an address or a form can be an id at all. The database refuses to compare any other text. */
 export const isId = (text: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(text)
 
+/** What a read needs of a connection: the pool, or the transaction of whoever holds a lock. */
+export type Reader = Pick<Transaction<DB>, 'selectFrom'>
+
 /** Every account of a taxpayer by code, for this part's own code only: it asks for no permission. */
-export async function accountsOf(taxpayer: string) {
+export async function accountsOf(taxpayer: string, on: Reader = db) {
   if (!isId(taxpayer)) return []
-  return db
+  return on
     .selectFrom('books_accounts')
     .select(['id', 'taxpayer_id', 'code', 'name', 'is_cash', 'owner_user_id', 'private', 'archived_at'])
     .select(['tax_line', 'tax_line_by', 'tax_line_at'])
@@ -55,8 +59,8 @@ export const mayEnter = cache(async (taxpayer: string) => {
 })
 
 /** The entries of a taxpayer, `e`, each with its current version, `v`. */
-export const currentEntries = (taxpayer: string) =>
-  db
+export const currentEntries = (taxpayer: string, on: Reader = db) =>
+  on
     .selectFrom('books_entries as e')
     .innerJoin('books_entry_versions as v', (join) =>
       join.onRef('v.entry_id', '=', 'e.id').onRef('v.version', '=', 'e.current_version')

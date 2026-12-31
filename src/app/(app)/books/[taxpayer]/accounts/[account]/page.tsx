@@ -5,7 +5,7 @@ import { Text, TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
 import { GrantForm } from '@/components/ui/grant-form'
 import { GrantList } from '@/components/ui/grant-list'
-import { Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
+import { ClosedInto, Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
 import { StatBoxes } from '@/components/ui/stat-boxes'
 import { can, requireUser } from '@/modules/access/check'
@@ -93,6 +93,7 @@ export default async function AccountPage({ params, searchParams }: Props) {
     <>
       <PageHeader title={`${code} ${name}: ${books.name}`} />
       <div className="mt-8 space-y-10">
+        <ClosedInto closed={books.closed} />
         <Text>
           {t('accounts.type')}: {t(`type.${type}`)}
           {is_cash && ` · ${t('accounts.isCash')}`} {archived && <Badge>{t('accounts.archived')}</Badge>}
@@ -143,17 +144,17 @@ export default async function AccountPage({ params, searchParams }: Props) {
           <Pager {...period} page={page} more={more} />
         </section>
 
-        {(await can('books.account.edit', resourceOf(account))) && (
+        {!books.closed && (await can('books.account.edit', resourceOf(account))) && (
           <ChangeAccountForm
             action={changeAccount}
             taxpayer={taxpayer}
             account={{ id, code, name, ...(!is_cash && { flow }) }}
           />
         )}
-        {owner_user_id === user.id && (
+        {owner_user_id === user.id && (!books.closed || account.private) && (
           <PrivateForm action={setPrivate} taxpayer={taxpayer} account={id} isPrivate={account.private} />
         )}
-        {(await can('books.account.delete', resourceOf(account))) && (
+        {!books.closed && (await can('books.account.delete', resourceOf(account))) && (
           <RemoveAccountForm
             action={archived ? unarchiveAccount : removeAccount}
             taxpayer={taxpayer}

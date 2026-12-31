@@ -5,7 +5,7 @@ import { cleanText } from '@/modules/access/username'
 import { addAsset, assetsOf, labelOf, ownerOf, readRecord, type AssetRecord } from '@/modules/assets/assets'
 import { sql, type Transaction } from 'kysely'
 import 'server-only'
-import { closed, lockBooks, refused } from './ledger'
+import { booksOf, closed, lockBooks, refused } from './ledger'
 import { parseAmount, sumOf } from './money'
 import { isDay, today, type Period } from './today'
 import { accountsOf, currentEntries, isId, isVisible, resourceOf, viewableAccounts, type Account } from './visible'
@@ -120,7 +120,7 @@ export async function assetChoice(taxpayer: string, t: Parameters<typeof labelOf
 async function visibleEntry(taxpayer: string, entry: string) {
   if (!isId(taxpayer) || !isId(entry)) return null
   const found = await currentEntries(taxpayer)
-    .select(['e.id', 'e.number', 'e.current_version as version'])
+    .select(['e.id', 'e.number', 'e.current_version as version', 'e.carried'])
     .where('e.id', '=', entry)
     .where(isVisible(await viewableAccounts(taxpayer)))
     .executeTakeFirst()
@@ -144,8 +144,9 @@ const linesOf = (entry: string) =>
 /** An entry with its versions, newest first, and what the signed-in user may do with it; null when they may not see it. */
 export async function entryOf(taxpayer: string, id: string) {
   if (!(await can('books.entry.view', { taxpayer }))) return null
-  const entry = await visibleEntry(taxpayer, id)
-  if (!entry) return null
+  const found = await visibleEntry(taxpayer, id)
+  if (!found) return null
+  const { carried, ...entry } = found
 
   const viewable = new Set((await viewableAccounts(taxpayer)).map((account) => account.id))
   const seesAssets = await can('assets.asset.view', { taxpayer })
@@ -172,7 +173,9 @@ export async function entryOf(taxpayer: string, id: string) {
   })
 
   const postable = await postableIds(taxpayer)
-  const mayPostAll = lines.get(entry.version)!.every(({ account }) => postable.has(account))
+  // Closed books stay as they are, and so does an entry that a closing made.
+  const isFixed = carried || !!(await booksOf(taxpayer))?.closed
+  const mayPostAll = !isFixed && lines.get(entry.version)!.every(({ account }) => postable.has(account))
   return {
     ...entry,
     current: versions[0].content!,
@@ -206,7 +209,7 @@ function readFields({ date, description: typed, lines }: EntryFields) {
 }
 
 type Version = { entry: string; version: number; description: string; cancelled: boolean; saved_by: string }
-type Line = { account_id: string; debit: string; credit: string; memo: string | null; asset_id: string | null }
+export type Line = { account_id: string; debit: string; credit: string; memo: string | null; asset_id: string | null }
 
 async function storeVersion(trx: Transaction<DB>, { entry, ...version }: Version, date: string, lines: Line[]) {
   const { id: version_id } = await trx
@@ -220,13 +223,41 @@ async function storeVersion(trx: Transaction<DB>, { entry, ...version }: Version
     .execute()
 }
 
+type NewEntry = {
+  taxpayer: string
+  /** The user it is stored under. */
+  by: string
+  description: string
+  date: string
+  lines: Line[]
+  /** Whether a closing makes it. */
+  carried?: boolean
+}
+
+/** Stores a new entry with the next number and returns its id. The caller has checked it and holds the lock. */
+export async function storeEntry(trx: Transaction<DB>, entry: NewEntry) {
+  const { taxpayer, by, description, date, lines, carried = false } = entry
+  const { number } = await trx
+    .selectFrom('books_entries')
+    .select(sql<number>`coalesce(max(number), 0) + 1`.as('number'))
+    .where('taxpayer_id', '=', taxpayer)
+    .executeTakeFirstOrThrow()
+  const { id } = await trx
+    .insertInto('books_entries')
+    .values({ taxpayer_id: taxpayer, number, current_version: 1, created_by: by, carried })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  await storeVersion(trx, { entry: id, version: 1, description, cancelled: false, saved_by: by }, date, lines)
+  return id
+}
+
 const currentOf = (trx: Transaction<DB>, entry: string) =>
   trx
     .selectFrom('books_entries')
     .innerJoin('books_entry_versions', (join) =>
       join.onRef('entry_id', '=', 'books_entries.id').onRef('version', '=', 'current_version')
     )
-    .select(['books_entry_versions.id', 'version', 'description', 'cancelled'])
+    .select(['books_entry_versions.id', 'version', 'description', 'cancelled', 'carried'])
     .select(sql<string>`entry_date::text`.as('date'))
     .where('books_entries.id', '=', entry)
     .executeTakeFirstOrThrow()
@@ -303,11 +334,12 @@ export async function saveEntry(fields: EntryFields): Promise<Saved> {
   const { date, description } = read
 
   return db.transaction().execute(async (trx) => {
-    await lockBooks(trx, taxpayer)
+    if ((await lockBooks(trx, taxpayer)).isClosed) return refused('closed')
     const before = new Map<number, string | null>()
     // The permissions were asked for the accounts of `based.version`, so that one must still be the current one.
     if (based) {
-      const { id, version } = await currentOf(trx, based.id)
+      const { id, version, carried } = await currentOf(trx, based.id)
+      if (carried) return refused('entry.carried')
       if (version !== based.version || version !== fields.version) return refused('entry.stale')
       for (const { position, asset_id } of await currentLinesOf(trx, id)) before.set(position, asset_id)
       const positions = fields.lines.flatMap(({ position }) => position ?? [])
@@ -352,18 +384,7 @@ export async function saveEntry(fields: EntryFields): Promise<Saved> {
       )
       return { ok: true, entry: based.id }
     }
-    const { number } = await trx
-      .selectFrom('books_entries')
-      .select(sql<number>`coalesce(max(number), 0) + 1`.as('number'))
-      .where('taxpayer_id', '=', taxpayer)
-      .executeTakeFirstOrThrow()
-    const { id } = await trx
-      .insertInto('books_entries')
-      .values({ taxpayer_id: taxpayer, number, current_version: 1, created_by: user.id })
-      .returning('id')
-      .executeTakeFirstOrThrow()
-    await storeVersion(trx, { entry: id, version: 1, description, cancelled: false, saved_by: user.id }, date, lines)
-    return { ok: true, entry: id }
+    return { ok: true, entry: await storeEntry(trx, { taxpayer, by: user.id, description, date, lines }) }
   })
 }
 
@@ -379,8 +400,9 @@ export async function cancelEntry(taxpayer: string, entry: string, opened: numbe
   if (!(await accountsOn(entry, based.version)).every((id) => postable.has(id))) return refused('denied')
 
   return db.transaction().execute(async (trx) => {
-    await lockBooks(trx, taxpayer)
+    if ((await lockBooks(trx, taxpayer)).isClosed) return refused('closed')
     const current = await currentOf(trx, entry)
+    if (current.carried) return refused('entry.carried')
     if (current.cancelled) return { ok: true, entry }
     if (current.version !== based.version || current.version !== opened) return refused('entry.stale')
     const { description, date } = current

@@ -17,7 +17,7 @@ import {
 } from './accounts'
 import { cancelEntry, saveEntry } from './entries'
 import { booksOf, openBooks } from './ledger'
-import { accountId, addPrivateCash, enter, fieldsOf, openBooksOfKeeper } from './test-support'
+import { accountId, addPrivateCash, closeIntoOther, enter, fieldsOf, openBooksOfKeeper } from './test-support'
 import { resourceOf } from './visible'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
@@ -327,4 +327,39 @@ test('a tax line for an account that is gone takes back what the transaction did
   })
   await expect(both).rejects.toThrow(AccessDenied)
   expect(await stored('4000')).toMatchObject({ tax_line: null })
+})
+
+test('closed books take no account, change none and make none private; a private one is still opened', async () => {
+  const [bank, unused] = [await accountId(taxpayer, '1100'), await accountId(taxpayer, '1200')]
+  expect(await setPrivate(taxpayer, bank, true)).toEqual(ok)
+  await closeIntoOther(taxpayer, household, keeper)
+  const before = await db.selectFrom('books_accounts').selectAll().orderBy('id').execute()
+  const answers = [
+    await add(),
+    await changeAccount(taxpayer, unused, { code: '1250', name: 'Tagihan', flow: 'operating' }),
+    await removeAccount(taxpayer, unused),
+    await unarchiveAccount(taxpayer, unused),
+    await setPrivate(taxpayer, await accountId(taxpayer, '1000'), true),
+  ]
+  expect(answers).toEqual(Array(5).fill(refused('closed')))
+  expect(await db.selectFrom('books_accounts').selectAll().orderBy('id').execute()).toEqual(before)
+
+  expect(await setPrivate(taxpayer, bank, false)).toEqual(ok)
+  expect(await stored('1100')).toMatchObject({ private: false })
+  // Whoever may not hears no more than before.
+  await signInAs(other)
+  expect(await add()).toEqual(refused('denied'))
+})
+
+test('an account that took over a balance is not made private, and the others are', async () => {
+  await enter(taxpayer, '2025-03-01', [
+    ['1000', 5],
+    ['4000', -5],
+  ])
+  const into = await closeIntoOther(taxpayer, household, keeper)
+  const [cash, bank] = [await accountId(into, '1000'), await accountId(into, '1100')]
+  expect(await setPrivate(into, cash, true)).toEqual(refused('accounts.carried'))
+  expect(await storedAccount(into, cash)).toMatchObject({ private: false })
+  expect(await setPrivate(into, cash, false)).toEqual(ok)
+  expect(await setPrivate(into, bank, true)).toEqual(ok)
 })

@@ -5,6 +5,7 @@ import {
   addTaxpayerOf,
   addUser,
   connectionsWait,
+  newBrowser,
   signInAs,
 } from '@/modules/access/test-support'
 import { openBooks } from '@/modules/books/ledger'
@@ -16,6 +17,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { assetList } from './asset-list'
 import {
   assetOf,
+  assetsIn,
   assetsOf,
   checkChain,
   isHeldAt,
@@ -630,4 +632,19 @@ test('of two passes on one day the later one counts, and without a pass the asse
   ]
   expect(['a', 'b', 'c'].map((books) => isHeldAt({ passes }, books, ON))).toEqual([false, false, true])
   expect(isHeldAt({ passes: [] }, 'a', '1900-12-31')).toBe(true)
+})
+
+test('of all assets that are or were in some books, which are there now, and the day of their last pass', async () => {
+  const [second, third] = [await newBooks(), await newBooks('Kios Contoh')]
+  const inBooks = (of: string) => assetsIn(db, of)
+  expect(await inBooks(taxpayer)).toEqual([{ id: asset, isIn: true, lastPass: null }])
+  expect(await inBooks(second)).toEqual([])
+  await pass(asset, taxpayer, second, '2025-01-01', keeper)
+  await pass(asset, second, third, '2026-01-01', keeper)
+  for (const of of [taxpayer, second])
+    expect(await inBooks(of)).toEqual([{ id: asset, isIn: false, lastPass: '2026-01-01' }])
+  expect(await inBooks(third)).toEqual([{ id: asset, isIn: true, lastPass: '2026-01-01' }])
+  // Whoever is signed in makes no difference: the caller has asked.
+  newBrowser()
+  expect(await inBooks(third)).toHaveLength(1)
 })
