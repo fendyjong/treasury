@@ -82,7 +82,9 @@ test('each household has its table, with where it comes from and whether it has 
   expect(empty).toContain('No users.')
   expect(empty).not.toMatch(/<table|No admin/)
 
-  await db.updateTable('users').set({ role: 'manager' }).where('id', '=', budi).execute()
+  // Nobody can sign in there, or one of them would become admin by themselves.
+  const toNobody = { role: 'manager', password_hash: null }
+  await db.updateTable('users').set(toNobody).where('household_id', '=', household).execute()
   expect(section(await html(), 'Rumah Contoh')).toContain('No admin')
 })
 

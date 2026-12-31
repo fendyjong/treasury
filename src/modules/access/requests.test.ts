@@ -2,11 +2,19 @@ import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
 import { sql } from 'kysely'
 import { randomUUID } from 'node:crypto'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AccessDenied, currentUser } from './check'
 import { proposeDeletion, proposeJoin, proposeSwitch, proposeUser, steps } from './request-kinds'
 import { answer, makeWay, object, openRequests, settle, waitingFor, withdraw } from './requests'
-import { addAbleUser, addHousehold, connectionsWait, newBrowser, passDays, signInAs } from './test-support'
+import {
+  addAbleUser,
+  addAdminWhoIsAway,
+  addHousehold,
+  connectionsWait,
+  newBrowser,
+  passDays,
+  signInAs,
+} from './test-support'
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
@@ -16,12 +24,14 @@ let budi: string
 let siti: string
 let joko: string
 let wati: string
+let away: string
 
 beforeEach(async () => {
   await resetDatabase()
   newBrowser()
   household = await addHousehold()
-  // Without an admin every step goes by approval.
+  // Without an admin who can act every step goes by approval.
+  away = await addAdminWhoIsAway(household)
   const role = 'manager'
   budi = await addAbleUser(household, { username: 'budi', display_name: 'Budi Contoh', role })
   siti = await addAbleUser(household, { username: 'siti', display_name: 'Siti Contoh', role })
@@ -334,6 +344,32 @@ test('whoever is due to be switched off is so before they are looked up', async 
   await signInAs(siti)
   expect(await currentUser()).toBeNull()
   expect(await db.selectFrom('sessions').select('id').where('user_id', '=', siti).execute()).toEqual([])
+})
+
+describe('when the only admin is switched off by a request that is due', () => {
+  beforeEach(async () => {
+    await db.deleteFrom('users').where('id', '=', away).execute()
+    await db.updateTable('users').set({ role: 'admin' }).where('id', '=', joko).execute()
+    expect(await proposeSwitch('joko', 'off')).toEqual({ ok: true, done: false })
+    await passDays(60)
+  })
+  const admins = async () =>
+    (await db.selectFrom('users').select('id').where('role', '=', 'admin').execute()).map(({ id }) => id)
+
+  test('the same reading of the signed-in user makes the one longest in the household admin', async () => {
+    expect(await currentUser()).toMatchObject({ id: budi, role: 'admin' })
+    expect(await admins()).toEqual([budi])
+    const detail = { household, role: 'admin', longest: true }
+    expect(await events('role_set')).toEqual([{ kind: 'role_set', actor: null, subject: budi, detail }])
+  })
+
+  test('their heir in the household follows, and nobody else', async () => {
+    await db.updateTable('users').set({ successor_user_id: wati }).where('id', '=', joko).execute()
+    expect(await currentUser()).toMatchObject({ id: budi, role: 'manager' })
+    expect(await admins()).toEqual([wati])
+    const detail = { household, role: 'admin', after: joko }
+    expect(await events('role_set')).toEqual([{ kind: 'role_set', actor: null, subject: wati, detail }])
+  })
 })
 
 test('settles for somebody who is not signed in too', async () => {

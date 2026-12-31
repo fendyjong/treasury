@@ -102,7 +102,8 @@ How to run treasury for real is in [operations.md](operations.md).
 - Database tests share one database and run one file after another. A test file that writes to it empties the tables
   before each test, with `resetDatabase()` from `src/db/test-reset.ts`. `src/modules/access/test-support.ts` stands in for
   Next.js's cookies, headers and redirect, and adds households, users, taxpayers and grants. `addUser` makes an admin
-  unless the test gives a `role`: a user who must be refused has `role: 'reader'` or is of another household.
+  unless the test gives a `role`: a user who must be refused has `role: 'reader'` in a household that has an admin, or is
+  of another household: a household without one makes its longest able user admin at the next `currentUser`.
   `resetDatabase()` keeps `access_actions`, so a test that inserts invented actions there takes them out again in
   `afterAll`.
 - A test that stores files makes a temporary folder and sets `FILES_DIR` to it with `vi.stubEnv`: the settings file's

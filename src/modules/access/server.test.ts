@@ -187,7 +187,12 @@ test('everyone gives each household by name with its users, their role and state
   ])
 
   // An admin who is switched off is none, and one who has not set up is one.
-  await db.updateTable('users').set({ role: 'manager' }).where('id', 'in', [budi, siti]).execute()
+  // Nobody can sign in there, or one of them would become admin by themselves.
+  await db
+    .updateTable('users')
+    .set({ role: 'manager', password_hash: null })
+    .where('household_id', '=', household)
+    .execute()
   const noAdmin = async () => (await everyone())[1].noAdmin
   expect(await noAdmin()).toBe(true)
   await db.updateTable('users').set({ role: 'admin' }).where('username', '=', 'baru').execute()
