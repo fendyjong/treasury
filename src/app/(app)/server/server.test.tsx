@@ -1,7 +1,8 @@
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
 import { loadMessages } from '@/i18n/messages'
-import { addAbleUser, addHousehold, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
+import { removeAdmin } from '@/modules/access/server'
+import { addAbleUser, addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { NextIntlClientProvider } from 'next-intl'
 import { readFile } from 'node:fs/promises'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -106,6 +107,21 @@ test('the buttons stand only in the rows of admins whom a server admin may remov
     ['pergi', []],
   ] as const)
     expect([username, buttons(page, username)]).toEqual([username, expected])
+})
+
+test('the button to switch on again stands only in the row of somebody who may return', async () => {
+  const there = await addHousehold()
+  const gone = await addAbleUser(there, { username: 'pergi', display_name: 'Wati Contoh' })
+  await addTaxpayerOf(gone, there)
+  await addAbleUser(household, { username: 'lain', switched_off_at: new Date() })
+  await removeAdmin(gone, 'off')
+  const page = await html()
+  expect(buttons(page, 'pergi')).toEqual(['Switch on again: Wati Contoh'])
+  for (const username of ['lain', 'joko', 'ani']) expect([username, buttons(page, username)]).toEqual([username, []])
+
+  // Somebody there can sign in by now.
+  await addAbleUser(there, { username: 'mira', role: 'reader' })
+  expect(buttons(await html(), 'pergi')).toEqual([])
 })
 
 test('the page and what it reads import nothing of books, documents or assets', async () => {

@@ -11,7 +11,7 @@ import { PendingButton } from '@/components/ui/pending-button'
 import { useTranslations } from 'next-intl'
 import { useEffect, useRef, useState } from 'react'
 import { PeopleAnswerText, usePeopleForm, type PeopleAction, type PeopleAnswer } from './people-form'
-import { removeAdmin, startHouseholdFor } from './server-actions'
+import { removeAdmin, startHouseholdFor, switchOnAgain } from './server-actions'
 
 export function StartForm({ countries }: { countries: { code: string; name: string }[] }) {
   const t = useTranslations('server')
@@ -58,7 +58,7 @@ export function StartForm({ countries }: { countries: { code: string; name: stri
   )
 }
 
-type UserProps = { id: string; name: string; may: { switchOff: boolean; takeRole: boolean } }
+type UserProps = { id: string; name: string; may: { switchOff: boolean; takeRole: boolean; switchOn: boolean } }
 
 /** The buttons of one user, and what the newest of them answered: it stays while the answer changes the buttons. */
 export function UserForms({ id, name, may }: UserProps) {
@@ -79,6 +79,7 @@ export function UserForms({ id, name, may }: UserProps) {
         {may.takeRole && (
           <AskFirst {...about} what="take" button={t('takeRole')} question={t('takeConfirm', { name })} />
         )}
+        {may.switchOn && <AskFirst {...about} what="on" button={t('switchOn')} question={t('onConfirm', { name })} />}
       </div>
       <FormError text={refusal && (refusal === 'denied' ? access(refusal) : people(refusal))} />
       <div ref={place} role="status" tabIndex={-1} className="empty:hidden">
@@ -91,7 +92,7 @@ export function UserForms({ id, name, may }: UserProps) {
 type AskProps = {
   user: string
   name: string
-  what: 'off' | 'take'
+  what: 'off' | 'take' | 'on'
   button: string
   question: string
   told: (answer: PeopleAnswer) => void
@@ -143,7 +144,7 @@ type QuestionProps = Pick<AskProps, 'user' | 'what' | 'question' | 'told'> & { c
 
 function Question({ user, what, question, told, cancel }: QuestionProps) {
   const t = useTranslations('server')
-  const { submit, pending } = usePeopleForm(removeAdmin, undefined, told)
+  const { submit, pending } = usePeopleForm(what === 'on' ? switchOnAgain : removeAdmin, undefined, told)
 
   return (
     <form action={submit}>
