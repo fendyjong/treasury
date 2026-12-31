@@ -3,6 +3,7 @@
   "none": "尚无文件。",
   "add": "添加照片或文件",
   "sending": "正在上传 {name}…",
+  "ask": "询问助手",
   "download": "下载",
   "remove": "删除",
   "removeSure": "删除 {name}？此操作无法撤销。",

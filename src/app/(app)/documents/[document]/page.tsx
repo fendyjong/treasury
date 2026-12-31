@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { requireUser } from '@/modules/access/check'
 import { grantFormData } from '@/modules/access/grant-form-data'
 import { grantsOf, mayGive } from '@/modules/access/grants'
+import { canAsk } from '@/modules/assistant/settings'
 import { giveDocumentAccess, removeDocument, saveDocument, takeBackDocumentGrant } from '@/modules/documents/actions'
 import { DocumentForm } from '@/modules/documents/components/document-form'
 import { ReminderBadge } from '@/modules/documents/components/reminder-badge'
@@ -42,7 +43,7 @@ async function Access({ document }: { document: Document }) {
 }
 
 export default async function DocumentPage({ params }: { params: Promise<{ document: string }> }) {
-  await requireUser()
+  const user = await requireUser()
   const document = await documentOf((await params).document)
   if (!document) return <Denied />
 
@@ -75,6 +76,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ docum
           kind={kind}
           record={id}
           timeZone={zone}
+          ask={await canAsk(user)}
           {...(mayEdit && { upload: uploadFile, remove: deleteFile })}
         />
         {mayDelete && <RemoveDocumentForm action={removeDocument} document={id} />}

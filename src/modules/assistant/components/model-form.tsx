@@ -8,9 +8,10 @@ import { useFormAction } from '@/components/ui/use-form-action'
 import { useFormatter, useTranslations } from 'next-intl'
 import { useState } from 'react'
 import type { Answer } from '../actions'
+import type { Model } from '../models'
 
 /** The prices are dollars per token. */
-type Row = { id: string; name: string; prompt: string; completion: string }
+type Row = Pick<Model, 'id' | 'name' | 'prompt' | 'completion' | 'reads'>
 type Props = {
   action: (previous: Answer | null, form: FormData) => Promise<Answer>
   rows: Row[]
@@ -36,6 +37,12 @@ export function ModelForm({ action, rows, stored }: Props) {
   const perMillion = (price: string) =>
     format.number(Number(price) * 1_000_000, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
+  const about = ({ prompt, completion, reads }: Row) => [
+    t('model.price', { prompt: perMillion(prompt), completion: perMillion(completion) }),
+    ...(reads.image ? [t('model.readsImage')] : []),
+    ...(reads.file ? [t('model.readsFile')] : []),
+  ]
+
   return (
     <form {...form} aria-label={t('model.label')} className="max-w-xl space-y-6">
       <input type="hidden" name="model" value={chosen?.id ?? ''} />
@@ -51,9 +58,7 @@ export function ModelForm({ action, rows, stored }: Props) {
           {(row) => (
             <ComboboxOption value={row}>
               <ComboboxLabel>{row.name}</ComboboxLabel>
-              <ComboboxDescription>
-                {t('model.price', { prompt: perMillion(row.prompt), completion: perMillion(row.completion) })}
-              </ComboboxDescription>
+              <ComboboxDescription>{about(row).join(' · ')}</ComboboxDescription>
             </ComboboxOption>
           )}
         </Combobox>
