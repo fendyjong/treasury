@@ -4,12 +4,30 @@ import { DatabaseError } from 'pg'
 import 'server-only'
 import { AccessDenied, requireServerAdmin } from './check'
 import { countries } from './countries'
-import { allOrNothing, isId, openRequest, Refusal, writePeopleEvent } from './requests'
+import { allOrNothing, isId, openRequest, propose, Refusal, writePeopleEvent } from './requests'
 import { ableUsersOf, lockHousehold, type Role } from './roles'
 import { hashSetupCode, newSetupCode, setupCodeExpiry } from './setup-code'
 import { cleanName, cleanUsername } from './username'
 
 // What a server admin does on the page Server: about people only. Nothing here reads a book, a document or an asset.
+
+/**
+ * For a query on `users`: whether a server admin may switch the user on again. The newest switching off was a server
+ * admin's, and nobody of the household can sign in.
+ */
+const mayReturn = sql<boolean>`(users.switched_off_at is not null
+  and not exists (
+    select from users as others
+    where others.household_id = users.household_id and others.switched_off_at is null and others.password_hash is not null
+  )
+  and exists (
+    select from access_events
+    where kind = 'admin_removed' and detail ->> 'request' = (
+      select id::text from access_requests
+      where kind = 'user_off' and outcome = 'done' and subject_user_id = users.id
+      order by created_at desc limit 1
+    )
+  ))`
 
 /** Every household with its users, by name. */
 export async function everyone() {
@@ -30,6 +48,7 @@ export async function everyone() {
       sql<'on' | 'off' | 'new'>`case when switched_off_at is not null then 'off'
         when password_hash is null then 'new' else 'on' end`.as('state')
     )
+    .select(mayReturn.as('mayReturn'))
     .orderBy('display_name')
     .orderBy('username')
     .execute()
@@ -37,7 +56,7 @@ export async function everyone() {
   return households.map((household) => {
     const own = users
       .filter(({ household_id }) => household_id === household.id)
-      .map(({ id, name, username, role, state, serverAdmin }) => ({ id, name, username, role, state, serverAdmin }))
+      .map(({ household_id: _, ...user }) => user)
     const on = own.filter(({ state }) => state !== 'off')
     return { ...household, noAdmin: on.length > 0 && !on.some(({ role }) => role === 'admin'), users: own }
   })
@@ -121,5 +140,33 @@ export async function removeAdmin(user: string, what: 'off' | 'take') {
       subject: id,
       detail: { household, kind, request: made.id },
     })
+  })
+}
+
+/** Switches on again whom a server admin switched off, at once and while nobody else of the household can sign in. */
+export async function switchOnAgain(user: string) {
+  const { id: actor } = await requireServerAdmin()
+  if (!isId(user)) throw new AccessDenied('no id of a user')
+
+  await allOrNothing('switching a user on again', async (trx) => {
+    // The user's row first and then the household, as in `removeAdmin`.
+    const held = await trx
+      .selectFrom('users')
+      .select('household_id')
+      .where('id', '=', user)
+      .forNoKeyUpdate()
+      .executeTakeFirst()
+    if (held) await lockHousehold(trx, held.household_id)
+    const subject = await trx
+      .selectFrom('users')
+      .innerJoin('households', 'households.id', 'household_id')
+      .select(['users.id', 'username', 'display_name as person', 'household_id', 'households.name as household'])
+      .where('users.id', '=', user)
+      .where(mayReturn)
+      .executeTakeFirst()
+    if (!subject) throw new AccessDenied('nobody whom a server admin switches on again')
+    const { id, username, person, household_id: household } = subject
+    const about = { subject: id, household, detail: { person, username, household: subject.household }, once: id }
+    await propose({ kind: 'user_on', proposer: actor, ...about, asked: [], adminDecides: true }, trx)
   })
 }
