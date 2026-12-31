@@ -1,6 +1,6 @@
 import { Text } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
-import { NotOpened } from '@/components/ui/notes'
+import { ClosedInto, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
 import { can, requireUser } from '@/modules/access/check'
 import { accountsToPropose, proposalOf } from '@/modules/assistant/proposals'
@@ -25,6 +25,15 @@ export default async function NewEntryPage({ params, searchParams }: Props) {
   if (!(await can('books.entry.create', { taxpayer }))) return <Denied />
 
   const t = await getTranslations('books')
+  if (books.closed)
+    return (
+      <>
+        <PageHeader title={`${t('journal.new')}: ${books.name}`} />
+        <div className="mt-8">
+          <ClosedInto closed={books.closed} />
+        </div>
+      </>
+    )
   const tAssistant = await getTranslations('assistant')
   const accounts = await accountsToPropose(taxpayer)
 

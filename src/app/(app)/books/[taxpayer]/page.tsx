@@ -1,7 +1,7 @@
 import { Subheading } from '@/components/catalyst/heading'
 import { Text, TextLink } from '@/components/catalyst/text'
 import { Denied } from '@/components/ui/denied'
-import { Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
+import { ClosedInto, Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
 import { StatBoxes } from '@/components/ui/stat-boxes'
 import { can, requireUser } from '@/modules/access/check'
@@ -28,7 +28,7 @@ export default async function TaxpayerBooksPage({ params, searchParams }: Props)
 
   const t = await getTranslations('books')
   const tAssets = await getTranslations('assets')
-  const { name, currency, suggestedCurrency } = books
+  const { name, currency, suggestedCurrency, closed } = books
   const form = (await mayOpen(taxpayer)) && (
     <section className="space-y-4">
       <Subheading>{t('open.title')}</Subheading>
@@ -64,8 +64,9 @@ export default async function TaxpayerBooksPage({ params, searchParams }: Props)
     statOf({ label: t('stat.entered'), now: totals.total, before: last?.total }, show, percent),
   ]
   const links = [
-    (await can('books.entry.create', { taxpayer })) && { to: 'entries/new', text: t('journal.new') },
-    ((await viewableAccounts(taxpayer)).length > 0 || (await can('books.account.create', { taxpayer }))) && {
+    !closed && (await can('books.entry.create', { taxpayer })) && { to: 'entries/new', text: t('journal.new') },
+    ((await viewableAccounts(taxpayer)).length > 0 ||
+      (!closed && (await can('books.account.create', { taxpayer })))) && {
       to: 'accounts',
       text: t('accounts.title'),
     },
@@ -79,6 +80,7 @@ export default async function TaxpayerBooksPage({ params, searchParams }: Props)
     <>
       <PageHeader title={name} />
       <div className="mt-8 space-y-10">
+        <ClosedInto closed={closed} />
         <ul className="flex flex-wrap gap-x-6 gap-y-2">
           {links.map(({ to, text }) => (
             <li key={to}>

@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Text, TextLink } from '@/components/catalyst/text'
 import { BarChart } from '@/components/ui/bar-chart'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
+import { ClosedInto, Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
 import { RingChart, RingKey } from '@/components/ui/ring-chart'
 import { StatBoxes } from '@/components/ui/stat-boxes'
@@ -143,6 +143,19 @@ async function Expenses({ ring: { parts, total }, show }: { ring: Dashboard['rin
   )
 }
 
+type Books = Awaited<ReturnType<typeof booksToEnter>>
+
+/** The user's own books or, when those are closed, the ones they went into, as far as the user may open them. */
+function ownAmong(books: Books, user: string) {
+  let own = books.find(({ is_self, keeperId }) => is_self && keeperId === user)
+  for (;;) {
+    const into = own?.closed?.into.id
+    const next = books.find(({ id }) => id === into)
+    if (!next) return own
+    own = next
+  }
+}
+
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> }
 
 export default async function HomePage({ searchParams }: Props) {
@@ -160,11 +173,8 @@ export default async function HomePage({ searchParams }: Props) {
   }
 
   const address = await searchParams
-  const chosen =
-    books.find(({ id }) => id === address.taxpayer) ??
-    books.find(({ is_self, keeperId }) => is_self && keeperId === user.id) ??
-    books[0]
-  const { id: taxpayer, currency, zone } = chosen
+  const chosen = books.find(({ id }) => id === address.taxpayer) ?? ownAmong(books, user.id) ?? books[0]
+  const { id: taxpayer, currency, zone, closed } = chosen
   const day = today(zone)
   const thisYear = day.slice(0, 4)
   const years =
@@ -227,7 +237,7 @@ export default async function HomePage({ searchParams }: Props) {
   const dayFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' })
   const written = (text: string) => dayFormat.format(new Date(`${text}T00:00:00Z`))
 
-  const mayEnterNew = await can('books.entry.create', { taxpayer })
+  const mayEnterNew = !closed && (await can('books.entry.create', { taxpayer }))
   const mayAddAsset =
     mayEnterNew && (await can('assets.asset.view', { taxpayer })) && (await can('assets.asset.create', { taxpayer }))
   const links = [
@@ -244,6 +254,7 @@ export default async function HomePage({ searchParams }: Props) {
     <>
       <PageHeader title={t('title')} />
       <div className="mt-8 space-y-6">
+        <ClosedInto closed={closed} />
         {pickers}
         {!dashboard && links.length === 0 && !seesEntries && <Text>{t('nothing')}</Text>}
         {dashboard && (

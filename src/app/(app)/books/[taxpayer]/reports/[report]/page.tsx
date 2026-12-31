@@ -1,7 +1,7 @@
 import { Subheading } from '@/components/catalyst/heading'
 import { Table, TableBody, TableCell, TableRow } from '@/components/catalyst/table'
 import { Denied } from '@/components/ui/denied'
-import { Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
+import { ClosedInto, Hidden, HiddenBefore, NotOpened } from '@/components/ui/notes'
 import { PageHeader } from '@/components/ui/page-header'
 import { StatBoxes } from '@/components/ui/stat-boxes'
 import { can, requireUser } from '@/modules/access/check'
@@ -136,6 +136,7 @@ export default async function ReportPage({ params, searchParams }: Props) {
     <>
       <PageHeader title={`${t(`report.${reportTitle[report]}`)}: ${books.name}`} />
       <div className="mt-8 max-w-3xl space-y-8">
+        <ClosedInto closed={books.closed} />
         <PeriodForm {...(report === 'balance-sheet' ? { asOf } : { from, to })} />
         <StatBoxes stats={stats} />
         <HiddenBefore count={lastDates ? await hiddenFrom(report, taxpayer, lastDates) : 0} />
