@@ -431,7 +431,7 @@ and in `messages/zh/books.json`:
 - Depends: 1, 2, 3, 4
 - Model: most-capable
 - Consumes: `books_combinings`, `bookTexts`, `booksOf().householdId` and the event kinds from Task 1; `takes` and `resultKind` from Task 2; `decidersOf` from Task 3; `combine.*` texts from Task 4.
-- Produces, all from `combining.ts`: `type AccountShown = Pick<Account, 'code' | 'name' | 'type' | 'is_cash' | 'flow' | 'tax_line' | 'currency'>`; `combinable(to: string): Promise<{ id: string; name: string }[]>`; `toPick(to: string, from: string, year: string): Promise<Refusal | { ok: true; accounts: (AccountShown & { id: string; options: Option[] })[]; equity: Option[] | null }>` with `type Option = AccountShown & { id: string }`; `proposeCombining({ to, from, year, accounts: ReadonlyMap<string, string>, result: string | null }): Promise<Refusal | { ok: true; id: string }>`; and, inside the file for Task 6, `shownOf`, `heldIn`, `Held`, `lockBoth`, `inOneGo`, `NOTHING`.
+- Produces, all from `combining.ts`: `type AccountShown = Pick<Account, 'code' | 'name' | 'type' | 'is_cash' | 'flow' | 'tax_line' | 'currency'>`; `combinable(to: string): Promise<{ id: string; name: string }[]>`; `toPick(to: string, from: string, year: string): Promise<Refusal | { ok: true; accounts: (AccountShown & { id: string; options: Option[] })[]; equity: Option[] | null }>` where `Option` stands for `AccountShown & { id: string }` and is not exported; `proposeCombining({ to, from, year, accounts: ReadonlyMap<string, string>, result: string | null }): Promise<Refusal | { ok: true; id: string }>`; and, inside the file for Task 6, `shownOf`, `heldIn`, `Held`, `lockBoth`, `inOneGo`, `NOTHING`.
 
 - [ ] **Step 1: Write the failing tests** in `src/modules/books/combining.test.ts`:
 
@@ -1360,6 +1360,12 @@ test('foreign money arrives with its own days and rates, and no page gets them',
 
   const picks = await as(citra, () => toPick(next, old, '2025'))
   const id = await proposed()
+  // An agreement counts for these days and rates too.
+  const { held } = await db.selectFrom('books_combinings').select('held').executeTakeFirstOrThrow()
+  const [{ day, amount, rate, value }] = before
+  expect(held).toMatchObject({
+    lines: expect.arrayContaining([expect.objectContaining({ purchases: [{ day, amount, rate, value }] })]),
+  })
   for (const user of [citra, ani]) expect(JSON.stringify(await lookAs(user, id))).not.toMatch(/839450|50\.00/)
   await agreeAs(budi, id)
   const seen = await lookAs(citra, id)
