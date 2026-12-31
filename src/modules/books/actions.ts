@@ -92,6 +92,7 @@ export async function addAccount(_: Answer | null, form: FormData): Promise<Answ
         type: text(form, 'type'),
         isCash: form.has('isCash'),
         owner: text(form, 'owner'),
+        currency: text(form, 'currency'),
       })
     )
   )

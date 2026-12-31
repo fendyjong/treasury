@@ -96,7 +96,15 @@ test('a currency corrected together with the first entry is made before it, or r
 })
 
 test('two accounts added at once with one code: one is told that it is used', async () => {
-  const account = { code: '1300', name: 'Contoh', flow: 'operating', type: 'asset', isCash: false, owner: '' }
+  const account = {
+    code: '1300',
+    name: 'Contoh',
+    flow: 'operating',
+    type: 'asset',
+    isCash: false,
+    owner: '',
+    currency: '',
+  }
   const answers = await Promise.all([addAccount(taxpayer, account), addAccount(taxpayer, account)])
   expect(answers).toContainEqual({ ok: true })
   expect(answers).toContainEqual({ ok: false, error: 'accounts.codeTaken' })
