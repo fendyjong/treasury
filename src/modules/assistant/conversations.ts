@@ -3,12 +3,16 @@ import { requireUser } from '@/modules/access/check'
 import { seal } from '@/modules/access/secret-box'
 import { isId } from '@/modules/books/visible'
 import 'server-only'
+import type { Proposal } from './proposals'
 import { opened } from './settings'
 import type { Read } from './tools'
 
 // A conversation is its user's alone. Every function here takes the signed-in user, and none takes a user from its caller.
 
-export type Message = { role: 'user'; content: string } | { role: 'assistant'; content: string; read: Read[] }
+export type Message =
+  | { role: 'user'; content: string }
+  /** `proposals` is absent when there are none. */
+  | { role: 'assistant'; content: string; read: Read[]; proposals?: Proposal[] }
 
 const TITLE_LENGTH = 60
 

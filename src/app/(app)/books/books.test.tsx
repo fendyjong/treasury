@@ -1,8 +1,12 @@
+import { db } from '@/db/client'
 import { loadMessages } from '@/i18n/messages'
 import { addGrant, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { makeAsset } from '@/modules/assets/test-support'
+import { append } from '@/modules/assistant/conversations'
+import type { Proposal } from '@/modules/assistant/proposals'
 import { removeAccount } from '@/modules/books/accounts'
 import { cancelEntry, saveEntry } from '@/modules/books/entries'
+import { openBooks } from '@/modules/books/ledger'
 import {
   accountId,
   addPrivateCash,
@@ -13,10 +17,10 @@ import {
   type Lines,
 } from '@/modules/books/test-support'
 import { NextIntlClientProvider } from 'next-intl'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import type { ReactNode } from 'react'
 import { prerenderToNodeStream } from 'react-dom/static'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import AccountPage from './[taxpayer]/accounts/[account]/page'
 import AccountsPage from './[taxpayer]/accounts/page'
 import EntryPage from './[taxpayer]/entries/[entry]/page'
@@ -46,7 +50,12 @@ let other: string
 let taxpayer: string
 
 beforeEach(async () => {
+  vi.stubEnv('SECRET_KEY', randomBytes(32).toString('hex'))
   ;({ household, keeper, owner, other, taxpayer } = await openBooksOfKeeper())
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 /** The page as text: some of its components are async, which `renderToStaticMarkup` cannot wait for. */
@@ -66,7 +75,8 @@ type Address = Record<string, string>
 const list = () => render(BooksPage())
 const books = (of = taxpayer, address: Address = {}) =>
   render(TaxpayerBooksPage({ params: Promise.resolve({ taxpayer: of }), searchParams: Promise.resolve(address) }))
-const newEntry = (of = taxpayer) => render(NewEntryPage({ params: Promise.resolve({ taxpayer: of }) }))
+const newEntry = (of = taxpayer, address?: Address) =>
+  render(NewEntryPage({ params: Promise.resolve({ taxpayer: of }), searchParams: address && Promise.resolve(address) }))
 const entryPage = (entry: string, of = taxpayer) =>
   render(EntryPage({ params: Promise.resolve({ taxpayer: of, entry }) }))
 const accounts = (of = taxpayer) => render(AccountsPage({ params: Promise.resolve({ taxpayer: of }) }))
@@ -620,4 +630,72 @@ test('what last year hides is counted under the boxes, and who is denied gets no
   await signInAs(other)
   for (const html of [await books(taxpayer, YEAR), await account(cash, YEAR), await report('profit-loss', YEAR)])
     expect(html).not.toContain('<dl')
+})
+
+const NOTICE = 'Filled in by the assistant.'
+/** The word of a proposal in a conversation of the signed-in user. */
+async function proposedWith(more: object = {}) {
+  const line = { debit: '', credit: '', memo: '' }
+  const lines = [
+    { ...line, account: await accountId(taxpayer, '5000'), debit: '1234.50', memo: 'Polis' },
+    { ...line, account: await accountId(taxpayer, '1000'), credit: '1234.50' },
+  ]
+  const entry = { form: 'entry', taxpayer, date: '2026-02-03', description: 'Asuransi', lines, empty: false }
+  const proposals = [{ ...entry, ...more } as Proposal]
+  return `${await append(null, 'Catat', [{ role: 'assistant', content: 'Ya.', read: [], proposals }], 0)}.0.0`
+}
+/** The account that is chosen on each line. */
+const chosen = (html: string) =>
+  [...html.matchAll(/<select[^>]* name="account".*?<\/select>/g)].map(
+    ([select]) => select.match(/value="([^"]*)" selected=""/)?.[1]
+  )
+
+test('a proposal fills in the form of a new entry, which stays one', async () => {
+  const html = await newEntry(taxpayer, { proposal: await proposedWith() })
+  contains(html, [NOTICE, 'value="2026-02-03"', 'value="Asuransi"', 'value="1234.50"', 'value="Polis"'])
+  expect(chosen(html)).toEqual([await accountId(taxpayer, '5000'), await accountId(taxpayer, '1000')])
+  expect(html).not.toMatch(/name="(entry|version)"/)
+  // Without a date the user has to choose one.
+  const undated = await newEntry(taxpayer, { proposal: await proposedWith({ date: '' }) })
+  expect(undated).toMatch(/type="date"[^>]*required=""[^>]*value=""/)
+})
+
+test('the form of a new entry starts anew with each proposal', async () => {
+  const pageAt = async (address: Address) =>
+    JSON.stringify(
+      await NewEntryPage({ params: Promise.resolve({ taxpayer }), searchParams: Promise.resolve(address) })
+    )
+  const proposal = await proposedWith()
+  expect(await pageAt({ proposal })).toContain(`"key":"${proposal}"`)
+  expect(await pageAt({})).toContain('"key":""')
+})
+
+test('an account that was archived after the proposal is empty in the form', async () => {
+  const proposal = await proposedWith()
+  const archived = await accountId(taxpayer, '5000')
+  await db.updateTable('books_accounts').set({ archived_at: new Date() }).where('id', '=', archived).execute()
+  const html = await newEntry(taxpayer, { proposal })
+  expect(chosen(html)).toEqual(['', await accountId(taxpayer, '1000')])
+  expect(html).not.toContain(archived)
+})
+
+test('an address fills nothing in by itself, for other books or for somebody else', async () => {
+  const today = await newEntry()
+  const proposal = await proposedWith()
+  const more = { date: '2020-01-01', description: 'Asuransi', account: 'x', debit: '1234.50', lines: '[]' }
+  const paper = await proposedWith({ form: 'document', kind: 'passport' })
+  for (const address of [more, { proposal: 'x' }, { proposal: `${randomUUID()}.0.0` }, { proposal: paper }])
+    expect(await newEntry(taxpayer, address)).toBe(today)
+  const second = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  await openBooks(second, 'IDR')
+  expect(await newEntry(second, { proposal })).toBe(await newEntry(second))
+
+  // Somebody else, who may enter the same books.
+  await signInAs(await addUser(household))
+  const theirs = await newEntry(taxpayer, { proposal })
+  expect(theirs).toBe(await newEntry())
+  expect(theirs).toContain('name="description"')
+  expect(theirs).not.toContain(NOTICE)
+  await signInAs(other)
+  expect(await newEntry(taxpayer, { proposal })).toContain(DENIED)
 })
