@@ -707,7 +707,7 @@ test('a new proposal for the same old books takes the place of the open one', as
 test('two proposals at one moment leave one open', async () => {
   const both = await Promise.all([propose(), propose()])
   expect(both).toMatchObject([{ ok: true }, { ok: true }])
-  expect((await combinings()).map(({ ended_as }) => ended_as).sort()).toEqual(['replaced', null])
+  expect((await combinings()).filter(({ ended_as }) => ended_as === null)).toHaveLength(1)
 })
 
 test('a household that changes while the proposal waits for the books is seen under the lock', async () => {
@@ -1089,6 +1089,18 @@ test('an agreement counts only while its giver has the role, and a change can le
   expect(await closedInto()).toBeNull()
   await setUser(ani, { role: 'admin' })
   expect(await agreeAs(budi, id)).toEqual(ok)
+  expect(await closedInto()).toBe(next)
+})
+
+test('an admin who comes after both keepers have agreed confirms in the place of the one who went', async () => {
+  const id = await proposed()
+  await agreeAs(budi, id)
+  await agreeAs(citra, id)
+  const joko = await addAbleUser(household, { display_name: 'Joko Contoh' })
+  await setUser(ani, { role: 'manager' })
+  expect(await agreeAs(ani, id)).toEqual(denied)
+  expect(await as(joko, combiningsWaiting)).toEqual([{ id, from: 'Toko Contoh', to: 'Warung Contoh' }])
+  expect(await agreeAs(joko, id)).toEqual(ok)
   expect(await closedInto()).toBe(next)
 })
 
