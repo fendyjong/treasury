@@ -1,5 +1,6 @@
 import { db } from '@/db/client'
-import { sql } from 'kysely'
+import type { DB } from '@/db/types'
+import { sql, type Kysely } from 'kysely'
 import { revalidatePath } from 'next/cache'
 import { DatabaseError } from 'pg'
 import 'server-only'
@@ -7,6 +8,7 @@ import { AccessDenied, authorize, can, filterAllowed, requireUser } from './chec
 import { writeEvent } from './events'
 import { mayGive } from './grants'
 import { guarded } from './guard'
+import { isAble } from './requests'
 import type { Role } from './roles'
 import { cleanName } from './username'
 
@@ -128,4 +130,40 @@ export async function renameTaxpayer(_: TaxpayerAnswer, form: FormData): Promise
     revalidatePath('/households')
     return { ok: true }
   })
+}
+
+export type Person = { id: string; name: string }
+/** Whose agreement combining two sets of books needs. A keeper is null when switched off. */
+export type Deciders = { closing: Person | null; staying: Person | null; admins: Person[] }
+
+/**
+ * The keepers of two taxpayers of one household and its admins who can sign in; null when it is not one household. A
+ * keeper without a password at the moment, because their sign-in was reset, is named too. It asks for no permission and
+ * reads through the connection it is given: the caller compares the signed-in user with the answer.
+ */
+export async function decidersOf(
+  on: Pick<Kysely<DB>, 'selectFrom'>,
+  from: string,
+  to: string
+): Promise<Deciders | null> {
+  const kept = await on
+    .selectFrom('taxpayers')
+    .innerJoin('users', 'users.id', 'keeper_user_id')
+    .select(['taxpayers.id as taxpayer', 'taxpayers.household_id as household'])
+    .select(['users.id', 'display_name as name', 'switched_off_at'])
+    .where('taxpayers.id', 'in', [from, to])
+    .execute()
+  const [closing, staying] = [from, to].map((id) => kept.find(({ taxpayer }) => taxpayer === id))
+  if (!closing || !staying || closing.household !== staying.household) return null
+  const admins = await on
+    .selectFrom('users')
+    .select(['id', 'display_name as name'])
+    .where('household_id', '=', closing.household)
+    .where('role', '=', 'admin')
+    .where(isAble)
+    .orderBy('display_name')
+    .orderBy('id')
+    .execute()
+  const keeperOf = ({ id, name, switched_off_at }: typeof closing) => (switched_off_at ? null : { id, name })
+  return { closing: keeperOf(closing), staying: keeperOf(staying), admins }
 }
