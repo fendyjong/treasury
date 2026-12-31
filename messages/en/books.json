@@ -180,6 +180,7 @@
     "out": "Goes out",
     "foreignAmount": "Amount in {currency}",
     "rate": "Rate, {books} for 1 {currency}",
+    "rateUnclear": "Write {whole}, without a mark for thousands. If you mean decimals, write {decimals}.",
     "boughtOn": "Day bought, empty for the date of the entry"
   },
   "stat": {

@@ -1,7 +1,7 @@
 import { loadMessages } from '@/i18n/messages'
 import { addGrant, signInAs } from '@/modules/access/test-support'
-import { cancelEntry } from '@/modules/books/entries'
-import { addForeignCash, buy, enterForeign, openBooksOfKeeper, out } from '@/modules/books/test-support'
+import { cancelEntry, saveEntry } from '@/modules/books/entries'
+import { addForeignCash, buy, enterForeign, foreignFields, openBooksOfKeeper, out } from '@/modules/books/test-support'
 import { NextIntlClientProvider } from 'next-intl'
 import { randomBytes } from 'node:crypto'
 import type { ReactNode } from 'react'
@@ -80,4 +80,17 @@ test('the form of a new entry offers the account to whoever may see it', async (
   const html = await newEntry()
   expect(html).toContain('>1000 Cash</option>')
   expect(html).not.toContain('>1010 ')
+})
+
+test('an entry whose rate has three decimals is opened and saved unchanged', async () => {
+  await addForeignCash(taxpayer, keeper)
+  const lines = [buy('1010', '100', '1.0850'), ['1000', -108.5]] as Parameters<typeof foreignFields>[2]
+  const entry = await enterForeign(taxpayer, '2026-01-05', lines)
+  const sent = (await entryPage(entry)).match(/name="foreign" value="([^"]*)"/)![1].replaceAll('&quot;', '"')
+  expect(JSON.parse(sent)).toMatchObject({ rate: '1.0850' })
+  const fields = await foreignFields(taxpayer, '2026-01-05', lines, { entry, version: 1 })
+  const save = (foreign: Record<string, unknown>, version: number) =>
+    saveEntry({ ...fields, version, lines: [{ ...fields.lines[0], foreign }, fields.lines[1]] })
+  expect(await save(JSON.parse(sent), 1)).toMatchObject({ ok: true })
+  expect(await save({ ...JSON.parse(sent), rate: '1.085' }, 2)).toEqual({ ok: false, error: 'entry.foreignInvalid' })
 })

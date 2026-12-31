@@ -18,6 +18,7 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - Each taxpayer's books have one currency, set when they are opened. (ruled 2026-12-24, #5)
 - A cash or bank account can be in another currency than the books, set when it is added; no other account can. (ruled 2026-12-31, #111)
 - Foreign money keeps the rate of the day it was bought for good and is never valued anew. What goes out goes out from the oldest purchase first, and the difference is a gain or a loss from currency exchange, in a line that a button fills in and the person saves. (ruled 2026-12-31, #111)
+- A rate that could be read with a mark for thousands, like 14.000, is refused, and the form says how to write it: 14000, or 14.0000. (ruled 2026-12-31, #111)
 - An entry that would change the foreign money another entry already took out is refused, and the refusal names that entry, unless the user may see no account on which it is touched. (ruled 2026-12-31, #111)
 - Foreign money that moves from a private account into one that others see brings the day and the rate of each purchase along, and nothing else of the private account. (ruled 2026-12-31, #111)
 - The page of an account in another currency shows its foreign balance, the foreign amount of each line and each purchase still held; the home page shows the foreign amount; reports are in the books' currency only. (ruled 2026-12-31, #111)

@@ -46,8 +46,21 @@ export type What = 'bought' | 'moved' | 'out'
 /** How many decimals a rate has at most, as the database keeps it. */
 const RATE_DECIMALS = 16
 
-/** What a user typed as a rate, as the database writes it: with a dot and without needless zeros. Null when it is none. */
+/** Whether a rate could be meant with a mark for thousands: 14.000 is fourteen thousand to one and fourteen to another. */
+export function isUnclearRate(typed: string): boolean {
+  const [, whole] = /^(\d{1,3})[.,]\d{3}$/.exec(typed.trim()) ?? []
+  return whole !== undefined && /[1-9]/.test(whole)
+}
+
+/** A stored rate for a field: it comes without zeros at its end, so one that would not be read again gets one. */
+export const rateField = (rate: string) => (isUnclearRate(rate) ? `${rate}0` : rate)
+
+/**
+ * What a user typed as a rate, as the database writes it: with a dot and without needless zeros. Null when it is none,
+ * or when it could be meant with a mark for thousands.
+ */
 export function parseRate(typed: string): string | null {
+  if (isUnclearRate(typed)) return null
   const [, whole, decimals = ''] = /^(\d{1,10})(?:[.,](\d{1,16}))?$/.exec(typed.trim()) ?? []
   if (whole === undefined) return null
   const kept = decimals.replace(/0+$/, '')

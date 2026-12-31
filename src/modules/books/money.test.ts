@@ -1,5 +1,15 @@
 import { expect, test } from 'vitest'
-import { amountFormat, fromHundredths, parseAmount, parseRate, sumOf, toHundredths, valueAt } from './money'
+import {
+  amountFormat,
+  fromHundredths,
+  isUnclearRate,
+  parseAmount,
+  parseRate,
+  rateField,
+  sumOf,
+  toHundredths,
+  valueAt,
+} from './money'
 
 test.each([
   ['1500000', '1500000.00'],
@@ -78,4 +88,35 @@ test.each([
   ['9999999999999.99', '1.01', null],
 ])('%s at %s is worth %s', (amount, rate, value) => {
   expect(valueAt(amount, rate)).toBe(value)
+})
+
+test.each(['14.000', '14,000', ' 1.085 ', '1.000', '010.500', '999,999'])(
+  '%j could have a mark for thousands and is no rate',
+  (typed) => {
+    expect(isUnclearRate(typed)).toBe(true)
+    expect(parseRate(typed)).toBeNull()
+  }
+)
+
+test.each([
+  ['14000', '14000'],
+  ['14000.5', '14000.5'],
+  ['14000.125', '14000.125'],
+  ['15.25', '15.25'],
+  ['0.065', '0.065'],
+  ['1.0850', '1.085'],
+  ['14.0000', '14'],
+])('%j can be read in one way only', (typed, rate) => {
+  expect(isUnclearRate(typed)).toBe(false)
+  expect(parseRate(typed)).toBe(rate)
+})
+
+test.each(['1.085', '14000', '14000.5', '0.065', '1.0855', '123.456'])(
+  'the stored rate %s stands in a field so that it is read as the same',
+  (rate) => {
+    expect(parseRate(rateField(rate))).toBe(rate)
+  }
+)
+test('only an unclear rate gets one more zero', () => {
+  expect(['1.085', '14000.5', '0.065'].map(rateField)).toEqual(['1.0850', '14000.5', '0.065'])
 })

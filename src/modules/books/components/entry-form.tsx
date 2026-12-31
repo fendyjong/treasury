@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from '@/components/catalyst/button'
-import { Field, Label } from '@/components/catalyst/fieldset'
+import { ErrorMessage, Field, Label } from '@/components/catalyst/fieldset'
 import { Input } from '@/components/catalyst/input'
 import { Select } from '@/components/catalyst/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/catalyst/table'
@@ -23,7 +23,7 @@ import {
   type FormAccount,
 } from '../fill-in'
 import type { Answer } from '../ledger'
-import { amountFormat, fromHundredths, parseAmount, sumOf, toHundredths, type What } from '../money'
+import { amountFormat, fromHundredths, isUnclearRate, parseAmount, sumOf, toHundredths, type What } from '../money'
 import { useFormAction, type FormAction } from './use-form-action'
 
 type Line = Omit<FilledLine, 'put' | 'added'>
@@ -312,9 +312,18 @@ export function EntryForm({ action, workOut, taxpayer, currency, accounts, choic
                                 <Input
                                   inputMode="decimal"
                                   autoComplete="off"
+                                  invalid={isUnclearRate(foreign.rate)}
                                   value={foreign.rate}
                                   onChange={(event) => changeForeign({ rate: event.target.value })}
                                 />
+                                {isUnclearRate(foreign.rate) && (
+                                  <ErrorMessage>
+                                    {t('line.rateUnclear', {
+                                      whole: foreign.rate.trim().replace(/[.,]/, ''),
+                                      decimals: `${foreign.rate.trim()}0`,
+                                    })}
+                                  </ErrorMessage>
+                                )}
                               </Field>
                               <Field>
                                 <Label>{t('line.boughtOn')}</Label>
@@ -327,6 +336,12 @@ export function EntryForm({ action, workOut, taxpayer, currency, accounts, choic
                             </>
                           )}
                         </div>
+                        {/* Debit and credit are out of sight on a phone, and there this is all that shows that the button worked. */}
+                        {(debit || credit) && (
+                          <Text className="mt-4">
+                            {t('accounts.value')} <Strong>{show(debit || credit)}</Strong>
+                          </Text>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
