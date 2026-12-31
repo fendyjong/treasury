@@ -977,6 +977,7 @@ git commit -m "feat: the texts of a vote about a server admin, and one question 
 - Modify: `src/app/(app)/households/people/page.tsx`
 - Modify: `src/app/(app)/households/people/people-forms.tsx`
 - Modify: `src/app/(app)/households/requests/page.tsx`
+- Test: `src/app/(app)/server/server.test.tsx`
 
 **Interfaces:**
 - Depends: 1, 2
@@ -1202,7 +1203,9 @@ Both pages and `people-forms.tsx` need their new imports. `people/page.tsx` also
 
 - [ ] **Step 6: Run the tests of the task**
 
-Run: `npm test -- src/modules/access/people-actions.test.ts src/modules/access/people-pages.test.tsx`, `npm run typecheck`, `npx eslint src`, `npx prettier --check src`
+In `src/app/(app)/server/server.test.tsx`, the test `the page and what it reads import nothing of books, documents or assets` also lists `src/modules/access/ask-first.tsx`, into which Task 2 moved a part of `server-forms.tsx`.
+
+Run: `npm test -- src/modules/access/people-actions.test.ts src/modules/access/people-pages.test.tsx src/app`, `npm run typecheck`, `npx eslint src`, `npx prettier --check src`
 Expected: PASS
 
 - [ ] **Step 7: Commit**
