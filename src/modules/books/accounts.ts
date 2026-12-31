@@ -105,12 +105,19 @@ function cleanFields(fields: AccountFields) {
 
 const isFlow = (flow: string): flow is Flow => flows.some((one) => one === flow)
 
-/** Runs a change while the books are locked. A code that another account has makes it a refusal. */
-async function underLock(taxpayer: string, run: (trx: Transaction<DB>) => Promise<Answer>): Promise<Answer> {
+/**
+ * Runs a change while the books are locked, and refuses it when they are closed, unless it is one of the few that go on.
+ * A code that another account has makes it a refusal.
+ */
+async function underLock(
+  taxpayer: string,
+  run: (trx: Transaction<DB>) => Promise<Answer>,
+  goesOn = false
+): Promise<Answer> {
   try {
     return await db.transaction().execute(async (trx) => {
-      await lockBooks(trx, taxpayer)
-      return run(trx)
+      const { isClosed } = await lockBooks(trx, taxpayer)
+      return isClosed && !goesOn ? refused('closed') : run(trx)
     })
   } catch (error) {
     if (error instanceof DatabaseError && error.constraint === 'books_accounts_code_once')
@@ -162,14 +169,15 @@ async function onAccount(
   taxpayer: string,
   id: string,
   may: (account: Account, user: User) => Promise<boolean> | boolean,
-  run: (trx: Transaction<DB>, account: Account, user: User) => Promise<Answer>
+  run: (trx: Transaction<DB>, account: Account, user: User) => Promise<Answer>,
+  goesOn = false
 ): Promise<Answer> {
   const user = await requireUser()
   const refusal = await closed(taxpayer)
   if (refusal) return refusal
   const account = await storedAccount(taxpayer, id)
   if (!account || !(await may(account, user))) return refused('denied')
-  return underLock(taxpayer, (trx) => run(trx, account, user))
+  return underLock(taxpayer, (trx) => run(trx, account, user), goesOn)
 }
 
 const change = async (trx: Transaction<DB>, id: string, set: Partial<Omit<Account, 'id'>>): Promise<Answer> => {
@@ -188,10 +196,34 @@ export async function changeAccount(taxpayer: string, id: string, fields: Accoun
   })
 }
 
-/** Only the owner of a cash account decides whether it is private. */
+/** Whether a closing carried a balance into or out of the account. */
+const tookOver = async (trx: Transaction<DB>, account: string) =>
+  (await trx
+    .selectFrom('books_lines')
+    .innerJoin('books_entry_versions', 'books_entry_versions.id', 'version_id')
+    .innerJoin('books_entries', 'books_entries.id', 'entry_id')
+    .select('books_lines.id')
+    .where('account_id', '=', account)
+    .where('carried', '=', true)
+    .limit(1)
+    .executeTakeFirst()) !== undefined
+
+/**
+ * Only the owner of a cash account decides whether it is private. One that took over a balance is not made private: the
+ * others would then see the money in the closed books and not here. Closed books only let one be opened.
+ */
 export async function setPrivate(taxpayer: string, id: string, isPrivate: boolean): Promise<Answer> {
   const isOwner = ({ owner_user_id }: Account, user: User) => owner_user_id === user.id
-  return onAccount(taxpayer, id, isOwner, (trx) => change(trx, id, { private: isPrivate }))
+  return onAccount(
+    taxpayer,
+    id,
+    isOwner,
+    async (trx) => {
+      if (isPrivate && (await tookOver(trx, id))) return refused('accounts.carried')
+      return change(trx, id, { private: isPrivate })
+    },
+    !isPrivate
+  )
 }
 
 const mayRemove = (account: Account) => can('books.account.delete', resourceOf(account))
