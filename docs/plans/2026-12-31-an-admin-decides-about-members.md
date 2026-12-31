@@ -42,6 +42,7 @@
 | 2 | 2 | shares `people-actions.ts` and the texts with Task 1 |
 | 3 | 3, 4 | disjoint files; 3 needs Task 1, 4 needs Task 2 |
 | 4 | 5 | the browser tests need every screen as it ends |
+| 5 | 6 | the sweep of review #1, amendment 2 of the spec |
 
 ### Task 1: An admin decides alone, and nobody proposes a step against a person
 
@@ -4287,4 +4288,269 @@ Expected: all pass, 19 browser tests among them. The browser run builds the app 
 git status --short   # only the files listed above
 git add 'README.md' 'docs/operations.md' 'tests/e2e/focus.spec.ts' 'tests/e2e/people.spec.ts' 'tests/e2e/server.spec.ts'
 git commit -m "docs: who removes an admin, and the browser tests of what is left (#114)"
+```
+
+## Sweep
+
+### Task 6: What review #1 found
+
+**Files:**
+- Modify: `docs/operations.md`
+- Modify: `src/modules/access/request-kinds.ts`
+- Modify: `src/modules/access/request-outcome.ts`
+- Modify: `src/modules/access/requests.ts`
+- Test: `src/modules/access/request-kinds.test.ts`
+- Test: `src/modules/access/requests.test.ts`
+- Test: `src/modules/access/server.test.ts`
+
+**Interfaces:**
+- Depends: 1, 2, 3, 4, 5
+- Model: cheapest
+- Consumes: from Tasks 1 to 5: the files as they are now.
+- Produces: nothing for other tasks. `NewRequest` is no longer exported; nothing outside `requests.ts` uses it.
+
+The ten items of amendment 2 of the spec. A user name that is taken at the same moment is refused with `users.usernameTaken`, as `startFor` does it. Three rules that already hold get the test that was missing: names are trimmed, a server admin takes the role only under the lock on the household, and somebody without a password who is on again is not offered once more. The rest is wording, one `export` and one assertion that could not fail.
+
+The change stands below as patches that were run before this plan was written. Do not retype them. Define this once, with the path of your own brief, in the checkout of this task; each step that says `put` uses it:
+
+```bash
+put() { awk -v start='````diff '"$1" '$0==start{on=1;next} $0=="````"{on=0} on' "$BRIEF" | git apply --whitespace=nowarn -; }
+```
+
+A patch that does not apply means that the branch has moved: read the file, make the same change by hand, and say so in your report.
+
+- [ ] **Step 1: Put the tests in**
+
+```bash
+put tests
+```
+
+````diff tests
+diff --git a/src/modules/access/request-kinds.test.ts b/src/modules/access/request-kinds.test.ts
+index 598c2ac..cfe8ef1 100644
+--- a/src/modules/access/request-kinds.test.ts
++++ b/src/modules/access/request-kinds.test.ts
+@@ -131,6 +131,21 @@ test('a user is not added with a bad or a taken name, and nothing is stored', as
+   expect(await requests()).toEqual([])
+ })
+ 
++test('a user name that another household takes at that moment is refused, and nothing is stored', async () => {
++  const elsewhere = await addHousehold()
++  let adding
++  await db.transaction().execute(async (trx) => {
++    const siti = { username: 'siti', display_name: 'Siti Lain', household_id: elsewhere, role: 'admin' }
++    await trx.insertInto('users').values(siti).execute()
++    adding = expect(proposeUser('Siti Contoh', 'siti')).rejects.toMatchObject(key('users.usernameTaken'))
++    await connectionsWait(1)
++  })
++  await adding
++  expect((await named('siti')).household_id).toBe(elsewhere)
++  expect(await requests()).toEqual([])
++  expect(await events()).toEqual([])
++})
++
+ test('the code of an admin finishes the setup, a second one replaces it, and nobody else makes one', async () => {
+   await proposeUser('Siti Contoh', 'siti')
+   const { id } = await named('siti')
+@@ -205,9 +220,9 @@ test('a user whose sign-in the command on the server cleared stays without someb
+ test('an admin adds a member at once, whoever else is there, with the request made and closed', async () => {
+   await addAbleUser(household)
+   await addAbleUser(household, { role: 'manager' })
+-  expect(await proposeUser('Siti Contoh', 'siti')).toEqual(atOnce)
++  expect(await proposeUser(' Siti Contoh ', ' SITI ')).toEqual(atOnce)
+   const siti = await named('siti')
+-  expect(siti).toMatchObject({ household_id: household, added_by: budi, role: 'reader' })
++  expect(siti).toMatchObject({ display_name: 'Siti Contoh', household_id: household, added_by: budi, role: 'reader' })
+   const [request] = await requests()
+   expect(request).toMatchObject({ kind: 'user_add', proposer_user_id: budi, admin_decides: true, outcome: 'done' })
+   expect(await asked()).toEqual([])
+diff --git a/src/modules/access/requests.test.ts b/src/modules/access/requests.test.ts
+index 1250347..27aac40 100644
+--- a/src/modules/access/requests.test.ts
++++ b/src/modules/access/requests.test.ts
+@@ -321,5 +321,4 @@ test('the migration ends the votes about people that are open, and leaves every
+       ['user_off', false, 'objected'],
+     ])
+   )
+-  for (const { closed_at, outcome } of await requests()) expect(closed_at === null).toBe(outcome === null)
+ })
+diff --git a/src/modules/access/server.test.ts b/src/modules/access/server.test.ts
+index a7eec1b..9c77f88 100644
+--- a/src/modules/access/server.test.ts
++++ b/src/modules/access/server.test.ts
+@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+ import { AccessDenied } from './check'
+ import { byServer } from './people-data'
+ import { makeSetupCode, proposeJoin, proposeSwitch, proposeUser } from './request-kinds'
+-import { answer, settle } from './requests'
++import { answer, Refusal, settle } from './requests'
+ import { everyone, removeAdmin, startFor, switchOnAgain } from './server'
+ import * as actions from './server-actions'
+ import { finishSetup } from './sign-in'
+@@ -354,6 +354,21 @@ test('the role of an admin is not taken when nobody else there can sign in', asy
+   expect(await events('admin_removed')).toEqual([])
+ })
+ 
++test('nor when the only one who could follow stops being able to sign in at that moment', async () => {
++  await change(siti, { password_hash: null })
++  let taking
++  await db.transaction().execute(async (trx) => {
++    await trx.selectFrom('households').select('id').where('id', '=', household).forNoKeyUpdate().execute()
++    await trx.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', joko).execute()
++    taking = expect(removeAdmin(budi, 'take')).rejects.toThrow(Refusal)
++    // Without the lock it would end here, with Joko still counted.
++    await Promise.race([taking, connectionsWait(1)])
++  })
++  await taking
++  expect((await user(budi))!.role).toBe('admin')
++  expect(await requests()).toEqual([])
++})
++
+ test('the mark alone gives no step of a household: nobody is added, switched, given a code or let in by it', async () => {
+   const baru = await addUser(household, { username: 'baru', role: 'reader', added_by: budi })
+   await expect(proposeSwitch('joko', 'off')).rejects.toMatchObject(key('users.notFound'))
+@@ -421,6 +436,13 @@ describe('switching somebody on again', () => {
+     await denied(pergi)
+   })
+ 
++  test('somebody without a password who is on again is not offered once more', async () => {
++    const pergi = await goneFromAnEmptyHousehold({ password_hash: null })
++    await switchOnAgain(pergi)
++    expect(await user(pergi)).toMatchObject({ switched_off_at: null, password_hash: null })
++    await denied(pergi)
++  })
++
+   test('what a successor took over stays with the successor', async () => {
+     const pergi = await goneFromAnEmptyHousehold({ successor_user_id: joko })
+     await switchOnAgain(pergi)
+````
+
+- [ ] **Step 2: See what fails**
+
+```bash
+npm test -- src/modules/access/request-kinds.test.ts src/modules/access/requests.test.ts src/modules/access/server.test.ts
+```
+
+Expected: one test fails, "a user name that another household takes at that moment is refused, and nothing is stored", with `requests.failed` in place of `users.usernameTaken`. The other new tests pass, because their rules hold already; Step 4 shows that each can fail.
+
+- [ ] **Step 3: Put the code in**
+
+```bash
+put code
+```
+
+````diff code
+diff --git a/docs/operations.md b/docs/operations.md
+index 19d5345..8837eb1 100644
+--- a/docs/operations.md
++++ b/docs/operations.md
+@@ -75,9 +75,9 @@ books, documents or assets. There a server admin
+ 
+ - starts a household for somebody who is in none yet, and tells its first user the setup code;
+ - takes the admin role from a household's admin, or switches that admin off, at once;
+-- switches somebody they switched off on again, while nobody in that household can sign in. Somebody who had no password at
+-  that time still has none; the command `reset`, under "A lost phone" in [The private network](#the-private-network), then
+-  gives them a code.
++- switches on again somebody whom a server admin switched off, while nobody in that household can sign in. Somebody who had
++  no password at that time still has none; the command `reset`, under "A lost phone" in
++  [The private network](#the-private-network), then gives them a code.
+ 
+ Every user of the household concerned sees a step against an admin above every page for 30 days, and all of it is in the
+ audit log. This command gives the page to a user, and with `--off` at its end takes it away again:
+@@ -86,9 +86,9 @@ audit log. This command gives the page to a user, and with `--off` at its end ta
+ ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts server-admin --username <user name>
+ ```
+ 
+-**The only server admin is gone for good.** Nobody can switch them off on the page, and a server admin does not switch off
+-another one. Give the mark to somebody else with this command and take it from the one who is gone with `--off`. The new
+-server admin then switches them off on the page "Server", when they are an admin of their household. Two server admins in
++**The only server admin is gone for good.** Give the mark to somebody else with this command and take it from the one who
++is gone with `--off`. If they are a member of their household, its admin switches them off. If they are its admin, the new
++server admin does it on the page "Server", where nobody who still has the mark can be switched off. Two server admins in
+ different households make this rare.
+ 
+ ### After the first sign-in
+@@ -227,8 +227,8 @@ After the update that brings the page "Server", no user has it yet. Give it to w
+ command under [The server admins](#the-server-admins).
+ 
+ Before the update that ends the votes about people, at least one user must be a server admin, better two in different
+-households: after it nobody else can remove an admin who is gone. A vote about a person that is open at the update ends
+-without effect.
++households: after it nobody else can remove an admin who is gone. A vote on who is in a household or who is its admin that
++is open at the update ends without effect.
+ 
+ **Going back to the version from before the last update.** The database from before is kept under the name
+ `treasury_before` until the next update or restore. **Whatever was entered since the update is then no longer seen.**
+diff --git a/src/modules/access/request-kinds.ts b/src/modules/access/request-kinds.ts
+index a2803f5..33d74b4 100644
+--- a/src/modules/access/request-kinds.ts
++++ b/src/modules/access/request-kinds.ts
+@@ -120,7 +120,7 @@ async function addUser({ proposer_user_id, household_id, detail }: Request, trx:
+     .executeTakeFirstOrThrow()
+     .catch((error) => {
+       const taken = error instanceof DatabaseError && error.constraint === 'users_username_key'
+-      throw taken ? new CannotCarryOut('the user name was taken meanwhile') : error
++      throw taken ? new Refusal('users.usernameTaken') : error
+     })
+   await writePeopleEvent(trx, { kind: 'user_added', actor, subject: id, detail: { household: household_id } })
+ }
+diff --git a/src/modules/access/request-outcome.ts b/src/modules/access/request-outcome.ts
+index c22de3b..c05d542 100644
+--- a/src/modules/access/request-outcome.ts
++++ b/src/modules/access/request-outcome.ts
+@@ -2,8 +2,8 @@
+ export type Outcome = 'done' | 'refused' | 'objected' | 'withdrawn' | 'lapsed'
+ 
+ /**
+- * One of the people asked, as they are now. `able`: switched on, with a password, and for a step that lets somebody into a
+- * household still of that household. `admin`: an admin of the household it is about.
++ * One of the people asked, as they are now. `able`: switched on, with a password, and for a move into a household still of
++ * that household. `admin`: an admin of the household it is about.
+  */
+ export type Asked = { answer: 'approve' | 'refuse' | null; able: boolean; admin: boolean }
+ 
+diff --git a/src/modules/access/requests.ts b/src/modules/access/requests.ts
+index 86fdda1..0c945dc 100644
+--- a/src/modules/access/requests.ts
++++ b/src/modules/access/requests.ts
+@@ -209,7 +209,7 @@ async function decide(trx: Trx, request: Request, actor: string | null): Promise
+ const lock = (trx: Trx, id: string) =>
+   trx.selectFrom('access_requests').selectAll().where('id', '=', id).forUpdate().executeTakeFirst()
+ 
+-export type NewRequest = {
++type NewRequest = {
+   kind: string
+   proposer: string | null
+   subject?: string
+````
+
+Run the command of Step 2 again. Expected: 86 tests pass.
+
+- [ ] **Step 4: Break each rule that had no test**
+
+One at a time, run the command of Step 2 for each, and take the change back before the next:
+
+| Break | Turns red |
+|---|---|
+| in `proposeUser`, store `displayName` in place of `person` in `detail` | "an admin adds a member at once, whoever else is there, with the request made and closed" |
+| take `lockHousehold` out of `removeAdmin` and out of `takeRole`, both | "nor when the only one who could follow stops being able to sign in at that moment" |
+| in `mayReturn`, `true` in place of `users.switched_off_at is not null` | "somebody without a password who is on again is not offered once more" |
+
+With the lock gone from only one of the two the test stays green, and that is right. At the end `git diff` shows the change of Steps 1 and 3 and nothing else.
+
+- [ ] **Step 5: Run the checks**
+
+```bash
+npm run typecheck && npx eslint src && npx prettier --check src docs/operations.md
+npm test -- src/modules/access
+```
+
+Expected: all pass.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git status --short   # only the files listed above
+git add docs/operations.md src/modules/access/request-kinds.ts src/modules/access/request-outcome.ts src/modules/access/requests.ts src/modules/access/request-kinds.test.ts src/modules/access/requests.test.ts src/modules/access/server.test.ts
+git commit -m "fix: a user name taken at the same moment is refused by name, and what review #1 found (#114)"
 ```
