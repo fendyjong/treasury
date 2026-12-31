@@ -22,8 +22,8 @@ async function may(question: 'mayView' | 'mayChange', kind: string, recordId: st
 }
 
 /**
- * Whose books the record is in; undefined for a kind that never passes into others. Ask it before `may`, and again in the
- * transaction that writes: when the answer changed, the right was asked for books that the record has left.
+ * Whose books the record is in; undefined for a kind that does not say. Ask it before `may`, and again in the
+ * transaction that writes: when the answer changed, the record has left those books or they have closed.
  */
 const booksOf = async (kind: string, recordId: string, trx?: Transaction<DB>) =>
   Object.hasOwn(owners, kind) && isId(recordId) ? owners[kind].booksOf?.(recordId, trx) : undefined

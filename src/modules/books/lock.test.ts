@@ -106,6 +106,8 @@ test('entries saved while the books close are carried, or refused; none is left 
   const into = await openSecond(keeper, household)
   const fields = { ...(await sale()), date: '2025-03-01' }
   const save = () => saveEntry(fields)
+  const before = await save()
+  expect(before).toMatchObject({ ok: true })
   const [first, second, closing, ...rest] = await Promise.all([
     save(),
     save(),
@@ -113,7 +115,7 @@ test('entries saved while the books close are carried, or refused; none is left 
     ...Array.from({ length: 6 }, save),
   ])
   expect(closing).toEqual({ ok: true })
-  const saved = [first, second, ...rest]
+  const saved = [before, first, second, ...rest]
   for (const answer of saved) if (!answer.ok) expect(answer.error).toBe('closed')
   const stored = saved.filter(({ ok }) => ok).length
   const cashOf = async (of: string) => {
@@ -144,4 +146,16 @@ test('an entry that waited while the books closed is refused', async () => {
   })
   expect(await saving).toEqual({ ok: false, error: 'closed' })
   expect(await numbers()).toEqual([])
+})
+
+test('the lock keeps a second holder out, and not a look at whether the books name a user', async () => {
+  const lock = (mode: string) =>
+    sql`select from books_ledgers where taxpayer_id = ${taxpayer} for ${sql.raw(mode)} nowait`.execute(db)
+  await db.transaction().execute(async (trx) => {
+    await lockBooks(trx, taxpayer)
+    // The database asks for this when a user who opened the books is removed.
+    await lock('key share')
+    await expect(lock('no key update')).rejects.toThrow('could not obtain lock')
+    await expect(lock('share')).rejects.toThrow('could not obtain lock')
+  })
 })

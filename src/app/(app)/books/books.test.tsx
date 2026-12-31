@@ -791,3 +791,15 @@ test('the other name is plain text for whoever may not open those books', async 
   }
   expect(await books(into)).toContain(DENIED)
 })
+
+test('who may create accounts and see none finds no way to the accounts of closed books', async () => {
+  await give(other, ['books.account.create'])
+  await signInAs(other)
+  expect(await books()).toContain(`href="/books/${taxpayer}/accounts"`)
+  expect(await accounts()).toContain('Add account')
+  await signInAs(keeper)
+  await closeIntoOther(taxpayer, household, keeper)
+  await signInAs(other)
+  expect(await books()).not.toContain(`href="/books/${taxpayer}/accounts"`)
+  expect(await accounts()).toContain(DENIED)
+})

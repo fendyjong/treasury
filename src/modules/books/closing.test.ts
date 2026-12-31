@@ -509,3 +509,10 @@ test('a failure at the last step takes everything back, the assets too', async (
   expect(await everything()).toBe(before)
   expect(await carry(old, next, keeper)).toEqual(ok)
 })
+
+test('an asset that came on the very day of the two entries goes along', async () => {
+  const asset = await makeAsset(next, keeper)
+  await pass(asset, next, old, '2026-01-01', keeper)
+  expect(await carry(old, next, keeper)).toEqual(ok)
+  expect(await db.selectFrom('assets').select('taxpayer_id').execute()).toEqual([{ taxpayer_id: next }])
+})

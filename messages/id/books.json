@@ -8,7 +8,7 @@
   "closing": {
     "day": "Pembukuan hanya ditutup pada 31 Desember yang sudah lewat.",
     "currency": "Mata uang kedua pembukuan berbeda.",
-    "later": "Ada jurnal atau aset yang berpindah setelah hari itu. Pindahkan atau batalkan jurnalnya, catat di pembukuan yang lain, atau pilih tahun yang lebih baru.",
+    "later": "Ada jurnal, atau aset yang berpindah pembukuan, setelah hari itu. Pindahkan atau batalkan jurnalnya, catat di pembukuan yang lain, atau pilih tahun yang lebih baru.",
     "private": "Akun pribadi masih memiliki saldo. Pemiliknya membuka akun itu untuk yang lain, atau mengosongkannya dengan jurnal bertanggal paling lambat hari terakhir tahun itu.",
     "equity": "Pembukuan lama tidak memiliki akun modal untuk hasil berjalan.",
     "picked": "Pilih akun yang sejenis di pembukuan baru untuk setiap saldo. Akun itu tidak boleh diarsipkan atau pribadi."

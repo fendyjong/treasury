@@ -8,7 +8,7 @@
   "closing": {
     "day": "Books close only on a 31 December that has passed.",
     "currency": "The two books have different currencies.",
-    "later": "There is an entry or a passed asset after that day. Move or cancel the entry, enter it in the other books, or take a later year.",
+    "later": "There is an entry, or an asset that changed books, after that day. Move or cancel the entry, enter it in the other books, or take a later year.",
     "private": "A private account still has a balance. Its owner opens it to the others, or empties it with an entry dated on the last day of the year or before.",
     "equity": "The old books have no equity account for the result so far.",
     "picked": "Pick an account of the same kind in the new books for every balance. It may not be archived or private."

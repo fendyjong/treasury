@@ -93,14 +93,16 @@ export async function closed(taxpayer: string) {
 /**
  * Locks the books of a taxpayer until the transaction ends, and says whether they are closed: whoever changes entries or
  * accounts looks at it before writing. Whoever holds the lock uses the transaction alone: the permission check has a
- * connection of its own, and waiting for one while others wait for the lock never ends.
+ * connection of its own, and waiting for one while others wait for the lock never ends. It is a lock for no key update:
+ * with a full one, the removal of a user who opened the books and an entry stored under that user would wait for each
+ * other.
  */
 export async function lockBooks(trx: Transaction<DB>, taxpayer: string) {
   const books = await trx
     .selectFrom('books_ledgers')
     .select('closed_on')
     .where('taxpayer_id', '=', taxpayer)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirst()
   return { isClosed: !!books?.closed_on }
 }
