@@ -76,6 +76,41 @@ export async function resetsToAnswer() {
   })
 }
 
+/**
+ * The admins whom a server admin removed in the last 30 days, for the person and their household, newest first. Whoever was
+ * deleted by it has their name from the request, which keeps the server admin from being deleted.
+ */
+export async function byServer() {
+  const { id, householdId } = await requireUser()
+  const rows = await db
+    .selectFrom('access_events')
+    .innerJoin('users as actor', 'actor.id', 'actor_user_id')
+    .innerJoin('access_requests', (join) =>
+      join.on(sql`access_requests.id`, '=', sql`(access_events.detail ->> 'request')::uuid`)
+    )
+    .leftJoin('users as subject', 'subject.id', 'access_events.subject_user_id')
+    .select(['at', 'access_events.subject_user_id', 'actor.display_name as by'])
+    .select(sql<'user_off' | 'role_take'>`access_requests.kind`.as('kind'))
+    .select(sql<string>`coalesce(subject.display_name, access_requests.detail ->> 'person')`.as('name'))
+    .where('access_events.kind', '=', 'admin_removed')
+    .where('at', '>', sql<Date>`now() - interval '30 days'`)
+    .where((eb) =>
+      eb.or([
+        eb('access_events.subject_user_id', '=', id),
+        eb(sql`access_events.detail ->> 'household'`, '=', householdId),
+      ])
+    )
+    .orderBy('access_events.id', 'desc')
+    .execute()
+  return rows.map(({ kind, name, by, at, subject_user_id }) => ({
+    kind,
+    name,
+    by,
+    at: dayOf(at),
+    own: subject_user_id === id,
+  }))
+}
+
 /** What the page to hand a taxpayer over shows its keeper; null for anyone else. */
 export async function keptTaxpayer(id: string) {
   const { id: user } = await requireUser()

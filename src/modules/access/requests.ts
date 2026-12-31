@@ -69,6 +69,7 @@ type PeopleEvent = {
     | 'taken_over'
     | 'setup_code_made'
     | 'role_set'
+    | 'admin_removed'
   /** Null when nobody did it: time, or a household without an admin. */
   actor: string | null
   subject?: string | null
@@ -219,7 +220,7 @@ export type NewRequest = {
   detail?: RequestDetail
   once?: string
   asked: string[]
-  /** An admin's answer alone decides it, and with nobody asked it is done at once. The caller has asked `ableAdmins`. */
+  /** An admin's answer alone decides it, and with nobody asked it is done at once. The caller has asked `ableAdmins` or `requireServerAdmin`. */
   adminDecides?: boolean
 }
 

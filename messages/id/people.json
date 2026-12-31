@@ -9,7 +9,9 @@
     "of": "Peran {name}",
     "lastAdmin": "Rumah tangga harus punya setidaknya satu admin. Jadikan orang lain admin dahulu.",
     "nowAdmin": "Anda sekarang admin rumah tangga Anda: rumah tangga ini tidak punya admin lagi, dan di antara yang bisa mengambil peran itu, Anda yang paling lama berada di dalamnya.",
-    "nowAdminOf": "{name} sekarang admin rumah tangga Anda: rumah tangga ini tidak punya admin lagi, dan di antara yang bisa mengambil peran itu, {name} yang paling lama berada di dalamnya."
+    "nowAdminOf": "{name} sekarang admin rumah tangga Anda: rumah tangga ini tidak punya admin lagi, dan di antara yang bisa mengambil peran itu, {name} yang paling lama berada di dalamnya.",
+    "takenBy": "{by} mencabut peran admin Anda pada {date}.",
+    "takenByOf": "{by} mencabut peran admin {name} pada {date}."
   },
   "users": {
     "add": "Tambah pengguna",
@@ -35,7 +37,8 @@
     "kept": "Wajib pajak yang Anda kelola",
     "access": "Akses",
     "makeCode": "Buat kode penyiapan",
-    "codeOnce": "Kode untuk {name}: {code}. Hanya ditampilkan sekali dan berlaku 7 hari. Sampaikan langsung kepada orangnya."
+    "codeOnce": "Kode untuk {name}: {code}. Hanya ditampilkan sekali dan berlaku 7 hari. Sampaikan langsung kepada orangnya.",
+    "offBy": "{by} menonaktifkan {name} pada {date}."
   },
   "successor": {
     "title": "Penerus Anda",

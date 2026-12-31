@@ -1,0 +1,33 @@
+{
+  "title": "服务器",
+  "intro": "您是服务器管理员。您在此可以看到所有家庭及其用户，但绝不会看到他们的账簿、文件或资产。每一步操作都会记入日志。",
+  "from": "来自 {household}",
+  "noAdmin": "没有管理员",
+  "empty": "没有用户。",
+  "name": "姓名",
+  "username": "用户名",
+  "role": "角色",
+  "state": {
+    "label": "状态",
+    "on": "已启用",
+    "off": "已停用",
+    "new": "尚未设置"
+  },
+  "codeOnce": "{name} 的代码：{code}。仅显示一次，有效期 7 天。请亲自告知此人。",
+  "switchOff": "停用此管理员",
+  "takeRole": "撤销管理员角色",
+  "offConfirm": "{name} 从现在起无法登录，其继任者将接管其管理的内容。其家庭会收到通知。",
+  "takeConfirm": "现在将撤销 {name} 的管理员角色，{name} 将成为可管理的成员。其家庭会收到通知。",
+  "start": {
+    "title": "新家庭",
+    "hint": "适用于尚未加入任何家庭的人。其第一位用户将成为管理员。",
+    "household": "家庭名称",
+    "country": "国家",
+    "username": "用户名",
+    "displayName": "姓名",
+    "submit": "创建家庭"
+  },
+  "confirm": "继续",
+  "cancel": "取消",
+  "done": "已完成。"
+}

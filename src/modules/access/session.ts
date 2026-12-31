@@ -16,6 +16,8 @@ export type User = {
   displayName: string
   householdId: string
   role: Role
+  /** Has the mark of the server, which opens the page Server and nothing else. */
+  serverAdmin: boolean
   locale: Locale
 }
 
@@ -62,7 +64,15 @@ export const currentUser = cache(async (): Promise<User | null> => {
     .selectFrom('sessions')
     .innerJoin('users', 'users.id', 'sessions.user_id')
     .where('sessions.token_hash', '=', hashToken(token))
-    .select(['sessions.id as session', 'users.id', 'username', 'display_name', 'household_id', 'locale'])
+    .select([
+      'sessions.id as session',
+      'users.id',
+      'username',
+      'display_name',
+      'household_id',
+      'server_admin as serverAdmin',
+      'locale',
+    ])
     // The table allows these three only.
     .select(sql<Role>`role`.as('role'))
     .select([
@@ -85,6 +95,7 @@ export const currentUser = cache(async (): Promise<User | null> => {
   }
 
   const { id, username, display_name: displayName, household_id: householdId, role, locale } = found
+  const { serverAdmin } = found
   if (!isLocale(locale)) throw new Error(`the user ${id} has an unknown language`)
-  return { id, username, displayName, householdId, role, locale }
+  return { id, username, displayName, householdId, role, serverAdmin, locale }
 })

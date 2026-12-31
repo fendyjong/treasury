@@ -21,6 +21,7 @@ import {
 } from './request-kinds'
 import { answer, object, settle } from './requests'
 import { setRole } from './roles'
+import { removeAdmin } from './server'
 import { handOver, nameSuccessor } from './succession'
 import {
   addAbleUser,
@@ -434,6 +435,31 @@ test('the bar about a new admin goes when they are switched off or move away', a
   // Moved with the role, so only where they are now and where it happened keep the bar away.
   await budiIs({ switched_off_at: null, household_id: elsewhere })
   for (const user of [siti, jauh]) expect(await barsOf(user)).not.toContain(OF)
+})
+
+test('what a server admin did to an admin has a red bar, for the person and for the household', async () => {
+  const ani = await addAbleUser(elsewhere, { display_name: 'Ani Contoh', server_admin: true })
+  const joko = await addAbleUser(household, { display_name: 'Joko Contoh' })
+  await db.updateTable('users').set({ successor_user_id: ani }).where('household_id', '=', household).execute()
+  expect(await html(Notices())).toBe('')
+
+  await signInAs(ani)
+  await removeAdmin(siti, 'take')
+  await removeAdmin(joko, 'off')
+
+  const today = dayIn(0)
+  const barsOf = async (user: string) => {
+    await signInAs(user)
+    const bars = (await html(Notices())).matchAll(/<a [^>]*?class="([^"]*)"[^>]*?href="([^"]*)"[^>]*>([^<]*)/g)
+    return [...bars].filter(([, look]) => look.includes('bg-red-500')).map(([, , href, text]) => [href, text])
+  }
+  const off = ['/households/people', `Ani Contoh switched Joko Contoh off on ${today}.`]
+  expect(await barsOf(budi)).toEqual([
+    off,
+    ['/households/people', `Ani Contoh took the admin role of Siti Contoh away on ${today}.`],
+  ])
+  expect(await barsOf(siti)).toEqual([off, ['/households/people', `Ani Contoh took your admin role away on ${today}.`]])
+  expect(await barsOf(jauh)).toEqual([])
 })
 
 test('the page to start or join a household offers the countries by name', async () => {

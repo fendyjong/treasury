@@ -36,6 +36,13 @@ export async function requireUser(): Promise<User> {
   return (await currentUser()) ?? redirect('/sign-in')
 }
 
+/** The signed-in user, who has the mark of the server. It says nothing about any record: `can` does not know the mark. */
+export async function requireServerAdmin(): Promise<User> {
+  const user = await requireUser()
+  if (!user.serverAdmin) throw new AccessDenied('no server admin')
+  return user
+}
+
 /** Whether the signed-in user may do the action. Throws for an action or a form of resource that is a mistake in the code. */
 export async function can(action: string, resource: Resource): Promise<boolean> {
   const form = 'household' in resource ? 'household' : 'taxpayer'

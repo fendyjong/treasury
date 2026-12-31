@@ -192,7 +192,7 @@ export async function proposeRoleTake(typed: string): Promise<Proposed> {
   })
 }
 
-async function takeRole({ subject_user_id, household_id }: Request, trx: Trx, actor: string | null) {
+async function takeRole({ subject_user_id, household_id, admin_decides }: Request, trx: Trx, actor: string | null) {
   const [subject, household] = [subject_user_id!, household_id!]
   const user = await trx
     .selectFrom('users')
@@ -203,8 +203,11 @@ async function takeRole({ subject_user_id, household_id }: Request, trx: Trx, ac
     .forNoKeyUpdate()
     .executeTakeFirst()
   await lockHousehold(trx, household)
-  const others = (await ableAdmins(trx, household)).filter((id) => id !== subject)
-  if (!user || others.length === 0) throw new CannotCarryOut('no admin of the household, or its only one')
+  // A server admin may take the only admin's role: one of the others then follows by themself, see `fillAdmins`.
+  const others = (await ableUsersOf(trx, household)).filter(
+    ({ id, role }) => id !== subject && (admin_decides || role === 'admin')
+  )
+  if (!user || others.length === 0) throw new CannotCarryOut('no admin of the household, or nobody who can follow')
   await trx.updateTable('users').set({ role: 'manager' }).where('id', '=', subject).execute()
   await writePeopleEvent(trx, { kind: 'role_set', actor, subject, detail: { household, role: 'manager' } })
 }

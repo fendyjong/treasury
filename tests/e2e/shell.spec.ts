@@ -33,6 +33,24 @@ test('starts in Indonesian and follows the language a member picks', async ({ pa
   await expect(page.getByRole('combobox', { name: 'Language' })).toHaveValue('en')
 })
 
+test('the menu of a server admin ends with the page Server', async ({ browser }) => {
+  // Of their own: the page of the other tests is signed in already.
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await setUpAndSignIn(page, await createUser({ role: 'reader', serverAdmin: true }))
+  await expect(entries(page)).toHaveText([
+    'Beranda',
+    'Rumah tangga',
+    'Pembukuan',
+    'Aset',
+    'Dokumen',
+    'Pajak',
+    'Asisten',
+    'Server',
+  ])
+  await context.close()
+})
+
 test('on a phone the menu button opens the navigation', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/')

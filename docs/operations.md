@@ -66,7 +66,26 @@ ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scri
   --household "<name>" --country <two letters, such as ID> --username <user name> --display-name "<name>"
 ```
 
-Then see that treasury tells devices apart. On one device, signed out, sign in with a wrong password until it says that there
+This first user is a server admin too.
+
+### The server admins
+
+A server admin is a user like any other, with one more page, "Server". It shows every household and its users, never their
+books, documents or assets. There a server admin
+
+- starts a household for somebody who is in none yet, and tells its first user the setup code;
+- takes the admin role from a household's admin, or switches that admin off, at once.
+
+Every user of the household concerned sees a step against an admin above every page for 30 days, and all of it is in the
+audit log. This command gives the page to a user, and with `--off` at its end takes it away again:
+
+```bash
+ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts server-admin --username <user name>
+```
+
+### After the first sign-in
+
+See that treasury tells devices apart. On one device, signed out, sign in with a wrong password until it says that there
 were too many attempts; this ends by itself after 15 minutes. On another device the same user must still be able to sign in.
 When that one is locked too, Tailscale does not pass on who is asking, and anybody on the network could lock everybody out:
 report it before you enter anything real.
@@ -138,7 +157,7 @@ ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scri
 
 It asks nobody and works for every user who is not switched off. Whoever holds the code gets that user's sign-in, so use it
 only when the person asks you themselves in a way you can be sure of, face to face or by a voice you know, and tell them the
-code the same way.
+code the same way. It is also the way for a newcomer whose first setup code ran out.
 
 **The page cannot be reached and Tailscale's volume or key is lost.** Nothing of treasury is lost. In this order:
 
@@ -195,6 +214,9 @@ After a power cut, run it again.
 
 After the update that brings the roles, each household's admin is whoever started it, and that admin sets the others under
 "Orang dan perubahan". Until then everybody else in the household manages.
+
+After the update that brings the page "Server", no user has it yet. Give it to whoever is to be a server admin with the
+command under [The server admins](#the-server-admins).
 
 **Going back to the version from before the last update.** The database from before is kept under the name
 `treasury_before` until the next update or restore. **Whatever was entered since the update is then no longer seen.**
