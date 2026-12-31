@@ -26,6 +26,7 @@
 - The name of the other taxpayer is shown to everybody who may see the books, as a link only for a user who may open those books, and plain text otherwise.
 - Income and expenses are never taken out and never carried.
 - No button and no page for the closing itself.
+- `npm run lint` includes `prettier --check`: run `npx prettier --write` on the files you changed before it. Stage only the files of the task.
 - Texts come in id, en and zh, exactly as Task 1 has them. The spec quotes three of them in English and leaves the others and the translations to the plan.
 - `docs/circuit/` has its lines for this issue on the branch already. Nothing there changes unless what is built differs.
 - The repository is public: invented examples only, no real names or figures.
@@ -441,7 +442,8 @@ export async function carry(
     const pick = taxpayer_id === from ? idOf(code in picks ? picks[code] : code) : null
     if (pick) accounts.set(id, pick)
   }
-  const t = await getTranslations('books')
+  // The stand-in of the tests knows no keys; the real one fits as it is.
+  const t = (await getTranslations('books')) as unknown as Closing['t']
   return db
     .transaction()
     .execute((trx) => carryOver(trx, { from, to, day: '2025-12-31', accounts, result: idOf('3000'), by, t, ...more }))
@@ -857,12 +859,16 @@ test('books that are not open, and a result without an account of the equity', a
       .returning('id')
       .executeTakeFirstOrThrow()
   ).id
+  let before = await everything()
   expect(await carry(never, next, keeper)).toEqual(refused('notOpened'))
   expect(await carry(old, never, keeper)).toEqual(refused('notOpened'))
+  expect(await everything()).toBe(before)
   expect(await toCarry(db, never, '2025-12-31')).toEqual(refused('notOpened'))
   await move(old, '2025-01-01', '1000', '4000', 5)
   await db.deleteFrom('books_accounts').where('taxpayer_id', '=', old).where('type', '=', 'equity').execute()
+  before = await everything()
   expect(await carry(old, next, keeper)).toEqual(refused('closing.equity'))
+  expect(await everything()).toBe(before)
   expect(await toCarry(db, old, '2025-12-31')).toEqual(refused('closing.equity'))
 })
 
@@ -889,7 +895,9 @@ test('a private account that is empty does not stop the closing, and one with a 
   expect(await carry(old, next, keeper)).toEqual(ok)
 
   // Whoever does not see the two entries: the money of the household is right for what they see.
-  for (const user of [keeper, await addUser(household, { role: 'reader' })]) {
+  const otherKeeper = await addUser(household, { role: 'manager' })
+  await db.updateTable('taxpayers').set({ keeper_user_id: otherKeeper }).where('id', '=', next).execute()
+  for (const user of [keeper, otherKeeper, await addUser(household, { role: 'reader' })]) {
     await signInAs(user)
     expect((await sheet(old, YEAR.to)).asset.total).toBe('100.00')
     // Cash: 100 - 109. Equity: 100 - 109 too, the 100 of its own and the 9 of the result. The new books have the 109.
