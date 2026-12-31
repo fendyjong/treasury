@@ -4,7 +4,7 @@ Treasury is an accounting system for households: each household keeps separate b
 
 ## Parts
 
-- **Users and households**: sign-in with a password and an authenticator code; households, their members and their taxpayers. A household's admin adds and switches off its members alone; a step against an admin, and every such step where no admin can act, needs approvals. A server admin manages people for the whole server and never reads books by it.
+- **Users and households**: sign-in with a password and an authenticator code; households, their members and their taxpayers. A household's admin adds and switches off its members alone; a step against an admin, unless a server admin does it, and every such step where no admin can act, needs approvals. A server admin manages people for the whole server and never reads books by it.
 - **Access**: nobody sees another person's records unless that access was given, action by action.
 - **Books**: a chart of accounts, one journal form, and the balance sheet, profit and loss and cash-flow reports, per taxpayer, with a combined view for the household.
 - **Files**: documents photographed or uploaded and kept with the records they belong to.

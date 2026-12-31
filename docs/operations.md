@@ -76,8 +76,8 @@ books, documents or assets. There a server admin
 - starts a household for somebody who is in none yet, and tells its first user the setup code;
 - takes the admin role from a household's admin, or switches that admin off, at once.
 
-Every user of the household concerned sees such a step above every page for 30 days, and all of it is in the audit log. This
-command gives the page to a user, and with `--off` at its end takes it away again:
+Every user of the household concerned sees a step against an admin above every page for 30 days, and all of it is in the
+audit log. This command gives the page to a user, and with `--off` at its end takes it away again:
 
 ```bash
 ops/compose.sh exec app node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts server-admin --username <user name>
