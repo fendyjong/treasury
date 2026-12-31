@@ -1,7 +1,9 @@
 import { db } from '@/db/client'
 import type { DB } from '@/db/types'
-import { AccessDenied, can, requireUser, type User } from '@/modules/access/check'
+import { AccessDenied, can, isAdminOfBooks, requireUser, type User } from '@/modules/access/check'
+import { writeEvent } from '@/modules/access/events'
 import { removeRecordGrants, type RecordRef } from '@/modules/access/grants'
+import { isAble } from '@/modules/access/requests'
 import { cleanName } from '@/modules/access/username'
 import { sql, type Transaction } from 'kysely'
 import { DatabaseError } from 'pg'
@@ -9,7 +11,16 @@ import 'server-only'
 import { booksOf, closed, lockBooks, refused, type Answer } from './ledger'
 import { flows, types, type Flow } from './standard-chart'
 import type { Period } from './today'
-import { accountsOf, currentEntries, isVisible, resourceOf, viewableAccounts, type Account } from './visible'
+import {
+  accountsOf,
+  currentEntries,
+  isId,
+  isVisible,
+  resourceOf,
+  viewableAccounts,
+  type Account,
+  type Reader,
+} from './visible'
 
 export const LINES_PER_PAGE = 100
 
@@ -256,4 +267,62 @@ export async function setTaxLine(account: string, line: string | null, user: str
   })
   // Thrown, so that the lines chosen with this one are not stored either.
   if (!ok) throw new AccessDenied(`the account ${account} is gone`)
+}
+
+/** For an admin: the cash accounts whose owner is switched off, by code; none of closed books. */
+export async function ownerless(taxpayer: string) {
+  if (!(await isAdminOfBooks(taxpayer))) return []
+  return db
+    .selectFrom('books_accounts')
+    .innerJoin('books_ledgers', 'books_ledgers.taxpayer_id', 'books_accounts.taxpayer_id')
+    .innerJoin('users', 'users.id', 'owner_user_id')
+    .select(['books_accounts.id', 'books_accounts.code', 'books_accounts.name', 'users.display_name as owner'])
+    .where('books_accounts.taxpayer_id', '=', taxpayer)
+    .where('closed_on', 'is', null)
+    .where('switched_off_at', 'is not', null)
+    .orderBy(sql`code collate "C"`)
+    .execute()
+}
+
+/** The users of a household who can sign in. */
+const ableUsers = (on: Reader, household: string) =>
+  on.selectFrom('users').where('household_id', '=', household).where(isAble)
+
+/** For an admin: who may be given such an account, by name. */
+export async function newOwners(taxpayer: string) {
+  if (!(await isAdminOfBooks(taxpayer))) return []
+  const { householdId } = await requireUser()
+  return ableUsers(db, householdId).select(['id', 'display_name as name']).orderBy('display_name').execute()
+}
+
+/** Gives the cash account of a switched-off owner to a user of the household. Only an admin does, also to themself. */
+export async function giveAccount(taxpayer: string, id: string, to: string): Promise<Answer> {
+  const user = await requireUser()
+  if (!(await isAdminOfBooks(taxpayer)) || !isId(id) || !isId(to)) return refused('denied')
+  return underLock(taxpayer, async (trx) => {
+    const from = (await accountsOf(taxpayer, trx)).find((account) => account.id === id)?.owner_user_id
+    if (!from) return refused('denied')
+    // Of the admin's household, because the books may have moved away with their keeper meanwhile. Until the commit the
+    // new owner is neither switched off nor moved. The old owner's row is not locked: a switch-off locks along the
+    // chain of successors, and the two could wait for each other.
+    const able = await ableUsers(trx, user.householdId).select('id').where('id', '=', to).forShare().executeTakeFirst()
+    if (!able) return refused('denied')
+    const { numUpdatedRows } = await trx
+      .updateTable('books_accounts')
+      .set({ owner_user_id: to })
+      .where('id', '=', id)
+      .where('owner_user_id', '=', from)
+      .where(({ exists, selectFrom }) =>
+        exists(
+          selectFrom('users').select('users.id').where('users.id', '=', from).where('switched_off_at', 'is not', null)
+        )
+      )
+      .executeTakeFirst()
+    if (!numUpdatedRows) return refused('denied')
+    // Only now: what was done before a refusal is kept.
+    await removeRecordGrants('books.account', id, user, trx)
+    const detail = { household: user.householdId, taxpayer, account: id, from }
+    await writeEvent(trx, { kind: 'account_given', actor: user.id, subject: to, detail })
+    return { ok: true }
+  })
 }

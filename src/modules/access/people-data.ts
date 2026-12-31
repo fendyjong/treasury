@@ -111,6 +111,27 @@ export async function byServer() {
   }))
 }
 
+/**
+ * The accounts of switched-off owners that an admin gave away in the signed-in user's household in the last 30 days, newest
+ * first, without saying which account. Those that read the same are one.
+ */
+export async function givenAccounts() {
+  const { householdId } = await requireUser()
+  const rows = await db
+    .selectFrom('access_events')
+    .innerJoin('users as actor', 'actor.id', 'actor_user_id')
+    .innerJoin('users as receiver', 'receiver.id', 'subject_user_id')
+    .innerJoin('users as former', (join) => join.on(sql`former.id::text`, '=', sql`access_events.detail ->> 'from'`))
+    .select(['at', 'actor.display_name as by', 'former.display_name as owner', 'receiver.display_name as name'])
+    .where('kind', '=', 'account_given')
+    .where('at', '>', sql<Date>`now() - interval '30 days'`)
+    .where(sql`detail ->> 'household'`, '=', householdId)
+    .orderBy('access_events.id', 'desc')
+    .execute()
+  const given = rows.map(({ at, ...names }) => ({ ...names, at: dayOf(at) }))
+  return [...new Map(given.map((one) => [JSON.stringify(one), one])).values()]
+}
+
 /** What the page to hand a taxpayer over shows its keeper; null for anyone else. */
 export async function keptTaxpayer(id: string) {
   const { id: user } = await requireUser()

@@ -34,7 +34,8 @@
     "access": "Akses",
     "makeCode": "Buat kode penyiapan",
     "codeOnce": "Kode untuk {name}: {code}. Hanya ditampilkan sekali dan berlaku 7 hari. Sampaikan langsung kepada orangnya.",
-    "offBy": "{by} menonaktifkan {name} pada {date}."
+    "offBy": "{by} menonaktifkan {name} pada {date}.",
+    "accountGiven": "{by} memberikan akun kas atau bank milik {owner} kepada {name} pada {date}."
   },
   "successor": {
     "title": "Penerus Anda",

@@ -275,8 +275,9 @@ export async function grantsToMe(): Promise<GrantRow[]> {
 }
 
 /**
- * Deletes every grant on a record that is being deleted. The part that owns the record has authorised that, and calls
- * this in the same transaction. It uses no other connection, because the caller may hold a lock.
+ * Deletes every grant on a record that is being deleted, or that an admin gives to a new owner. The part that owns the
+ * record has authorised that, and calls this in the same transaction. It uses no other connection, because the caller may
+ * hold a lock.
  */
 export async function removeRecordGrants(kind: string, id: string, user: User, trx: Transaction<DB>): Promise<void> {
   const removed = await trx

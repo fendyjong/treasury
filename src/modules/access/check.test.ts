@@ -1,7 +1,16 @@
 import { resetDatabase } from '@/db/test-reset'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { AccessDenied, authorize, can, filterAllowed, requireServerAdmin, requireUser, type Resource } from './check'
+import {
+  AccessDenied,
+  authorize,
+  can,
+  filterAllowed,
+  isAdminOfBooks,
+  requireServerAdmin,
+  requireUser,
+  type Resource,
+} from './check'
 import { decide } from './decide'
 import { guarded } from './guard'
 import { addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
@@ -137,4 +146,26 @@ test('`filterAllowed` keeps the allowed rows in their order', async () => {
   await signInAs(users.keeper)
   const allowed = await filterAllowed('access.taxpayer.view', rows, ({ id }) => ({ taxpayer: id }))
   expect(allowed.map(({ name }) => name)).toEqual(names)
+})
+
+test('an admin of the books is one of the household the taxpayer belongs to', async () => {
+  const admin = await addUser(household)
+  const manager = await addUser(household, { role: 'manager' })
+  const answers = {
+    [admin]: true,
+    [users.keeper]: true,
+    [manager]: false,
+    [users.member]: false,
+    [users.stranger]: false,
+  }
+  for (const [user, answer] of Object.entries(answers)) {
+    await signInAs(user)
+    expect(await isAdminOfBooks(taxpayer)).toBe(answer)
+  }
+  // Keeping the taxpayer is not enough: this one lives in another household.
+  const elsewheres = await addTaxpayerOf(users.keeper, elsewhere)
+  await signInAs(users.keeper)
+  for (const id of [elsewheres, randomUUID(), 'x', '']) expect(await isAdminOfBooks(id)).toBe(false)
+  newBrowser()
+  expect(await isAdminOfBooks(taxpayer)).toBe(false)
 })
