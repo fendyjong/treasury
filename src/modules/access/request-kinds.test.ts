@@ -855,7 +855,7 @@ test('of two calls by one user at once, one starts a household', async () => {
   expect(await db.selectFrom('households').selectAll().execute()).toHaveLength(2)
 })
 
-test('joining a household without an admin asks its own users and nobody related to it, and they let the user move', async () => {
+test('joining a household without an admin who can act asks its own users and nobody related to it, and they let the user move', async () => {
   const parent = await addHousehold()
   const there = await addHousehold(parent)
   for (const related of [parent, await addHousehold(parent), await addHousehold(there)]) await addAbleUser(related)

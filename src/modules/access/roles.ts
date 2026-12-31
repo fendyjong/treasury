@@ -65,7 +65,8 @@ export async function adminAfter(
 
 /**
  * Who becomes admin of each household, or of the one given, that has able users and no admin who counts: the able user who
- * has been in it longest. An admin counts who is not switched off, and before their first setup only while their code works.
+ * has been in it longest, and one whose admin role was taken away there only when nobody else is able. An admin counts who
+ * is not switched off, and before their first setup only while their code works.
  */
 async function nextAdmins(on: Kysely<DB>, household: string | null = null) {
   const { rows } = await sql<{ user: string; household: string }>`
@@ -79,6 +80,18 @@ async function nextAdmins(on: Kysely<DB>, household: string | null = null) {
           and (admins.added_by is null or admins.setup_code_expires_at > now())
       )
     order by household_id,
+      -- Whom an admin of the household has made admin again since, or who followed one, is like anybody else.
+      exists (
+        select from access_requests as taken
+        where taken.kind = 'role_take' and taken.outcome = 'done'
+          and taken.subject_user_id = users.id and taken.household_id = users.household_id
+          and not exists (
+            select from access_events
+            where kind = 'role_set' and subject_user_id = users.id and at > taken.closed_at
+              and detail @> jsonb_build_object('household', users.household_id, 'role', 'admin')
+              and not detail @> '{"longest": true}'
+          )
+      ),
       coalesce((select max(at) from access_events where kind = 'user_moved' and subject_user_id = users.id), created_at),
       created_at, id`.execute(on)
   return rows

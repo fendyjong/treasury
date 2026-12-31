@@ -230,6 +230,26 @@ describe('when the only admin of a household is switched off', () => {
     expect(await events('role_set')).toEqual([{ actor: null, subject: ari, detail: after() }])
   })
 
+  test('the heir and not the one longest there becomes one when the other admin is switched off', async () => {
+    await setSuccessor(siti, ari)
+    await db.updateTable('users').set({ password_hash: null }).where('id', '=', siti).execute()
+    await addUser(household, { switched_off_at: new Date() })
+    await sitiIsSwitchedOff()
+    expect([await role(ari), await role(budi)]).toEqual(['admin', 'manager'])
+    expect(await events('role_set')).toEqual([{ actor: null, subject: ari, detail: after() }])
+  })
+
+  test('the one longest there and not the heir becomes one after a member who could not sign in', async () => {
+    await setSuccessor(siti, ari)
+    await db.updateTable('users').set({ password_hash: null, role: 'manager' }).where('id', '=', siti).execute()
+    const code = { setup_code_hash: Buffer.from('code'), setup_code_expires_at: new Date(Date.now() + 60_000) }
+    await addUser(household, { added_by: budi, ...code })
+    await sitiIsSwitchedOff()
+    expect([await role(ari), await role(budi)]).toEqual(['reader', 'admin'])
+    const detail = { household, role: 'admin', longest: true }
+    expect(await events('role_set')).toEqual([{ actor: null, subject: budi, detail }])
+  })
+
   test('the heir is the first able user along the chain', async () => {
     const gone = await addAbleUser(elsewhere, { switched_off_at: new Date(), successor_user_id: ari })
     await setSuccessor(siti, gone)

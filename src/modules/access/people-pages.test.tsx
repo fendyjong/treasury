@@ -362,7 +362,7 @@ test('the bars: each when it has something to say, the one about being switched 
 
 test('the bar about a new admin: for them and for their household, for 30 days and while they are one', async () => {
   const why = (who: string) =>
-    `of your household: it had none left, and of those who can sign in, ${who} been in it longest.`
+    `of your household: it had none left, and of those who can take the role, ${who} been in it longest.`
   const OWN = `You are now an admin ${why('you have')}`
   const OF = `Budi Contoh is now an admin ${why('Budi Contoh has')}`
   const barsOf = async (user: string) => {
@@ -395,6 +395,25 @@ test('the bar about a new admin: for them and for their household, for 30 days a
   expect(await barsOf(budi)).toContain(OWN)
   await age(1)
   for (const user of [budi, siti]) expect(await barsOf(user)).not.toContain('now an admin')
+})
+
+test('two new admins have one bar each, the newer first, also when one became admin twice', async () => {
+  const people = (id: string, values: object) => db.updateTable('users').set(values).where('id', '=', id).execute()
+  const barsOfSiti = async () => {
+    await signInAs(siti)
+    return (await html(Notices())).match(/You are now an admin|Budi Contoh is now an admin/g)
+  }
+  for (const id of [budi, siti]) await people(id, { role: 'manager' })
+  await settle()
+  await people(budi, { switched_off_at: new Date() })
+  await settle()
+  await people(budi, { switched_off_at: null })
+  expect(await barsOfSiti()).toEqual(['You are now an admin', 'Budi Contoh is now an admin'])
+
+  for (const id of [budi, siti]) await people(id, { role: 'manager' })
+  await settle()
+  await people(siti, { role: 'admin' })
+  expect(await barsOfSiti()).toEqual(['Budi Contoh is now an admin', 'You are now an admin'])
 })
 
 test('the bar about a new admin goes when they are switched off or move away', async () => {

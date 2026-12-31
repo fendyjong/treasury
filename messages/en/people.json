@@ -8,8 +8,8 @@
     "save": "Save the role",
     "of": "Role of {name}",
     "lastAdmin": "A household needs at least one admin. Make somebody else an admin first.",
-    "nowAdmin": "You are now an admin of your household: it had none left, and of those who can sign in, you have been in it longest.",
-    "nowAdminOf": "{name} is now an admin of your household: it had none left, and of those who can sign in, {name} has been in it longest."
+    "nowAdmin": "You are now an admin of your household: it had none left, and of those who can take the role, you have been in it longest.",
+    "nowAdminOf": "{name} is now an admin of your household: it had none left, and of those who can take the role, {name} has been in it longest."
   },
   "users": {
     "add": "Add a user",

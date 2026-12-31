@@ -205,6 +205,60 @@ describe('a household without an admin', () => {
     expect(await events()).toEqual([madeAdmin(citra)])
   })
 
+  describe('when the role was taken away from the one longest in it', () => {
+    const roleTaken = (subject: string, more: object = {}) =>
+      db
+        .insertInto('access_requests')
+        .values({
+          kind: 'role_take',
+          outcome: 'done',
+          closed_at: day(20),
+          subject_user_id: subject,
+          household_id: rumah,
+          ...more,
+        })
+        .execute()
+    const roleSet = (subject: string, at: Date, detail: object) =>
+      db
+        .insertInto('access_events')
+        .values({ kind: 'role_set', subject_user_id: subject, at, detail: JSON.stringify(detail) })
+        .execute()
+
+    test('the next one gets it, unless nobody else is able, and that does not put them first again', async () => {
+      await roleSet(ani, day(19), { household: rumah, role: 'admin' })
+      await roleTaken(ani)
+      await roleSet(ani, day(21), { household: rumah, role })
+      await roleSet(ani, day(21), { household, role: 'admin' })
+      await roleSet(citra, day(21), { household: rumah, role: 'admin' })
+      await fillAdmins()
+      expect(await adminsOf(rumah)).toEqual([bima])
+
+      for (const id of [bima, citra]) await set(id, { role, switched_off_at: new Date() })
+      await fillAdmins()
+      expect(await adminsOf(rumah)).toEqual([ani])
+
+      await set(ani, { role })
+      for (const id of [bima, citra]) await set(id, { switched_off_at: null })
+      await fillAdmins()
+      expect(await adminsOf(rumah)).toEqual([bima])
+    })
+
+    test('they get it when an admin has made them one again since', async () => {
+      await roleTaken(ani)
+      await roleSet(ani, day(21), { household: rumah, role: 'admin' })
+      await fillAdmins()
+      expect(await adminsOf(rumah)).toEqual([ani])
+    })
+
+    test('they get it when it was taken away in another household, or a request had another end or aim', async () => {
+      await roleTaken(ani, { household_id: household })
+      await roleTaken(ani, { outcome: 'refused' })
+      await roleTaken(ani, { kind: 'user_on' })
+      await fillAdmins()
+      expect(await adminsOf(rumah)).toEqual([ani])
+    })
+  })
+
   test('is none while an admin is there who cannot sign in, or who has never set up and has a valid code', async () => {
     const away = await addAdminWhoIsAway(rumah)
     await fillAdmins()
