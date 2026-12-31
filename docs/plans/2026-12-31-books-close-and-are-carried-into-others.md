@@ -42,6 +42,7 @@
 | 1 | 1 | what is stored, the texts, and the functions that the closing calls |
 | 2 | 2 | the closing and the test helper that every later task uses |
 | 3 | 3, 4, 5 | refusals, tax figures and pages: disjoint files, all on Tasks 1 and 2 |
+| 4 | 6 | the sweep of review #1 |
 
 ---
 
@@ -1785,4 +1786,221 @@ Expected: PASS.
 ```bash
 git add src/components/ui/notes.tsx "src/app/(app)"
 git commit -m "feat: closed books say into whose they went and take no entry (#94)"
+```
+
+## Sweep
+
+What review #1 found, as amendment 1 (version 7) of the spec decides it.
+
+### Task 6: What review #1 found
+
+**Files:**
+- Create: `src/modules/books/files-owner.test.ts`
+- Modify: `src/modules/books/files-owner.ts`
+- Modify: `src/modules/files/owners.ts`
+- Modify: `src/modules/files/files.ts`
+- Modify: `src/modules/books/ledger.ts`
+- Modify: `docs/circuit/sectors/files.md`
+- Modify: `messages/en/books.json`
+- Modify: `messages/id/books.json`
+- Modify: `messages/zh/books.json`
+- Test: `src/modules/books/lock.test.ts`
+- Test: `src/modules/books/closing.test.ts`
+- Test: `src/app/(app)/books/books.test.tsx`
+
+**Interfaces:**
+- Depends: 1, 2, 3, 5
+- Model: standard
+- Consumes: from Task 1 `lockBooks`; from Task 2 `carry`, `openSecond` and `closeIntoOther` in `src/modules/books/test-support.ts`; from Task 3 `src/modules/books/lock.test.ts` as it stands; from Task 5 the pages of closed books.
+- Produces: `entryFiles.booksOf(id, trx?)`: the taxpayer while the books are open, null once they are closed.
+
+- [ ] **Step 1: Write the failing tests**
+
+`src/modules/books/files-owner.test.ts`:
+
+```ts
+import { db } from '@/db/client'
+import { connectionsWait } from '@/modules/access/test-support'
+import { addFile, removeFile } from '@/modules/files/files'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { lockBooks } from './ledger'
+import { enter, openBooksOfKeeper, openSecond } from './test-support'
+
+vi.mock('next/headers', () => import('@/modules/access/test-support'))
+vi.mock('next/navigation', () => import('@/modules/access/test-support'))
+vi.mock('next-intl/server', () => import('./test-support'))
+
+const denied = { ok: false, error: 'denied' }
+let folder: string
+let taxpayer: string
+let into: string
+let entry: string
+
+beforeEach(async () => {
+  folder = await mkdtemp(path.join(tmpdir(), 'treasury-entry-files-test-'))
+  vi.stubEnv('FILES_DIR', folder)
+  const { household, keeper, taxpayer: old } = await openBooksOfKeeper()
+  taxpayer = old
+  into = await openSecond(keeper, household)
+  entry = await enter(taxpayer, '2025-03-01', [
+    ['1000', 5],
+    ['4000', -5],
+  ])
+})
+afterEach(async () => {
+  vi.unstubAllEnvs()
+  await rm(folder, { recursive: true, force: true })
+})
+
+/** Closes the books in the table alone. */
+const close = (on: Pick<typeof db, 'updateTable'> = db) =>
+  on
+    .updateTable('books_ledgers')
+    .set({ closed_on: '2025-12-31', carried_into: into })
+    .where('taxpayer_id', '=', taxpayer)
+    .execute()
+const receipt = () => new File(['%PDF-1.7 invented'], 'nota.pdf')
+const files = async () => (await db.selectFrom('files').select('id').execute()).map(({ id }) => id)
+
+test('a file that is being added while the books close is refused', async () => {
+  expect(await addFile('books.entry', entry, receipt())).toEqual({ ok: true })
+  const [first] = await files()
+  // The right to change the entry has been asked by the time the bytes are read.
+  const late = Object.assign(receipt(), {
+    arrayBuffer: async () => {
+      await close()
+      return receipt().arrayBuffer()
+    },
+  })
+  expect(await addFile('books.entry', entry, late)).toEqual(denied)
+  expect(await files()).toEqual([first])
+})
+
+test('a file that is being removed while the books close stays', async () => {
+  expect(await addFile('books.entry', entry, receipt())).toEqual({ ok: true })
+  const [file] = await files()
+  const { removing } = await db.transaction().execute(async (trx) => {
+    await lockBooks(trx, taxpayer)
+    const removing = removeFile(file)
+    await Promise.race([removing, connectionsWait(1)])
+    await close(trx)
+    return { removing }
+  })
+  expect(await removing).toEqual(denied)
+  expect(await files()).toEqual([file])
+})
+```
+
+`src/modules/books/lock.test.ts`: in the test `entries saved while the books close are carried, or refused; none is left behind`, first add `expect(stored).toBeGreaterThan(0)` before the last line and see it fail. Then store one entry before the others: `const before = await save()` before the `Promise.all`, `const saved = [before, first, second, ...rest]`, and in place of the check just added `expect(before).toMatchObject({ ok: true })` right after the save. At the end of the file add:
+
+```ts
+test('the lock keeps a second holder out, and not a look at whether the books name a user', async () => {
+  const lock = (mode: string) =>
+    sql`select from books_ledgers where taxpayer_id = ${taxpayer} for ${sql.raw(mode)} nowait`.execute(db)
+  await db.transaction().execute(async (trx) => {
+    await lockBooks(trx, taxpayer)
+    // The database asks for this when a user who opened the books is removed.
+    await lock('key share')
+    await expect(lock('no key update')).rejects.toThrow('could not obtain lock')
+    await expect(lock('share')).rejects.toThrow('could not obtain lock')
+  })
+})
+```
+
+`src/modules/books/closing.test.ts`:
+
+```ts
+test('an asset that came on the very day of the two entries goes along', async () => {
+  const asset = await makeAsset(next, keeper)
+  await pass(asset, next, old, '2026-01-01', keeper)
+  expect(await carry(old, next, keeper)).toEqual(ok)
+  expect(await db.selectFrom('assets').select('taxpayer_id').execute()).toEqual([{ taxpayer_id: next }])
+})
+```
+
+`src/app/(app)/books/books.test.tsx`:
+
+```ts
+test('who may create accounts and see none finds no way to the accounts of closed books', async () => {
+  await give(other, ['books.account.create'])
+  await signInAs(other)
+  expect(await books()).toContain(`href="/books/${taxpayer}/accounts"`)
+  expect(await accounts()).toContain('Add account')
+  await signInAs(keeper)
+  await closeIntoOther(taxpayer, household, keeper)
+  await signInAs(other)
+  expect(await books()).not.toContain(`href="/books/${taxpayer}/accounts"`)
+  expect(await accounts()).toContain(DENIED)
+})
+```
+
+- [ ] **Step 2: Run them to see them fail**
+
+Run: `npm test -- src/modules/books/files-owner.test.ts src/modules/books/lock.test.ts src/modules/books/closing.test.ts "src/app/(app)/books/books.test.tsx"`
+Expected: both tests of files FAIL (the answers are `{ ok: true }`); the test of the lock FAILS at `key share`; the test of entries FAILS at `toBeGreaterThan(0)` before its first save is awaited. The tests of the asset and of the accounts pass, because the code is right: show each red once with a change that is taken back, `>=` in place of `>` in `holdingsOf` (`src/modules/books/closing.ts`), and the accounts link without `!closed &&` in `src/app/(app)/books/[taxpayer]/page.tsx`. Neither file stays changed.
+
+- [ ] **Step 3: `entryFiles.booksOf`**
+
+In `src/modules/books/files-owner.ts`, as the last member of `entryFiles`:
+
+```ts
+  /** Null once the books are closed, so that a file on its way meanwhile is refused. */
+  async booksOf(id, trx) {
+    const query = (trx ?? db)
+      .selectFrom('books_entries')
+      .innerJoin('books_ledgers', 'books_ledgers.taxpayer_id', 'books_entries.taxpayer_id')
+      .select('books_entries.taxpayer_id')
+      .where('books_entries.id', '=', id)
+      .where('closed_on', 'is', null)
+    const found = await (trx ? query.forShare('books_ledgers') : query).executeTakeFirst()
+    return found?.taxpayer_id ?? null
+  },
+```
+
+The comment of `booksOf` in `src/modules/files/owners.ts` becomes:
+
+```ts
+  /**
+   * For a kind of record whose files stay as they are once it passes into other books or its books close: the taxpayer
+   * whose books it is in, or null when they are closed. With a transaction it is read there, and neither can happen
+   * before the transaction ends.
+   */
+```
+
+and the one of `booksOf` in `src/modules/files/files.ts`:
+
+```ts
+/**
+ * Whose books the record is in; undefined for a kind that does not say. Ask it before `may`, and again in the
+ * transaction that writes: when the answer changed, the record has left those books or they have closed.
+ */
+```
+
+In `docs/circuit/sectors/files.md` the sentence `A file that is being added or removed while the record passes is refused.` becomes `A file that is being added or removed while the record passes, or while the books of its entry close, is refused.`, and the line ends with `(#7, #93, #94)`.
+
+- [ ] **Step 4: The lock**
+
+In `lockBooks` (`src/modules/books/ledger.ts`) `.forUpdate()` becomes `.forNoKeyUpdate()`, and its comment gets a last sentence: `It is a lock for no key update: with a full one, the removal of a user who opened the books and an entry stored under that user would wait for each other.`
+
+- [ ] **Step 5: The text `closing.later`**
+
+Only the first sentence changes; the rest stays.
+
+- en: `There is an entry, or an asset that changed books, after that day.`
+- id: `Ada jurnal, atau aset yang berpindah pembukuan, setelah hari itu.`
+- zh: `该日之后仍有分录，或有资产换了账簿。`
+
+- [ ] **Step 6: Run the tests to see them pass**
+
+Run: `npm test -- src/modules/books src/modules/files src/modules/assets src/modules/tax src/modules/access "src/app/(app)/books" src/i18n && npm run typecheck && npm run lint`
+Expected: PASS.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add src/modules/books src/modules/files docs/circuit/sectors/files.md messages "src/app/(app)/books/books.test.tsx"
+git commit -m "fix: a file is not added or removed while the books of its entry close (#94)"
 ```
