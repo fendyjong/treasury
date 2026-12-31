@@ -5,6 +5,7 @@ import 'server-only'
 import { storeEntry, type Line } from './entries'
 import { lockBooks, refused, type Answer } from './ledger'
 import { sumOf, toHundredths } from './money'
+import { checkMoves, movesOf, replay, type Purchase } from './purchases'
 import { minus } from './reports'
 import { isDay, settingsOf, today } from './today'
 import { accountsOf, currentEntries, type Account, type Reader } from './visible'
@@ -53,11 +54,24 @@ async function holdingsOf(on: Reader, taxpayer: string, day: string) {
     .orderBy('l.asset_id')
     .execute()
   const accounts = await accountsOf(taxpayer, on)
+  /** What each account in another currency holds. */
+  const purchases = new Map<string, Purchase[]>()
+  for (const currency of new Set(accounts.flatMap(({ currency }) => currency ?? [])))
+    for (const [id, held] of replay(await movesOf(on, taxpayer, currency, day)).held) purchases.set(id, held)
   const ofAccount = Map.groupBy(sums, ({ account_id }) => account_id)
   const isOfResult = ({ type }: Account) => type === 'income' || type === 'expense'
   const sumsOn = (some: Account[]) =>
     some.flatMap((account) =>
-      (ofAccount.get(account.id) ?? []).map(({ asset_id, amount }) => ({ account, asset: asset_id, amount }))
+      (ofAccount.get(account.id) ?? []).map(({ asset_id, amount }) => {
+        const held = account.currency ? (purchases.get(account.id) ?? []) : null
+        return {
+          account,
+          asset: asset_id,
+          amount,
+          // An account in another currency has one sum, because a cash account names no asset.
+          ...(held && { purchases: held, foreign: sumOf(held.map((purchase) => purchase.amount)) }),
+        }
+      })
     )
   const lines = sumsOn(accounts.filter((account) => !isOfResult(account))).filter(({ amount }) => !isZero(amount))
   const result = minus('0', sumOf(sumsOn(accounts.filter(isOfResult)).map(({ amount }) => amount)))
@@ -66,7 +80,10 @@ async function holdingsOf(on: Reader, taxpayer: string, day: string) {
   if (!isZero(result) && !accounts.some(({ type }) => type === 'equity')) return refused('closing.equity')
   return {
     ok: true as const,
-    /** By code: each balance of an account and an asset named on it, or none; debit less credit. */
+    /**
+     * By code: each balance of an account and an asset named on it, or none; debit less credit. For an account in another
+     * currency also the purchases it holds, the oldest first, and their amounts together.
+     */
     lines,
     /** Income less expenses since the beginning. */
     result,
@@ -91,12 +108,18 @@ export async function toCarry(on: Reader, taxpayer: string, day: string) {
 const lineOf = (
   account_id: string,
   amount: string,
-  asset_id: string | null = null,
-  memo: string | null = null
-): Line =>
-  amount.startsWith('-')
-    ? { account_id, debit: '0.00', credit: amount.slice(1), memo, asset_id }
-    : { account_id, debit: amount, credit: '0.00', memo, asset_id }
+  more: Partial<Omit<Line, 'account_id' | 'debit' | 'credit'>> = {}
+): Line => ({
+  account_id,
+  debit: amount.startsWith('-') ? '0.00' : amount,
+  credit: amount.startsWith('-') ? amount.slice(1) : '0.00',
+  memo: null,
+  asset_id: null,
+  foreign_amount: null,
+  rate: null,
+  bought_on: null,
+  ...more,
+})
 
 export type Closing = {
   from: string
@@ -133,10 +156,15 @@ export async function carryOver(trx: Transaction<DB>, closing: Closing): Promise
 
   const theirs = new Map((await accountsOf(to, trx)).map((account) => [account.id, account]))
   /** The account picked, when it can take over one of this kind. */
-  const taking = (picked: string | null | undefined, { type, is_cash }: Pick<Account, 'type' | 'is_cash'>) => {
+  const taking = (
+    picked: string | null | undefined,
+    { type, is_cash, currency }: Pick<Account, 'type' | 'is_cash' | 'currency'>
+  ) => {
     const account = theirs.get(picked ?? '')
     const isFit = account && !account.archived_at && !account.private
-    return isFit && account.type === type && account.is_cash === is_cash ? account.id : null
+    return isFit && account.type === type && account.is_cash === is_cash && account.currency === currency
+      ? account.id
+      : null
   }
   const taken = held.lines.flatMap((line) => {
     const into = taking(closing.accounts.get(line.account.id), line.account)
@@ -144,11 +172,29 @@ export async function carryOver(trx: Transaction<DB>, closing: Closing): Promise
   })
   if (taken.length < held.lines.length) return refused('closing.picked')
   const hasResult = !isZero(held.result)
-  const forResult = hasResult ? taking(closing.result, { type: 'equity', is_cash: false }) : null
+  const forResult = hasResult ? taking(closing.result, { type: 'equity', is_cash: false, currency: null }) : null
   if (hasResult && !forResult) return refused('closing.picked')
 
   const on = dayAfter(day)
   if (taken.length > 0) {
+    const known = new Set([...held.assets, ...(await assetsIn(trx, to)).map(({ id }) => id)])
+    const carriedIn = [
+      ...taken.flatMap(({ account: { code, name }, into, amount, asset, purchases }) => {
+        const memo = `${code} ${name}`
+        if (!purchases) return [lineOf(into, amount, { asset_id: asset && known.has(asset) ? asset : null, memo })]
+        // Each purchase keeps its own day, rate and value. One that is worth nothing has no line.
+        return purchases
+          .filter(({ value }) => !isZero(value))
+          .map(({ day, amount, rate, value }) =>
+            lineOf(into, value, { memo, foreign_amount: amount, rate, bought_on: day })
+          )
+      }),
+      ...(forResult ? [lineOf(forResult, minus('0', held.result))] : []),
+    ]
+    // The entry only adds money, so whatever is refused is about another entry of the new books.
+    if (await checkMoves(trx, to, { date: on, lines: carriedIn, viewable: new Set() }))
+      return refused('closing.purchases')
+
     const equity = (await accountsOf(from, trx)).find(({ type }) => type === 'equity')
     await storeEntry(trx, {
       taxpayer: from,
@@ -157,24 +203,20 @@ export async function carryOver(trx: Transaction<DB>, closing: Closing): Promise
       description: t('carriedOut'),
       carried: true,
       lines: [
-        ...taken.map(({ account, amount, asset }) => lineOf(account.id, minus('0', amount), asset)),
+        ...taken.map(({ account, amount, asset, foreign }) =>
+          lineOf(account.id, minus('0', amount), { asset_id: asset, foreign_amount: foreign ?? null })
+        ),
         // A profit stands on the credit side, so it is taken out as a debit.
         ...(hasResult ? [lineOf(equity!.id, held.result)] : []),
       ],
     })
-    const known = new Set([...held.assets, ...(await assetsIn(trx, to)).map(({ id }) => id)])
     await storeEntry(trx, {
       taxpayer: to,
       by,
       date: on,
       description: t('carriedIn', { name: old.name }),
       carried: true,
-      lines: [
-        ...taken.map(({ account: { code, name }, into, amount, asset }) =>
-          lineOf(into, amount, asset && known.has(asset) ? asset : null, `${code} ${name}`)
-        ),
-        ...(forResult ? [lineOf(forResult, minus('0', held.result))] : []),
-      ],
+      lines: carriedIn,
     })
   }
   for (const id of held.assets) await passAsset(trx, id, { from, to, on, by })

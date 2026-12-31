@@ -18,7 +18,7 @@ export async function accountsOf(taxpayer: string, on: Reader = db) {
   if (!isId(taxpayer)) return []
   return on
     .selectFrom('books_accounts')
-    .select(['id', 'taxpayer_id', 'code', 'name', 'is_cash', 'owner_user_id', 'private', 'archived_at'])
+    .select(['id', 'taxpayer_id', 'code', 'name', 'is_cash', 'owner_user_id', 'private', 'archived_at', 'currency'])
     .select(['tax_line', 'tax_line_by', 'tax_line_at'])
     .select([sql<AccountType>`type`.as('type'), sql<Flow>`flow`.as('flow')])
     .where('taxpayer_id', '=', taxpayer)

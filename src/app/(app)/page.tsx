@@ -80,6 +80,7 @@ async function Charts({ year, months, show }: { year: string; months: Dashboard[
 async function Balances({ taxpayer, cash, show }: { taxpayer: string; cash: Dashboard['cash']; show: Show }) {
   const t = await getTranslations('home')
   const tBooks = await getTranslations('books')
+  const locale = await getLocale()
   if (cash.accounts.length === 0) return <Text className="mt-4">{t('noCash')}</Text>
   // Under each other, so that no amount is cut off where the block is narrow.
   const amounts = (now: string, before: string) => (
@@ -101,12 +102,17 @@ async function Balances({ taxpayer, cash, show }: { taxpayer: string; cash: Dash
         </TableRow>
       </TableHead>
       <TableBody>
-        {cash.accounts.map(({ id, code, name, now, before }) => (
+        {cash.accounts.map(({ id, code, name, now, before, foreign }) => (
           <TableRow key={id}>
             <TableCell className="whitespace-normal">
               <TextLink href={`/books/${taxpayer}/accounts/${id}`}>
                 {code} {name}
               </TextLink>
+              {foreign && (
+                <div className="text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
+                  {amountFormat(locale, foreign.currency)(foreign.amount)}
+                </div>
+              )}
             </TableCell>
             <TableCell className="text-right tabular-nums">{amounts(now, before)}</TableCell>
           </TableRow>

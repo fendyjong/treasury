@@ -50,7 +50,9 @@
     "code": "Kode",
     "name": "Nama",
     "amount": "Jumlah",
-    "sold": "Dijual tahun"
+    "sold": "Dijual tahun",
+    "boughtOn": "Dibeli pada",
+    "rate": "Kurs"
   },
   "total": "Jumlah",
   "madeOn": "Dibuat pada {date}"

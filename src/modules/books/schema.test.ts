@@ -73,3 +73,34 @@ test('closed books have a 31 December and the books of another taxpayer, or neit
   await close('2025-12-31', into)
   await close(null, null)
 })
+
+test('only a cash account is in another currency, and a rate has its day, its amount and a debit', async () => {
+  const set = (code: string, currency: string) =>
+    db.updateTable('books_accounts').set({ currency }).where('code', '=', code).execute()
+  await expect(set('1200', 'USD')).rejects.toThrow('books_accounts_currency_is_cash')
+  await expect(set('1000', 'usd')).rejects.toThrow('books_accounts_currency_check')
+  await set('1000', 'USD')
+
+  const account_id = await addPrivateCash(taxpayer, keeper)
+  await enter(taxpayer, '2026-03-01', [
+    ['1100', 5],
+    ['4000', -5],
+  ])
+  const { id: version_id } = await db.selectFrom('books_entry_versions').select('id').executeTakeFirstOrThrow()
+  let position = 9
+  const add = (more: object) =>
+    db
+      .insertInto('books_lines')
+      .values({ version_id, position: position++, account_id, debit: 5, credit: 0, ...more })
+      .execute()
+  const bought = { foreign_amount: '1', rate: '5', bought_on: '2026-03-01' }
+  await add(bought)
+  await add({ foreign_amount: '1' })
+  await add({ foreign_amount: '1', debit: 0, credit: 5 })
+  await expect(add({ ...bought, bought_on: null })).rejects.toThrow('rate_has_day')
+  await expect(add({ ...bought, rate: null })).rejects.toThrow('rate_has_day')
+  await expect(add({ ...bought, foreign_amount: null })).rejects.toThrow('bought_is_debit')
+  await expect(add({ ...bought, debit: 0, credit: 5 })).rejects.toThrow('bought_is_debit')
+  await expect(add({ foreign_amount: '0' })).rejects.toThrow('foreign_amount_check')
+  await expect(add({ ...bought, rate: '0' })).rejects.toThrow('rate_check')
+})

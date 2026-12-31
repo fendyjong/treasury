@@ -5,12 +5,17 @@ import { cancelEntry } from '@/modules/books/entries'
 import { openBooks } from '@/modules/books/ledger'
 import { balanceSheet } from '@/modules/books/reports'
 import {
+  addForeignCash,
   addPrivateCash,
+  buy,
   carry,
   enter,
+  enterForeign,
   enterWith,
+  moved,
   openBooksOfKeeper,
   openSecond,
+  out,
   type Lines,
 } from '@/modules/books/test-support'
 import { sql } from 'kysely'
@@ -456,4 +461,63 @@ test('an asset that went along is in the file of one of the books each year', as
   const row = [['Tanah Contoh', '300.00', '300.00']]
   expect([await listed(taxpayer, '2025'), await listed(into, '2025')]).toEqual([row, []])
   expect([await listed(taxpayer, '2026'), await listed(into, '2026')]).toEqual([[], row])
+})
+
+const purchasesOf = ({ file }: Figures) =>
+  file.assets.rows.flatMap((row) =>
+    row.of !== 'asset' && row.purchase
+      ? [[row.account.code, row.purchase.day, row.purchase.amount, row.purchase.rate, row.cost, row.amount]]
+      : []
+  )
+
+test('foreign money is listed purchase by purchase at its own rate, as held at the end of the year', async () => {
+  const usd = await addForeignCash(taxpayer, keeper)
+  await enterForeign(taxpayer, '2025-01-05', [buy('1010', '100', '14000'), ['3000', -1400000]])
+  await enterForeign(taxpayer, '2025-02-10', [buy('1010', '100', '16000'), ['3000', -1600000]])
+  await enterForeign(taxpayer, '2025-03-01', [out('1010', '100', '1400000'), ['5000', 1400000]])
+  await enterForeign(taxpayer, '2025-04-01', [buy('1010', '5', '15000'), ['3000', -75000]])
+  await enterForeign(taxpayer, '2026-01-10', [buy('1010', '1', '17000'), ['3000', -17000]])
+  await enterForeign(taxpayer, '2026-01-11', [out('1010', '100', '1600000'), ['5000', 1600000]])
+  const year = await of('2025')
+  expect(purchasesOf(year)).toEqual([
+    ['1010', '2025-02-10', '100.00', '16000', '1600000.00', '1600000.00'],
+    ['1010', '2025-04-01', '5.00', '15000', '75000.00', '75000.00'],
+  ])
+  expect(year.file.assets.rows).toHaveLength(2)
+  expect(year.file.assets.rows[0]).toMatchObject({ of: 'cash', purchase: { currency: 'USD' } })
+  expect(year.file.assets.total).toBe('1675000.00')
+  expect(purchasesOf(await of('2026')).map(([, day]) => day)).toEqual(['2025-04-01', '2026-01-10'])
+
+  await choose(taxpayer, keeper, { '1010': 'notForTax' })
+  const without = await of('2025')
+  expect(without.file.assets.rows).toEqual([])
+  expect(without.left).toMatchObject([{ id: usd, total: '1675000.00' }])
+})
+
+test('foreign money from a private account is listed with its day and rate, and nothing else of that account', async () => {
+  const secret = await addForeignCash(taxpayer, owner, { code: '1900', name: 'Kas Siti', isPrivate: true })
+  const usd = await addForeignCash(taxpayer, keeper)
+  const actions = ['books.entry.create', 'books.entry.view', 'books.account.post', 'books.account.view']
+  await addGrant({ to_user_id: owner, given_by: keeper, taxpayer_id: taxpayer }, actions)
+  await signInAs(owner)
+  await enterForeign(taxpayer, '2025-06-01', [buy('1900', '100', '14000', '2025-05-31'), ['3000', -1400000]])
+  await enterForeign(taxpayer, '2025-07-01', [out('1900', '40', '560000'), moved('1010', '40', '560000')])
+  await signInAs(keeper)
+  const { file } = await of('2025')
+  expect(file.assets.rows).toMatchObject([
+    { amount: '560000.00', purchase: { day: '2025-05-31', amount: '40.00', rate: '14000', currency: 'USD' } },
+  ])
+  expect(file.hidden).toBe(2)
+  for (const word of [secret, 'Kas Siti', '1900']) expect(JSON.stringify(file)).not.toContain(word)
+
+  // Marked as not for tax it is left out with the same value, though the user may open no entry on it.
+  await choose(taxpayer, keeper, { '1010': 'notForTax' })
+  const marked = await of('2025')
+  expect(marked.file.assets.rows).toEqual([])
+  expect(marked.left).toMatchObject([{ id: usd, total: '560000.00' }])
+  expect(marked.accounts.find(({ account }) => account.id === usd)?.stands).toBe(true)
+  const before = await of('2024')
+  expect(before.left).toMatchObject([{ id: usd, total: '0.00' }])
+  expect(before.accounts.find(({ account }) => account.id === usd)?.stands).toBe(false)
+  for (const word of [secret, 'Kas Siti', '"1900"']) expect(JSON.stringify(marked)).not.toContain(word)
 })

@@ -6,7 +6,7 @@ import { cancelEntry } from './entries'
 import { firstYear } from './ledger'
 import { sumOf } from './money'
 import { balanceSheet, byMonth, profitLoss } from './reports'
-import { addPrivateCash, enter, openBooksOfKeeper } from './test-support'
+import { addForeignCash, addPrivateCash, buy, enter, enterForeign, openBooksOfKeeper, out } from './test-support'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
@@ -273,4 +273,20 @@ test('the first year counts a cancelled entry and a hidden one, and has four dig
   await move('0987-05-01', '1900', '4000', 1)
   await signInAs(keeper)
   expect(await firstYear(taxpayer)).toBe('0987')
+})
+
+test('an account in another currency shows its foreign amount at the end of the period', async () => {
+  await addForeignCash(taxpayer, keeper)
+  await addForeignCash(taxpayer, keeper, { code: '1020', currency: 'AUD' })
+  await enterForeign(taxpayer, '2026-01-05', [buy('1010', '100', '14000'), ['1000', -1400000]])
+  await enterForeign(taxpayer, '2026-03-01', [out('1010', '40', '560000'), ['5000', 560000]])
+  // After the 15 March of `TODAY`.
+  await enterForeign(taxpayer, '2026-03-20', [out('1010', '10', '140000'), ['5000', 140000]])
+  const { cash } = await dashboard()
+  expect(cash.accounts.map(({ code, now, foreign }) => [code, now, foreign])).toEqual([
+    ['1000', '-1400000.00', null],
+    ['1010', '840000.00', { currency: 'USD', amount: '60.00' }],
+    ['1020', '0.00', { currency: 'AUD', amount: '0.00' }],
+    ['1100', '0.00', null],
+  ])
 })

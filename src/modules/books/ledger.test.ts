@@ -111,7 +111,15 @@ test('a bookkeeper who opens the books does not become the owner of the cash acc
 })
 
 test('while the books are not open nothing is stored, and who may not enter hears no more than that', async () => {
-  const account = { code: '1300', name: 'Contoh', flow: 'operating', type: 'asset', isCash: false, owner: '' }
+  const account = {
+    code: '1300',
+    name: 'Contoh',
+    flow: 'operating',
+    type: 'asset',
+    isCash: false,
+    owner: '',
+    currency: '',
+  }
   const entry = { taxpayer, date: '2026-03-01', description: 'Contoh', lines: [] }
   const answers = async () => [
     await addAccount(taxpayer, account),
@@ -235,4 +243,14 @@ test('the lock says whether the books are closed', async () => {
   await closeRow(into)
   expect(await answer()).toEqual({ isClosed: true })
   expect(await answer(into)).toEqual({ isClosed: false })
+})
+
+test('correcting the currency of the books empties that of an account which now has the same', async () => {
+  await openBooks(taxpayer, 'IDR')
+  const account = { name: 'Contoh', flow: 'operating', type: 'asset', isCash: true, owner: '' }
+  await addAccount(taxpayer, { ...account, code: '1010', currency: 'USD' })
+  await addAccount(taxpayer, { ...account, code: '1020', currency: 'AUD' })
+  expect(await openBooks(taxpayer, 'USD')).toEqual(ok)
+  const kept = db.selectFrom('books_accounts').select(['code', 'currency']).where('currency', 'is not', null)
+  expect(await kept.execute()).toEqual([{ code: '1020', currency: 'AUD' }])
 })

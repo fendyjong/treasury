@@ -124,6 +124,8 @@ test('a year with nothing in it has four sheets with their tops, heads and zeros
       'Document number',
       'Quantity',
       'Unit',
+      'Bought on',
+      'Rate',
       'Country',
       'Notes',
     ],
@@ -205,6 +207,13 @@ test('assets of each kind, and debts', async () => {
     assets: {
       rows: [
         { of: 'cash', account: account('1000', 'Kas', 'asset'), cost: '7.00', amount: '7.00' },
+        {
+          of: 'cash',
+          account: account('1010', 'Kas USD', 'asset'),
+          cost: '800000.00',
+          amount: '800000.00',
+          purchase: { day: '2025-02-10', amount: '50.00', rate: '16000.5', currency: 'USD' },
+        },
         { of: 'asset', id: 'a', record, passes: [], cost: '100.00', amount: '0.00', sold: '2026' },
         { of: 'asset', id: 'b', record: null, passes: [], cost: '3.00', amount: '3.00' },
         { of: 'rest', account: account('1200', 'Piutang', 'asset'), cost: '4.00', amount: '4.00' },
@@ -213,16 +222,34 @@ test('assets of each kind, and debts', async () => {
     },
     debts: { rows: [{ account: account('2000', 'Utang', 'liability'), amount: '6.00' }], total: '6.00' },
   })
-  expect(sheets.Assets.slice(7, 12)).toEqual([
+  expect(sheets.Assets.slice(7, 13)).toEqual([
     ['1000 Kas', null, null, 7, null, 7],
+    // The foreign amount is a number and has no total; the rate is a text, as other quantities are.
+    ['1010 Kas USD', null, '2025', 800000, null, 800000, null, null, null, 50, 'USD', '2025-02-10', '16000.5'],
     // The assessed value of 2026. The year, the number of the document and the quantity are texts.
-    ['Rumah', 'Tanah', '2020', 100, 1500000.5, 0, 2026, 'Sertifikat', '007', '1.5', 'are', 'Indonesia', 'satu\ndua'],
+    [
+      'Rumah',
+      'Tanah',
+      '2020',
+      100,
+      1500000.5,
+      0,
+      2026,
+      'Sertifikat',
+      '007',
+      '1.5',
+      'are',
+      null,
+      null,
+      'Indonesia',
+      'satu\ndua',
+    ],
     ['The record of this asset cannot be read: b', null, null, 3, null, 3],
     ['Not given to an asset: 1200 Piutang', null, null, 4, null, 4],
     ['Total', null, null, null, null, 14],
   ])
   // Each line of a note stands on a line of its own.
-  expect(given(2).data[8][12]).toEqual({ value: 'satu\ndua', type: String, wrap: true })
+  expect(given(2).data[9][14]).toEqual({ value: 'satu\ndua', type: String, wrap: true })
   expect(sheets.Debts.slice(7)).toEqual([
     ['2000', 'Utang', 6],
     [null, 'Total', 6],

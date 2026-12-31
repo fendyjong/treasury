@@ -6,6 +6,7 @@ import { addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/mo
 import { carryOver, type Closing } from './closing'
 import { saveEntry, type EntryFields, type LineFields } from './entries'
 import { openBooks } from './ledger'
+import { parseAmount, parseRate, valueAt } from './money'
 
 // For `vi.mock('next-intl/server', …)`.
 export { getLocale, getTranslations } from '@/i18n/test-support'
@@ -67,6 +68,66 @@ export async function fieldsOf(
 /** Saves an entry as the signed-in user and returns its id. */
 export async function enter(...fields: Parameters<typeof fieldsOf>) {
   const saved = await saveEntry(await fieldsOf(...fields))
+  if (!saved.ok) throw new Error(saved.error)
+  return saved.entry
+}
+
+/** A cash account in another currency, stored without asking. One that is private is its owner's alone. */
+export async function addForeignCash(
+  taxpayer_id: string,
+  owner_user_id: string,
+  {
+    code = '1010',
+    currency = 'USD',
+    name = `Kas ${currency}`,
+    isPrivate = false,
+  }: { code?: string; currency?: string; name?: string; isPrivate?: boolean } = {}
+) {
+  const account = { taxpayer_id, owner_user_id, code, currency, name, private: isPrivate }
+  const added = await db
+    .insertInto('books_accounts')
+    .values({ ...account, type: 'asset', flow: 'operating', is_cash: true })
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  return added.id
+}
+
+type ForeignLine = { code: string; debit?: string; credit?: string; foreign: Record<string, string> }
+/** Money that is bought; without a day it is that of the entry. */
+export const buy = (code: string, amount: string, rate: string, day = ''): ForeignLine => ({
+  code,
+  debit: valueAt(parseAmount(amount)!, parseRate(rate)!)!,
+  foreign: { what: 'bought', amount, rate, day },
+})
+export const out = (code: string, amount: string, credit = ''): ForeignLine => ({
+  code,
+  credit,
+  foreign: { what: 'out', amount },
+})
+export const moved = (code: string, amount: string, debit = ''): ForeignLine => ({
+  code,
+  debit,
+  foreign: { what: 'moved', amount },
+})
+
+/** The fields of an entry with lines of `buy`, `out` and `moved` and ordinary ones like `['1000', -5]`. */
+export async function foreignFields(
+  taxpayer: string,
+  date: string,
+  lines: (ForeignLine | [code: string, amount: number])[],
+  more: Partial<EntryFields> = {}
+): Promise<EntryFields> {
+  const typed = lines.map(async (line): Promise<LineFields> => {
+    if (Array.isArray(line)) return (await fieldsOf(taxpayer, date, [line])).lines[0]
+    const { code, debit = '', credit = '', foreign } = line
+    return { account: await accountId(taxpayer, code), debit, credit, memo: '', foreign }
+  })
+  return { taxpayer, date, description: 'Contoh', lines: await Promise.all(typed), ...more }
+}
+
+/** Saves such an entry as the signed-in user and returns its id. */
+export async function enterForeign(...fields: Parameters<typeof foreignFields>) {
+  const saved = await saveEntry(await foreignFields(...fields))
   if (!saved.ok) throw new Error(saved.error)
   return saved.entry
 }

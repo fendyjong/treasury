@@ -4,6 +4,7 @@ import { assetLines, standingAt, type AssetLine } from '@/modules/assets/amounts
 import { assetsOf, isHeldAt, type NamedAsset } from '@/modules/assets/assets'
 import { booksOf } from '@/modules/books/ledger'
 import { sumOf } from '@/modules/books/money'
+import { heldOn, type Purchase } from '@/modules/books/purchases'
 import type { AccountType } from '@/modules/books/standard-chart'
 import { today } from '@/modules/books/today'
 import { currentEntries, hiddenCount, isVisible, viewableAccounts, type Account } from '@/modules/books/visible'
@@ -32,9 +33,14 @@ export type Month = {
   result: string
 }
 
-/** A row of the assets: a cash account, an asset, or what the lines of an account give to no asset that is listed. */
+/** A part of a purchase of foreign money that is still held. */
+type HeldPurchase = { day: string; amount: string; rate: string; currency: string }
+/**
+ * A row of the assets: a cash account, or a purchase it still holds when it is in another currency; an asset; or what the
+ * lines of an account give to no asset that is listed.
+ */
 export type AssetRow = { cost: string; amount: string } & (
-  { of: 'cash' | 'rest'; account: Named } | ({ of: 'asset'; sold?: string } & NamedAsset)
+  { of: 'cash' | 'rest'; account: Named; purchase?: HeldPurchase } | ({ of: 'asset'; sold?: string } & NamedAsset)
 )
 
 const named = ({ id, code, name, type }: Account): Named => ({ id, code, name, type })
@@ -153,8 +159,11 @@ async function assetsAt(taxpayer: string, year: string, accounts: Counted[]) {
   return { counting: counting.map(({ id }) => id), rows }
 }
 
-/** The accounts left out, each with its total and with who said so and when. */
-async function leftOutOf(accounts: Counted[], sums: Map<string, Sums>, zone: string) {
+/**
+ * The accounts left out, each with its total and with who said so and when. The total of one in another currency is what
+ * it holds on 31 December, from every line on it.
+ */
+async function leftOutOf(accounts: Counted[], sums: Map<string, Sums>, held: Map<string, Purchase[]>, zone: string) {
   const out = accounts.filter(({ line }) => line === NOT_FOR_TAX)
   const people = out.flatMap(({ tax_line_by }) => tax_line_by ?? [])
   const names = people.length
@@ -164,11 +173,14 @@ async function leftOutOf(accounts: Counted[], sums: Map<string, Sums>, zone: str
   return out.map((account) => {
     const sum = sums.get(account.id)
     const isOfYear = account.type === 'income' || account.type === 'expense'
+    const purchases = held.get(account.id)
     return {
       ...named(account),
       by: nameOf.get(account.tax_line_by!)!,
       on: today(zone, account.tax_line_at!),
-      total: (isOfYear ? sum?.moved : sum?.balance) ?? '0.00',
+      total: purchases
+        ? sumOf(purchases.map(({ value }) => value))
+        : ((isOfYear ? sum?.moved : sum?.balance) ?? '0.00'),
     }
   })
 }
@@ -177,7 +189,9 @@ async function leftOutOf(accounts: Counted[], sums: Map<string, Sums>, zone: str
  * The figures of a person's tax reports for a year, from the entries the signed-in user may see: `file` for the
  * spreadsheet, `left` for the accounts that do not count, which are in no figure of the file, and `accounts` for the
  * page alone: each account with its line, its sum of the year or null without movement, and whether it still has a
- * balance. Null for a user who may not have them, and while there is nothing to make them from.
+ * balance. Null for a user who may not have them, and while there is nothing to make them from. What is still held of
+ * foreign money comes from every line on its account, as the page of the account shows it, also from entries the user may
+ * not open: that is also the total of an account in another currency that is left out, what it holds on 31 December.
  */
 export async function figures(taxpayer: string, year: string) {
   if (!(await maySeeTax(taxpayer))) return null
@@ -206,10 +220,6 @@ export async function figures(taxpayer: string, year: string) {
     })
   const isUnassigned = ({ type, line }: Counted) => line === null && (type === 'income' || type === 'expense')
   const unassigned = accounts.filter(isUnassigned)
-  /** Whether an account of assets or debts still has a balance at the end of the year, so that it is in the file. */
-  const stands = ({ id, type }: Counted) =>
-    (type === 'asset' || type === 'liability') && (sums.get(id)?.balance ?? '0.00') !== '0.00'
-
   const counting = accounts.filter(({ line }) => line !== NOT_FOR_TAX)
   const standing = (some: Counted[], which: 'balance' | 'rest') =>
     some.flatMap((account) => {
@@ -219,14 +229,34 @@ export async function figures(taxpayer: string, year: string) {
   const asRows = (of: 'cash' | 'rest', some: ReturnType<typeof standing>): AssetRow[] =>
     some.map(({ account, amount }) => ({ of, account, cost: amount, amount }))
   const onAssets = counting.filter(({ type }) => type === 'asset')
+  /** What each account in another currency holds at the end of the year. */
+  const held = new Map<string, Purchase[]>()
+  for (const account of accounts.filter(({ currency }) => currency))
+    held.set(account.id, (await heldOn(account, `${year}-12-31`)) ?? [])
+  const cash = onAssets
+    .filter(({ is_cash }) => is_cash)
+    .flatMap((account): AssetRow[] => {
+      const purchases = held.get(account.id)
+      return purchases
+        ? purchases.map(({ value, ...purchase }) => ({
+            of: 'cash',
+            account: named(account),
+            cost: value,
+            amount: value,
+            purchase: { ...purchase, currency: account.currency! },
+          }))
+        : asRows('cash', standing([account], 'balance'))
+    })
+  /**
+   * Whether an account of assets or debts still has a balance at the end of the year, or for one in another currency
+   * whether it still holds foreign money.
+   */
+  const stands = ({ id, type }: Counted) =>
+    held.has(id)
+      ? held.get(id)!.length > 0
+      : (type === 'asset' || type === 'liability') && (sums.get(id)?.balance ?? '0.00') !== '0.00'
   const rows = [
-    ...asRows(
-      'cash',
-      standing(
-        onAssets.filter(({ is_cash }) => is_cash),
-        'balance'
-      )
-    ),
+    ...cash,
     ...assets.rows,
     ...asRows(
       'rest',
@@ -254,7 +284,7 @@ export async function figures(taxpayer: string, year: string) {
       debts: { rows: debts, total: debts.length ? sums.get(debts[0].account.id)!.debts! : '0.00' },
       hidden: await hiddenCount({ taxpayer, to: `${year}-12-31` }),
     },
-    left: await leftOutOf(accounts, sums, books.zone),
+    left: await leftOutOf(accounts, sums, held, books.zone),
     accounts: accounts.map((account) => ({
       account,
       line: account.line,

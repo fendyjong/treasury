@@ -50,7 +50,9 @@
     "code": "Code",
     "name": "Name",
     "amount": "Amount",
-    "sold": "Sold in"
+    "sold": "Sold in",
+    "boughtOn": "Bought on",
+    "rate": "Rate"
   },
   "total": "Total",
   "madeOn": "Made on {date}"

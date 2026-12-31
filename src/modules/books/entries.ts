@@ -5,8 +5,9 @@ import { cleanText } from '@/modules/access/username'
 import { addAsset, assetsOf, labelOf, ownerOf, readRecord, type AssetRecord } from '@/modules/assets/assets'
 import { sql, type Transaction } from 'kysely'
 import 'server-only'
-import { booksOf, closed, lockBooks, refused } from './ledger'
-import { parseAmount, sumOf } from './money'
+import { booksOf, closed, lockBooks, refused, type Answer } from './ledger'
+import { parseAmount, parseRate, sumOf, valueAt, type What } from './money'
+import { checkMoves, valuesOf, type Move } from './purchases'
 import { isDay, today, type Period } from './today'
 import { accountsOf, currentEntries, isId, isVisible, resourceOf, viewableAccounts, type Account } from './visible'
 
@@ -21,6 +22,11 @@ export type LineFields = {
   position?: number | null
   /** An asset's id, the fields of a new one, or null for none. Absent when the form has no such field. */
   asset?: string | Record<string, unknown> | null
+  /**
+   * What a line on an account in another currency says: `what`, `amount`, and for a purchase `rate` and `day`; null or
+   * absent for any other line. It comes from the browser, so it may be anything; a text is what could not be read.
+   */
+  foreign?: Record<string, unknown> | string | null
 }
 export type EntryFields = {
   taxpayer: string
@@ -31,7 +37,7 @@ export type EntryFields = {
   description: string
   lines: LineFields[]
 }
-export type Saved = { ok: true; entry: string } | { ok: false; error: string }
+export type Saved = { ok: true; entry: string } | Extract<Answer, { ok: false }>
 
 /** In a period, the entries of a taxpayer that touch no account but the ones given. */
 function entriesIn(taxpayer: string, accounts: Account[], { from, to }: Period) {
@@ -89,7 +95,12 @@ export async function bookedAlready(taxpayer: string, { date, account, debit, cr
   return found ?? null
 }
 
-const mayPost = (accounts: Account[]) => filterAllowed('books.account.post', accounts, resourceOf)
+/** On an account in another currency the value of a line comes from what the account holds, so it takes viewing too. */
+async function mayPost(accounts: Account[]) {
+  const postable = await filterAllowed('books.account.post', accounts, resourceOf)
+  const viewable = new Set(await filterAllowed('books.account.view', postable, resourceOf))
+  return postable.filter((account) => !account.currency || viewable.has(account))
+}
 
 /** The accounts the signed-in user may put on an entry, archived ones included. */
 export const postableAccounts = async (taxpayer: string) => mayPost(await accountsOf(taxpayer))
@@ -131,15 +142,22 @@ async function visibleEntry(taxpayer: string, entry: string) {
 export const maySeeEntry = async (taxpayer: string, entry: string) =>
   (await can('books.entry.view', { taxpayer })) && (await visibleEntry(taxpayer, entry)) !== null
 
-const linesOf = (entry: string) =>
-  db
+async function linesOf(entry: string) {
+  const lines = await db
     .selectFrom('books_lines')
     .innerJoin('books_entry_versions', 'books_entry_versions.id', 'version_id')
     .innerJoin('books_accounts', 'books_accounts.id', 'account_id')
     .select(['version', 'account_id as account', 'code', 'name', 'debit', 'credit', 'memo', 'position', 'asset_id'])
+    .select(['currency', 'foreign_amount', sql<string | null>`trim_scale(rate)::text`.as('rate')])
+    .select(sql<string | null>`bought_on::text`.as('day'))
     .where('entry_id', '=', entry)
     .orderBy('position')
     .execute()
+  return lines.map(({ currency, foreign_amount: amount, rate, day, ...line }) => ({
+    ...line,
+    foreign: currency && amount ? { currency, amount, rate, day } : null,
+  }))
+}
 
 /** An entry with its versions, newest first, and what the signed-in user may do with it; null when they may not see it. */
 export async function entryOf(taxpayer: string, id: string) {
@@ -185,23 +203,67 @@ export async function entryOf(taxpayer: string, id: string) {
   }
 }
 
+/** What a line on an account in another currency says, read: a rate and a day only for a purchase. */
+type Foreign = { what: What; amount: string; rate: string | null; day: string | null }
+
+function foreignOf(typed: LineFields['foreign'], date: string): Foreign | null {
+  if (typeof typed !== 'object' || typed === null || Array.isArray(typed)) return null
+  if (!Object.values(typed).every((value) => typeof value === 'string')) return null
+  const { what, amount: typedAmount = '', rate: typedRate = '', day: typedDay = '' } = typed as Record<string, string>
+  const amount = parseAmount(typedAmount)
+  if (!amount) return null
+  if (what === 'moved' || what === 'out') return { what, amount, rate: null, day: null }
+  const rate = parseRate(typedRate)
+  const day = typedDay.trim() || date
+  if (what !== 'bought' || !rate || !valueAt(amount, rate) || !isDay(day) || day > date) return null
+  return { what, amount, rate, day }
+}
+
+/** The foreign money of each line, null for a line without; refused when an account and its line do not fit. */
+function readForeign({ lines, date }: EntryFields, accounts: ReadonlyMap<string, Account>) {
+  const read: (Foreign | null)[] = []
+  for (const { account, foreign } of lines) {
+    const isForeign = !!accounts.get(account)?.currency
+    const one = isForeign ? foreignOf(foreign, date) : null
+    if (!one && (isForeign || foreign)) return refused('entry.foreignInvalid')
+    read.push(one)
+  }
+  return { ok: true as const, foreign: read }
+}
+
+/** Whether a line of foreign money has its value, on its own side alone. That of a purchase is its amount at its rate. */
+function hasValue({ what, amount, rate }: Foreign, { debit, credit }: LineFields) {
+  const [own, other] = what === 'out' ? [credit, debit] : [debit, credit]
+  if (!own.trim() || other.trim()) return false
+  return what !== 'bought' || parseAmount(own) === valueAt(amount, rate!)
+}
+
 /** The checks that need nothing stored, in the order of their texts. */
-function readFields({ date, description: typed, lines }: EntryFields) {
+function readFields(fields: EntryFields, accounts: ReadonlyMap<string, Account>) {
+  const { date, description: typed, lines } = fields
   if (!isDay(date)) return refused('entry.dateInvalid')
   const description = cleanText(typed)
   if (!description || [...description].length > 500) return refused('entry.descriptionLength')
   if (lines.length < 2 || lines.length > 100) return refused('entry.lineCount')
+  const read = readForeign(fields, accounts)
+  if (!read.ok) return read
+  if (read.foreign.some((one, index) => one && !hasValue(one, lines[index]))) return refused('entry.foreignValue')
 
   const isWhole = ({ account, debit, credit }: LineFields) => account && !debit.trim() !== !credit.trim()
   if (!lines.every(isWhole)) return refused('entry.lineInvalid')
-  const read = lines.map(({ account, debit, credit, memo }) => ({
+  const typedLines = lines.map(({ account, debit, credit, memo }, index) => ({
     account_id: account,
     debit: debit.trim() ? parseAmount(debit) : '0.00',
     credit: credit.trim() ? parseAmount(credit) : '0.00',
     memo: cleanText(memo) || null,
+    foreign_amount: read.foreign[index]?.amount ?? null,
+    rate: read.foreign[index]?.rate ?? null,
+    bought_on: read.foreign[index]?.day ?? null,
   }))
-  const amounts = read.flatMap(({ debit, credit, ...rest }) => (debit && credit ? [{ debit, credit, ...rest }] : []))
-  if (amounts.length < read.length) return refused('entry.amountInvalid')
+  const amounts = typedLines.flatMap(({ debit, credit, ...rest }) =>
+    debit && credit ? [{ debit, credit, ...rest }] : []
+  )
+  if (amounts.length < typedLines.length) return refused('entry.amountInvalid')
   if (sumOf(amounts.map(({ debit }) => debit)) !== sumOf(amounts.map(({ credit }) => credit)))
     return refused('entry.unbalanced')
   if (amounts.some(({ memo }) => memo && [...memo].length > 200)) return refused('entry.memoLength')
@@ -209,7 +271,17 @@ function readFields({ date, description: typed, lines }: EntryFields) {
 }
 
 type Version = { entry: string; version: number; description: string; cancelled: boolean; saved_by: string }
-export type Line = { account_id: string; debit: string; credit: string; memo: string | null; asset_id: string | null }
+export type Line = {
+  account_id: string
+  debit: string
+  credit: string
+  memo: string | null
+  asset_id: string | null
+  /** In the currency of its account when that is not the one of the books; a rate and a day only for a purchase. */
+  foreign_amount: string | null
+  rate: string | null
+  bought_on: string | null
+}
 
 async function storeVersion(trx: Transaction<DB>, { entry, ...version }: Version, date: string, lines: Line[]) {
   const { id: version_id } = await trx
@@ -265,7 +337,9 @@ const currentOf = (trx: Transaction<DB>, entry: string) =>
 const currentLinesOf = (trx: Transaction<DB>, version: string) =>
   trx
     .selectFrom('books_lines')
-    .select(['account_id', 'debit', 'credit', 'memo', 'position', 'asset_id'])
+    .select(['account_id', 'debit', 'credit', 'memo', 'position', 'asset_id', 'foreign_amount'])
+    .select(sql<string | null>`trim_scale(rate)::text`.as('rate'))
+    .select(sql<string | null>`bought_on::text`.as('bought_on'))
     .where('version_id', '=', version)
     .orderBy('position')
     .execute()
@@ -309,13 +383,11 @@ async function readAssets({ taxpayer, lines }: EntryFields, accounts: Map<string
   return { ok: true as const, asked }
 }
 
-/** Stores a new entry, or a new version of one. A cancelled entry that is saved again counts again. */
-export async function saveEntry(fields: EntryFields): Promise<Saved> {
+/** What saving needs to know before the lock, or why the signed-in user may not save these fields. */
+async function maySave(fields: EntryFields) {
   const { taxpayer, entry } = fields
-  const user = await requireUser()
   const refusal = await closed(taxpayer)
   if (refusal) return refusal
-
   // Every permission is asked before the lock: the check uses a connection of its own.
   if (!(await can(entry === undefined ? 'books.entry.create' : 'books.entry.edit', { taxpayer })))
     return refused('denied')
@@ -327,10 +399,22 @@ export async function saveEntry(fields: EntryFields): Promise<Saved> {
   if (![...named, ...replaced].every((id) => postable.has(id))) return refused('denied')
   const assets = await readAssets(fields, postable)
   if (!assets.ok && assets.error === 'denied') return assets
+  return { ok: true as const, based, replaced, postable, named, assets }
+}
 
-  const read = readFields(fields)
+const viewableIds = async (taxpayer: string) => new Set((await viewableAccounts(taxpayer)).map(({ id }) => id))
+
+/** Stores a new entry, or a new version of one. A cancelled entry that is saved again counts again. */
+export async function saveEntry(fields: EntryFields): Promise<Saved> {
+  const { taxpayer } = fields
+  const user = await requireUser()
+  const may = await maySave(fields)
+  if (!may.ok) return may
+  const { based, replaced, postable, named, assets } = may
+  const read = readFields(fields, postable)
   if (!read.ok) return read
   if (!assets.ok) return assets
+  const viewable = await viewableIds(taxpayer)
   const { date, description } = read
 
   return db.transaction().execute(async (trx) => {
@@ -348,12 +432,17 @@ export async function saveEntry(fields: EntryFields): Promise<Saved> {
     }
     const accounts = await trx
       .selectFrom('books_accounts')
-      .select(['id', 'archived_at'])
+      .select(['id', 'archived_at', 'currency'])
       .where('id', 'in', named)
       .execute()
     if (accounts.length < new Set(named).size) return refused('denied')
     if (accounts.some(({ id, archived_at }) => archived_at && !replaced.includes(id)))
       return refused('account.archived')
+    // The currency of the books may have been corrected since, and that of the account with it.
+    if (accounts.some(({ id, currency }) => currency !== postable.get(id)!.currency))
+      return refused('entry.foreignInvalid')
+    const refusal = await checkMoves(trx, taxpayer, { entry: based?.id, date, lines: read.lines, viewable })
+    if (refusal) return refusal
 
     // Lines that hold the same new asset make it once.
     const made = new Map<string, string>()
@@ -388,6 +477,30 @@ export async function saveEntry(fields: EntryFields): Promise<Saved> {
   })
 }
 
+export type WorkedOut = { ok: true; values: (string | null)[] } | Extract<Answer, { ok: false }>
+
+/**
+ * The value of each line that is moved in or goes out, as saving would accept it now, and null for any other line. It
+ * stores nothing, and who may not save the entry is refused.
+ */
+export async function workOut(fields: EntryFields): Promise<WorkedOut> {
+  await requireUser()
+  const { taxpayer, date } = fields
+  const may = await maySave(fields)
+  if (!may.ok) return may
+  if ((await booksOf(taxpayer))?.closed) return refused('closed')
+  if (!isDay(date)) return refused('entry.dateInvalid')
+  const read = readForeign(fields, may.postable)
+  if (!read.ok) return read
+  const moves = read.foreign.map((one, index): Move | null => {
+    if (!one) return null
+    const value = one.what === 'bought' ? valueAt(one.amount, one.rate!)! : '0.00'
+    return { ...one, account: fields.lines[index].account, value }
+  })
+  const values = await valuesOf(db, taxpayer, { entry: may.based?.id, date, moves })
+  return values ? { ok: true, values } : refused('entry.foreignShort')
+}
+
 /** Stores a version that copies the current one and is marked cancelled. Cancelling twice changes nothing. */
 export async function cancelEntry(taxpayer: string, entry: string, opened: number): Promise<Saved> {
   const user = await requireUser()
@@ -398,6 +511,7 @@ export async function cancelEntry(taxpayer: string, entry: string, opened: numbe
   if (!based) return refused('denied')
   const postable = await postableIds(taxpayer)
   if (!(await accountsOn(entry, based.version)).every((id) => postable.has(id))) return refused('denied')
+  const viewable = await viewableIds(taxpayer)
 
   return db.transaction().execute(async (trx) => {
     if ((await lockBooks(trx, taxpayer)).isClosed) return refused('closed')
@@ -408,6 +522,8 @@ export async function cancelEntry(taxpayer: string, entry: string, opened: numbe
     const { description, date } = current
     const version = current.version + 1
     const lines = await currentLinesOf(trx, current.id)
+    const refusal = await checkMoves(trx, taxpayer, { entry, date, lines: null, viewable })
+    if (refusal) return refusal
     await trx.updateTable('books_entries').set({ current_version: version }).where('id', '=', entry).execute()
     await storeVersion(trx, { entry, version, description, cancelled: true, saved_by: user.id }, date, lines)
     return { ok: true, entry }

@@ -9,10 +9,14 @@ import { standardChart } from './standard-chart'
 import { settingsOf } from './today'
 import { currentEntries, mayEnter, type Reader } from './visible'
 
-/** `error` is a key of the screen text `books`, or `denied`. */
-export type Answer = { ok: true } | { ok: false; error: string }
+/** `error` is a key of the screen text `books`, or `denied`; `values` is what that text names. */
+export type Answer = { ok: true } | { ok: false; error: string; values?: Record<string, string> }
 
-export const refused = (error: string) => ({ ok: false as const, error })
+export const refused = (error: string, values?: Record<string, string>) => ({
+  ok: false as const,
+  error,
+  ...(values && { values }),
+})
 
 /** A taxpayer with its household and its books; null when the signed-in user may not open them. */
 export async function booksOf(taxpayer: string) {
@@ -126,6 +130,14 @@ export async function mayOpen(taxpayer: string) {
   )
 }
 
+export const isCurrency = (code: string) => Intl.supportedValuesOf('currency').includes(code)
+
+/**
+ * The names of the accounts that are added for the user. Fetched here for `accounts.ts` too: a second importer of
+ * `next-intl/server` there changes the load order, and the tests' mock of it then misses this file.
+ */
+export const chartNames = () => getTranslations('books.chart')
+
 /** Opens the books with the standard chart. While there is no entry, doing it again corrects the currency. */
 export async function openBooks(taxpayer: string, typed: string): Promise<Answer> {
   const user = await requireUser()
@@ -133,9 +145,9 @@ export async function openBooks(taxpayer: string, typed: string): Promise<Answer
   const books = await booksOf(taxpayer)
   if (!books) return refused('denied')
   const currency = typed.trim().toUpperCase()
-  if (!Intl.supportedValuesOf('currency').includes(currency)) return refused('open.currencyInvalid')
+  if (!isCurrency(currency)) return refused('open.currencyInvalid')
 
-  const t = await getTranslations('books.chart')
+  const t = await chartNames()
   return db.transaction().execute(async (trx) => {
     const opened = await trx
       .insertInto('books_ledgers')
@@ -147,6 +159,12 @@ export async function openBooks(taxpayer: string, typed: string): Promise<Answer
       if ((await lockBooks(trx, taxpayer)).isClosed) return refused('closed')
       if (await hasEntry(trx, taxpayer)) return refused('denied')
       await trx.updateTable('books_ledgers').set({ currency }).where('taxpayer_id', '=', taxpayer).execute()
+      await trx
+        .updateTable('books_accounts')
+        .set({ currency: null })
+        .where('taxpayer_id', '=', taxpayer)
+        .where('currency', '=', currency)
+        .execute()
       return { ok: true }
     }
     await trx
