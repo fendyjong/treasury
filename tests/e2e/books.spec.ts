@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import pg from 'pg'
 import { createUser, setUpAndSignIn } from './helpers'
 
 test.setTimeout(180_000)
@@ -217,4 +218,57 @@ test('a user who may only add accounts gets an empty form after each, and may ow
   await form.getByRole('button').click()
   await expect(theirs.getByRole('row').filter({ hasText: 'Kas Titipan' })).toContainText('Pribadi')
   await other.close()
+})
+
+test('an admin takes the private account of a switched-off user, opens it, and the household is told', async ({
+  page,
+}) => {
+  const admin = await createUser()
+  const gone = await createUser({ household: admin.household, role: 'reader' })
+  await setUpAndSignIn(page, admin)
+  await page.goto('/households')
+  const add = page.getByRole('form', { name: 'Tambah wajib pajak' })
+  await add.getByLabel('Nama').fill('Toko Contoh')
+  await add.getByRole('button').click()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Orang pribadi' })).toContainText('Toko Contoh')
+  await page.goto('/books')
+  await page.getByRole('link', { name: 'Toko Contoh' }).click()
+  await page.getByRole('button', { name: 'Buka', exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Daftar akun' })).toBeVisible()
+
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL })
+  await client.connect()
+  try {
+    await client.query(
+      `insert into books_accounts (taxpayer_id, code, name, type, flow, is_cash, owner_user_id, private)
+       select taxpayers.id, '1900', 'Kas Titipan', 'asset', 'operating', true, users.id, true
+       from taxpayers join users using (household_id) where username = $1`,
+      [gone.username]
+    )
+    await client.query('update users set switched_off_at = now() where username = $1', [gone.username])
+  } finally {
+    await client.end()
+  }
+
+  await page.getByRole('link', { name: 'Daftar akun' }).click()
+  const row = page.getByRole('row').filter({ hasText: 'Kas Titipan' })
+  const form = page.getByRole('form', { name: '1900 Kas Titipan' })
+  await expect(page.getByText(`Pemilik: ${gone.username}`)).toBeVisible()
+  await expect(row).toHaveCount(0)
+  const to = form.getByLabel('Pemilik baru')
+  await expect(to).toHaveValue('')
+  // Without a choice the browser does not send it.
+  await form.getByRole('button', { name: 'Berikan' }).click()
+  await expect(form).toBeVisible()
+  await to.selectOption({ label: admin.username })
+  await form.getByRole('button', { name: 'Berikan' }).click()
+  await expect(form).toHaveCount(0)
+  await expect(page.getByText('Akun tanpa pemilik aktif')).toHaveCount(0)
+  await expect(row).toContainText('Pribadi')
+
+  await row.getByRole('link', { name: 'Kas Titipan' }).click()
+  await expect(page).toHaveURL(/\/accounts\/[0-9a-f-]{36}$/)
+  await expect(page.getByRole('form', { name: 'Pribadi' }).getByRole('checkbox')).toBeChecked()
+  const told = `${admin.username} memberikan akun kas atau bank milik ${gone.username} kepada ${admin.username} pada `
+  await expect(page.getByRole('link', { name: told })).toHaveAttribute('href', '/books')
 })

@@ -302,9 +302,9 @@ export async function giveAccount(taxpayer: string, id: string, to: string): Pro
   return underLock(taxpayer, async (trx) => {
     const from = (await accountsOf(taxpayer, trx)).find((account) => account.id === id)?.owner_user_id
     if (!from) return refused('denied')
-    // Of the admin's household, because the books may have moved away with their keeper meanwhile. Until the commit they are
-    // neither switched off nor moved. The old owner's row is not locked: a switch-off locks along the chain of successors,
-    // and the two could wait for each other.
+    // Of the admin's household, because the books may have moved away with their keeper meanwhile. Until the commit the
+    // new owner is neither switched off nor moved. The old owner's row is not locked: a switch-off locks along the
+    // chain of successors, and the two could wait for each other.
     const able = await ableUsers(trx, user.householdId).select('id').where('id', '=', to).forShare().executeTakeFirst()
     if (!able) return refused('denied')
     const { numUpdatedRows } = await trx

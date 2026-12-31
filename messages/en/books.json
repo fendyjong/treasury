@@ -80,7 +80,14 @@
     "balance": "Balance",
     "codeTaken": "The code is already used.",
     "invalid": "The code or the name is not valid.",
-    "carried": "This account took over a balance when books closed, so it is not made private. Open a new account for a private one."
+    "carried": "This account took over a balance when books closed, so it is not made private. Open a new account for a private one.",
+    "give": {
+      "title": "Accounts without an active owner",
+      "hint": "The owner of these accounts is switched off. Give each to another user of this household. A private account stays private. Access given on any of these accounts ends. Everybody in the household is told.",
+      "owner": "Owner: {name}",
+      "to": "New owner",
+      "submit": "Give"
+    }
   },
   "account": {
     "archived": "An archived account cannot be used."
