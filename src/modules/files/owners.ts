@@ -10,8 +10,9 @@ export type FileOwner = {
   /** Whether the signed-in user may change the record. False for a record that does not exist. */
   mayChange(recordId: string): Promise<boolean>
   /**
-   * For a kind of record that can pass into other books: the taxpayer whose books it is in. With a transaction it is read
-   * there, and the record cannot pass before the transaction ends.
+   * For a kind of record whose files stay as they are once it passes into other books or its books close: the taxpayer
+   * whose books it is in, or null when they are closed. With a transaction it is read there, and neither can happen
+   * before the transaction ends.
    */
   booksOf?(recordId: string, trx?: Transaction<DB>): Promise<string | null>
 }

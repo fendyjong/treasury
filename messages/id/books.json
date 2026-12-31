@@ -1,6 +1,18 @@
 {
   "title": "Pembukuan",
   "notOpened": "Pembukuan belum dibuka.",
+  "closed": "Pembukuan ini sudah ditutup. Tidak ada lagi yang dicatat di dalamnya.",
+  "closedInto": "Pembukuan ini ditutup pada {date} dan dipindahkan ke pembukuan <books>{name}</books>.",
+  "carriedOut": "Ditutup dan dipindahkan ke pembukuan lain",
+  "carriedIn": "Dipindahkan dari pembukuan {name}",
+  "closing": {
+    "day": "Pembukuan hanya ditutup pada 31 Desember yang sudah lewat.",
+    "currency": "Mata uang kedua pembukuan berbeda.",
+    "later": "Ada jurnal, atau aset yang berpindah pembukuan, setelah hari itu. Pindahkan atau batalkan jurnalnya, catat di pembukuan yang lain, atau pilih tahun yang lebih baru.",
+    "private": "Akun pribadi masih memiliki saldo. Pemiliknya membuka akun itu untuk yang lain, atau mengosongkannya dengan jurnal bertanggal paling lambat hari terakhir tahun itu.",
+    "equity": "Pembukuan lama tidak memiliki akun modal untuk hasil berjalan.",
+    "picked": "Pilih akun yang sejenis di pembukuan baru untuk setiap saldo. Akun itu tidak boleh diarsipkan atau pribadi."
+  },
   "open": {
     "title": "Buka pembukuan",
     "currency": "Mata uang",
@@ -47,7 +59,8 @@
     "amountInvalid": "Jumlah tidak sah. Ketik tanpa pemisah ribuan dan paling banyak dua desimal, misalnya 1500000 atau 1500000,50.",
     "unbalanced": "Debit dan kredit tidak sama.",
     "stale": "Jurnal ini sudah diubah orang lain. Muat ulang halaman.",
-    "assetInvalid": "Isian aset tidak sah, atau akun ini tidak dapat memiliki aset."
+    "assetInvalid": "Isian aset tidak sah, atau akun ini tidak dapat memiliki aset.",
+    "carried": "Jurnal ini dibuat saat pembukuan ditutup dan tidak pernah diubah atau dibatalkan. Perbaiki kesalahan dengan jurnal biasa."
   },
   "save": "Simpan",
   "accounts": {
@@ -66,7 +79,8 @@
     "archived": "Diarsipkan",
     "balance": "Saldo",
     "codeTaken": "Kode sudah dipakai.",
-    "invalid": "Kode atau nama tidak sah."
+    "invalid": "Kode atau nama tidak sah.",
+    "carried": "Akun ini menerima saldo saat pembukuan ditutup, jadi tidak dijadikan pribadi. Buka akun baru untuk akun pribadi."
   },
   "account": {
     "archived": "Akun yang diarsipkan tidak dapat dipakai."

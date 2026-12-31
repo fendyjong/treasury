@@ -7,7 +7,7 @@ import { getTranslations } from 'next-intl/server'
 import 'server-only'
 import { standardChart } from './standard-chart'
 import { settingsOf } from './today'
-import { currentEntries, mayEnter } from './visible'
+import { currentEntries, mayEnter, type Reader } from './visible'
 
 /** `error` is a key of the screen text `books`, or `denied`. */
 export type Answer = { ok: true } | { ok: false; error: string }
@@ -22,14 +22,22 @@ export async function booksOf(taxpayer: string) {
     .innerJoin('households', 'households.id', 'taxpayers.household_id')
     .leftJoin('books_ledgers', 'books_ledgers.taxpayer_id', 'taxpayers.id')
     .innerJoin('users as keeper', 'keeper.id', 'taxpayers.keeper_user_id')
+    .leftJoin('taxpayers as into', 'into.id', 'books_ledgers.carried_into')
     .select(['taxpayers.id', 'taxpayers.name', 'households.name as household', 'country'])
     .select(['taxpayers.kind', 'taxpayers.is_self'])
     // Null while the books are not open.
     .select(['currency', 'keeper.id as keeperId', 'keeper.display_name as keeperName'])
+    .select(['into.id as intoId', 'into.name as intoName', sql<string | null>`closed_on::text`.as('closedOn')])
     .where('taxpayers.id', '=', taxpayer)
     .executeTakeFirstOrThrow()
-  const { zone, currency: suggestedCurrency } = settingsOf(found.country)
-  return { ...found, zone, suggestedCurrency }
+  const { closedOn, intoId, intoName, ...rest } = found
+  const { zone, currency: suggestedCurrency } = settingsOf(rest.country)
+  /** The last day of closed books and whose books they went into; null while they are open. */
+  const closed =
+    closedOn && intoId && intoName
+      ? { on: closedOn, into: { id: intoId, name: intoName, mayEnter: await mayEnter(intoId) } }
+      : null
+  return { ...rest, zone, suggestedCurrency, closed }
 }
 
 /** The year of the earliest entry, YYYY, a cancelled or hidden one too; null without entries or access. */
@@ -83,20 +91,39 @@ export async function closed(taxpayer: string) {
 }
 
 /**
- * Locks the books of a taxpayer until the transaction ends. Whoever holds the lock uses the transaction alone: the
- * permission check has a connection of its own, and waiting for one while others wait for the lock never ends.
+ * Locks the books of a taxpayer until the transaction ends, and says whether they are closed: whoever changes entries or
+ * accounts looks at it before writing. Whoever holds the lock uses the transaction alone: the permission check has a
+ * connection of its own, and waiting for one while others wait for the lock never ends. It is a lock for no key update:
+ * with a full one, the removal of a user who opened the books and an entry stored under that user would wait for each
+ * other.
  */
 export async function lockBooks(trx: Transaction<DB>, taxpayer: string) {
-  await trx.selectFrom('books_ledgers').select('id').where('taxpayer_id', '=', taxpayer).forUpdate().executeTakeFirst()
+  const books = await trx
+    .selectFrom('books_ledgers')
+    .select('closed_on')
+    .where('taxpayer_id', '=', taxpayer)
+    .forNoKeyUpdate()
+    .executeTakeFirst()
+  return { isClosed: !!books?.closed_on }
 }
 
-const hasEntry = async (on: Pick<Transaction<DB>, 'selectFrom'>, taxpayer: string) =>
+const hasEntry = async (on: Reader, taxpayer: string) =>
   (await on.selectFrom('books_entries').select('id').where('taxpayer_id', '=', taxpayer).executeTakeFirst()) !==
   undefined
 
+const isClosed = async (taxpayer: string) =>
+  (await db
+    .selectFrom('books_ledgers')
+    .select('id')
+    .where('taxpayer_id', '=', taxpayer)
+    .where('closed_on', 'is not', null)
+    .executeTakeFirst()) !== undefined
+
 /** Whether the signed-in user may open the books, or correct their currency while there is no entry. */
 export async function mayOpen(taxpayer: string) {
-  return (await can('books.ledger.open', { taxpayer })) && !(await hasEntry(db, taxpayer))
+  return (
+    (await can('books.ledger.open', { taxpayer })) && !(await hasEntry(db, taxpayer)) && !(await isClosed(taxpayer))
+  )
 }
 
 /** Opens the books with the standard chart. While there is no entry, doing it again corrects the currency. */
@@ -117,7 +144,7 @@ export async function openBooks(taxpayer: string, typed: string): Promise<Answer
       .returning('id')
       .executeTakeFirst()
     if (!opened) {
-      await lockBooks(trx, taxpayer)
+      if ((await lockBooks(trx, taxpayer)).isClosed) return refused('closed')
       if (await hasEntry(trx, taxpayer)) return refused('denied')
       await trx.updateTable('books_ledgers').set({ currency }).where('taxpayer_id', '=', taxpayer).execute()
       return { ok: true }

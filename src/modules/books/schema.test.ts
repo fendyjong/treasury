@@ -1,4 +1,5 @@
 import { db } from '@/db/client'
+import { addTaxpayerOf } from '@/modules/access/test-support'
 import { sql } from 'kysely'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { addPrivateCash, enter, openBooksOfKeeper } from './test-support'
@@ -9,9 +10,10 @@ vi.mock('next-intl/server', () => import('./test-support'))
 
 let taxpayer: string
 let keeper: string
+let household: string
 
 beforeEach(async () => {
-  ;({ taxpayer, keeper } = await openBooksOfKeeper())
+  ;({ taxpayer, keeper, household } = await openBooksOfKeeper())
 })
 
 test.each([
@@ -57,4 +59,17 @@ test('only an asset is cash, only cash has an owner, and only cash is private', 
   await expect(add({ owner_user_id: keeper })).rejects.toThrow('cash_has_owner')
   await expect(add({ private: true })).rejects.toThrow('private_is_cash')
   await expect(add({ code: '1000' })).rejects.toThrow('code_once')
+})
+
+test('closed books have a 31 December and the books of another taxpayer, or neither', async () => {
+  const into = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  const close = (closed_on: string | null, carried_into: string | null) =>
+    db.updateTable('books_ledgers').set({ closed_on, carried_into }).where('taxpayer_id', '=', taxpayer).execute()
+  await expect(close('2025-12-31', null)).rejects.toThrow('closed_into')
+  await expect(close(null, into)).rejects.toThrow('closed_into')
+  await expect(close('2025-12-30', into)).rejects.toThrow('closed_at_year_end')
+  await expect(close('2025-10-31', into)).rejects.toThrow('closed_at_year_end')
+  await expect(close('2025-12-31', taxpayer)).rejects.toThrow('into_another')
+  await close('2025-12-31', into)
+  await close(null, null)
 })

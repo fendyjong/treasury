@@ -3,7 +3,15 @@ import { loadMessages } from '@/i18n/messages'
 import { addGrant, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
 import { cancelEntry } from '@/modules/books/entries'
 import { openBooks } from '@/modules/books/ledger'
-import { accountId, addPrivateCash, enter, openBooksOfKeeper } from '@/modules/books/test-support'
+import {
+  accountId,
+  addPrivateCash,
+  carry,
+  closeIntoOther,
+  enter,
+  openBooksOfKeeper,
+  openSecond,
+} from '@/modules/books/test-support'
 import { NextIntlClientProvider } from 'next-intl'
 import { randomUUID } from 'node:crypto'
 import { prerenderToNodeStream } from 'react-dom/static'
@@ -335,4 +343,43 @@ test('both notes say how many entries the figures leave out', async () => {
   expect(now).toBeGreaterThan(before)
   expect(html).not.toContain('IDR 9.00')
   expect(html).not.toContain('Kas Siti')
+})
+
+test('for somebody whose own books are closed the page starts with the ones they went into', async () => {
+  await db.updateTable('taxpayers').set({ is_self: true }).where('id', '=', taxpayer).execute()
+  await openSecond(keeper, household, 'Aneka Contoh')
+  await move('2025-01-10', '1000', '3000', 100)
+  const into = await closeIntoOther(taxpayer, household, keeper)
+  const html = await home()
+  expect(chosen(html, 'taxpayer')).toBe('Warung Contoh')
+  expect(html).not.toContain('These books closed')
+  expect(block(html, 'Quick links')).toContain('Add a journal entry Add an asset')
+  // The money stands there once: 100 now, and last year's was in the old books.
+  expect(block(html, 'Cash and bank balances')).toContain('1000 Cash IDR 100.00 IDR 0.00')
+
+  const old = await home({ taxpayer })
+  expect(chosen(old, 'taxpayer')).toBe('Toko Contoh')
+  expect(old).toContain('These books closed on 2025-12-31 and were carried into the books of <a')
+  expect(old).toMatch(new RegExp(`href="/books/${into}"[^>]*>Warung Contoh</a>`))
+  expect(old).not.toContain('Add a journal entry')
+  expect(old).not.toContain('Add an asset')
+  expect(old).toContain('Add a document')
+  expect(block(old, 'Cash and bank balances')).toContain('1000 Cash IDR 0.00 IDR 100.00')
+})
+
+test('it goes on through books that closed too, and stops at the last ones the user may open', async () => {
+  vi.setSystemTime(new Date('2027-03-14T18:00:00Z'))
+  await db.updateTable('taxpayers').set({ is_self: true }).where('id', '=', taxpayer).execute()
+  const into = await closeIntoOther(taxpayer, household, keeper)
+  const last = await openSecond(keeper, household, 'Kios Contoh')
+  expect(await carry(into, last, keeper, { day: '2026-12-31' })).toEqual({ ok: true })
+  expect(chosen(await home(), 'taxpayer')).toBe('Kios Contoh')
+
+  // The books belong to other people now, and the person keeps only their own.
+  const away = await addUser(elsewhere)
+  await db.updateTable('taxpayers').set({ keeper_user_id: away }).where('id', '=', taxpayer).execute()
+  await signInAs(away)
+  const html = await home()
+  expect(html).toContain('These books closed on 2025-12-31 and were carried into the books of Warung Contoh.')
+  expect(html).not.toContain(into)
 })

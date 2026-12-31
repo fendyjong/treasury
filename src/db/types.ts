@@ -157,6 +157,7 @@ export interface BooksAccounts {
 }
 
 export interface BooksEntries {
+  carried: Generated<boolean>
   created_at: Generated<Timestamp>
   created_by: string
   current_version: number
@@ -177,6 +178,8 @@ export interface BooksEntryVersions {
 }
 
 export interface BooksLedgers {
+  carried_into: string | null
+  closed_on: Timestamp | null
   created_at: Generated<Timestamp>
   currency: string
   id: Generated<string>

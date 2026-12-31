@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { addAccount } from './accounts'
 import { cancelEntry, saveEntry } from './entries'
-import { booksOf, booksToEnter, openBooks } from './ledger'
+import { booksOf, booksToEnter, lockBooks, mayOpen, openBooks } from './ledger'
 import { addPrivateCash, enter } from './test-support'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
@@ -192,4 +192,47 @@ test('lists the taxpayers the user keeps in another household, with books open o
   // The cash accounts stay with the keeper before.
   await db.updateTable('taxpayers').set({ keeper_user_id: away }).where('id', 'in', [taxpayer, closed]).execute()
   expect(await names()).toEqual(['Toko Contoh', 'Warung Contoh'])
+})
+
+/** Closes books in the table alone: nothing is carried. */
+const closeRow = (carried_into: string) =>
+  db
+    .updateTable('books_ledgers')
+    .set({ closed_on: '2025-12-31', carried_into })
+    .where('taxpayer_id', '=', taxpayer)
+    .execute()
+
+test('closed books say when they closed and into whose, and whether the user may open those', async () => {
+  const into = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  await openBooks(taxpayer, 'IDR')
+  expect(await booksOf(taxpayer)).toMatchObject({ closed: null })
+  await closeRow(into)
+  const closed = (mayEnter: boolean) => ({
+    closed: { on: '2025-12-31', into: { id: into, name: 'Warung Contoh', mayEnter } },
+  })
+  expect(await booksOf(taxpayer)).toMatchObject(closed(true))
+  await give(['access.taxpayer.view'])
+  await signInAs(member)
+  expect(await booksOf(taxpayer)).toMatchObject(closed(false))
+})
+
+test('closed books without an entry are not opened again, and their currency stays', async () => {
+  const into = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  await openBooks(taxpayer, 'IDR')
+  expect(await mayOpen(taxpayer)).toBe(true)
+  await closeRow(into)
+  expect(await mayOpen(taxpayer)).toBe(false)
+  expect(await openBooks(taxpayer, 'AUD')).toEqual(refused('closed'))
+  expect(await ledgers()).toMatchObject([{ currency: 'IDR' }])
+})
+
+test('the lock says whether the books are closed', async () => {
+  const into = await addTaxpayerOf(keeper, household, 'Warung Contoh')
+  const answer = (of = taxpayer) => db.transaction().execute((trx) => lockBooks(trx, of))
+  expect(await answer()).toEqual({ isClosed: false })
+  await openBooks(taxpayer, 'IDR')
+  expect(await answer()).toEqual({ isClosed: false })
+  await closeRow(into)
+  expect(await answer()).toEqual({ isClosed: true })
+  expect(await answer(into)).toEqual({ isClosed: false })
 })
