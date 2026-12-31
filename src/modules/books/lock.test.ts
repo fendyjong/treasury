@@ -3,6 +3,7 @@ import { Kysely, PostgresDialect, sql, type Transaction } from 'kysely'
 import { Pool } from 'pg'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { addAccount, giveAccount, removeAccount } from './accounts'
+import { agreeToCombining, endCombining, proposeCombining } from './combining'
 import { cancelEntry, saveEntry } from './entries'
 import { lockBooks, openBooks } from './ledger'
 import {
@@ -294,4 +295,22 @@ test('a keeper who moves away with the books meanwhile is not given an account i
   const left = await db.selectFrom('books_accounts').select('owner_user_id').where('id', '=', id).execute()
   expect(left).toEqual([{ owner_user_id: gone }])
   expect(await db.selectFrom('access_grants').select('id').execute()).toHaveLength(1)
+})
+
+test('nothing of combining asks for another connection while the books are locked', async () => {
+  const other = await openSecond(keeper, household)
+  await enterForeign(taxpayer, '2025-03-01', [['1000', 5], ['4000', -5]]) // prettier-ignore
+  await db.updateTable('users').set({ password_hash: 'set' }).where('id', '=', keeper).execute()
+  const accounts = new Map([[await accountId(taxpayer, '1000'), await accountId(other, '1000')]])
+  const picks = { to: other, from: taxpayer, year: '2025', accounts, result: await accountId(other, '3000') }
+  const proposals = await Promise.all([1, 2, 3].map(() => proposeCombining(picks)))
+  expect(proposals.every(({ ok }) => ok)).toBe(true)
+  const { id } = await db
+    .selectFrom('books_combinings')
+    .select('id')
+    .where('ended_as', 'is', null)
+    .executeTakeFirstOrThrow()
+  const answers = await Promise.all([1, 2, 3].map(() => agreeToCombining(id)))
+  expect(answers.filter(({ ok }) => ok)).toHaveLength(1)
+  expect(await endCombining(id)).toEqual({ ok: false, error: 'combine.over' })
 })

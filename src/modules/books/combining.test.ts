@@ -1,6 +1,7 @@
 import { db } from '@/db/client'
 import {
   addAbleUser,
+  addHousehold,
   addTaxpayerOf,
   addUser,
   connectionsWait,
@@ -11,9 +12,30 @@ import { makeAsset } from '@/modules/assets/test-support'
 import { sql } from 'kysely'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { combinable, proposeCombining, toPick } from './combining'
+import { storedAccount } from './accounts'
+import {
+  agreeToCombining,
+  combinable,
+  combiningOf,
+  combiningOn,
+  combiningsWaiting,
+  endCombining,
+  proposeCombining,
+  toPick,
+} from './combining'
 import { openBooks } from './ledger'
-import { accountId, carry, enter, openBooksOfKeeper, openSecond } from './test-support'
+import { heldOn } from './purchases'
+import {
+  accountId,
+  addForeignCash,
+  buy,
+  carry,
+  enter,
+  enterForeign,
+  openBooksOfKeeper,
+  openSecond,
+  out,
+} from './test-support'
 
 vi.mock('next/headers', () => import('@/modules/access/test-support'))
 vi.mock('next/navigation', () => import('@/modules/access/test-support'))
@@ -294,4 +316,492 @@ test('a household that changes while the proposal waits for the books is seen un
   })
   expect(await waiting).toEqual(denied)
   expect(await combinings()).toEqual([])
+})
+
+/** Signs somebody in and answers for them. */
+const as = async <T>(user: string, step: () => Promise<T>) => {
+  await signInAs(user)
+  return step()
+}
+const ok = { ok: true }
+/** A proposal of the keeper of the books that go on. */
+async function proposed() {
+  const answer = await as(citra, propose)
+  if (!answer.ok) throw new Error(answer.error)
+  return answer.id
+}
+const agreeAs = (user: string, id: string) => as(user, () => agreeToCombining(id))
+const lookAs = (user: string, id: string) => as(user, () => combiningOf(id))
+const setUser = (id: string, values: object) => db.updateTable('users').set(values).where('id', '=', id).execute()
+const keep = (taxpayer: string, keeper_user_id: string) =>
+  db.updateTable('taxpayers').set({ keeper_user_id }).where('id', '=', taxpayer).execute()
+const closedInto = async (taxpayer = old) =>
+  (
+    await db
+      .selectFrom('books_ledgers')
+      .select('carried_into')
+      .where('taxpayer_id', '=', taxpayer)
+      .executeTakeFirstOrThrow()
+  ).carried_into
+const carriedEntries = () =>
+  db.selectFrom('books_entries').select(['taxpayer_id', 'created_by']).where('carried', '=', true).execute()
+const stateOf = async (id: string) => {
+  const { ended_as, ended_by, agreed_by } = (await combinings()).find((one) => one.id === id)!
+  return { ended_as, ended_by, agreed_by }
+}
+
+test('three people: the closing keeper agrees first, and with the last agreement the books close', async () => {
+  const id = await proposed()
+  const before = await everything()
+  for (const user of [citra, ani]) expect(await agreeAs(user, id)).toEqual(refused('combine.first'))
+  expect(await everything()).toBe(before)
+
+  expect(await agreeAs(budi, id)).toEqual(ok)
+  expect(await agreeAs(citra, id)).toEqual(ok)
+  // Once more changes nothing.
+  expect(await agreeAs(citra, id)).toEqual(ok)
+  expect(await stateOf(id)).toEqual({ ended_as: null, ended_by: null, agreed_by: [budi, citra] })
+  expect(await closedInto()).toBeNull()
+
+  expect(await agreeAs(ani, id)).toEqual(ok)
+  expect(await stateOf(id)).toEqual({ ended_as: 'done', ended_by: ani, agreed_by: [budi, citra, ani] })
+  expect(await closedInto()).toBe(next)
+  expect(await carriedEntries()).toEqual(expect.arrayContaining([old, next].map((taxpayer_id) => ({ taxpayer_id, created_by: ani })))) // prettier-ignore
+  const detail = { from: old, to: next, day: '2025-12-31', combining: id }
+  expect((await events()).slice(-5)).toEqual([
+    { kind: 'combining_proposed', actor: citra, detail },
+    { kind: 'combining_agreed', actor: budi, detail },
+    { kind: 'combining_agreed', actor: citra, detail },
+    { kind: 'combining_agreed', actor: ani, detail },
+    { kind: 'books_combined', actor: ani, detail },
+  ])
+  expect(await agreeAs(ani, id)).toEqual(refused('combine.over'))
+  expect(await as(ani, () => endCombining(id))).toEqual(refused('combine.over'))
+})
+
+test('one person who keeps both books and is an admin agrees once', async () => {
+  await setUser(citra, { role: 'admin' })
+  await keep(old, citra)
+  const id = await proposed()
+  expect(await lookAs(citra, id)).toMatchObject({ details: { canAgree: true, result: { amount: '111222.33' } } })
+  expect(await closedInto()).toBeNull()
+  expect(await agreeAs(citra, id)).toEqual(ok)
+  expect(await closedInto()).toBe(next)
+})
+
+test('one person with two roles agrees once for both', async () => {
+  // Both keepers in one, and the admin is somebody else.
+  await keep(old, citra)
+  let id = await proposed()
+  expect(await agreeAs(citra, id)).toEqual(ok)
+  expect(await closedInto()).toBeNull()
+  // The keeper of the closing books as an admin: only the other keeper is missing.
+  await keep(old, budi)
+  await setUser(budi, { role: 'admin' })
+  id = await proposed()
+  expect(await agreeAs(budi, id)).toEqual(ok)
+  expect(await closedInto()).toBeNull()
+  expect(await agreeAs(citra, id)).toEqual(ok)
+  expect(await closedInto()).toBe(next)
+})
+
+test('the keeper of the books that go on as an admin still waits for the other keeper', async () => {
+  await setUser(citra, { role: 'admin' })
+  const id = await proposed()
+  expect(await agreeAs(citra, id)).toEqual(refused('combine.first'))
+  expect(await agreeAs(budi, id)).toEqual(ok)
+  expect(await agreeAs(citra, id)).toEqual(ok)
+  expect(await closedInto()).toBe(next)
+})
+
+test('an admin stands in for a closing keeper who is switched off, and goes first', async () => {
+  await setUser(budi, { switched_off_at: new Date() })
+  const id = await proposed()
+  expect(await agreeAs(citra, id)).toEqual(refused('combine.first'))
+  expect((await lookAs(citra, id))!.details).toMatchObject({ canAgree: false, people: { closing: null } })
+  expect(JSON.stringify(await lookAs(citra, id))).not.toMatch(FIGURES)
+  expect((await lookAs(ani, id))!.details).toMatchObject({ canAgree: true, result: { amount: '111222.33' } })
+  expect(await agreeAs(ani, id)).toEqual(ok)
+  expect(await closedInto()).toBeNull()
+  expect(await agreeAs(citra, id)).toEqual(ok)
+  expect(await closedInto()).toBe(next)
+})
+
+test('the agreement of an admin stands in only while the keeper is switched off', async () => {
+  await setUser(budi, { switched_off_at: new Date() })
+  const id = await proposed()
+  expect(await agreeAs(ani, id)).toEqual(ok)
+  await setUser(budi, { switched_off_at: null })
+  expect(await agreeAs(citra, id)).toEqual(refused('combine.first'))
+  expect(JSON.stringify(await lookAs(citra, id))).not.toMatch(FIGURES)
+  expect(await agreeAs(budi, id)).toEqual(ok)
+  expect(await agreeAs(citra, id)).toEqual(ok)
+  expect(await closedInto()).toBe(next)
+})
+
+test('an admin agrees for a keeper of the books that go on who was switched off after proposing', async () => {
+  const id = await proposed()
+  await setUser(citra, { switched_off_at: new Date() })
+  expect(await agreeAs(budi, id)).toEqual(ok)
+  expect(await agreeAs(ani, id)).toEqual(ok)
+  expect(await closedInto()).toBe(next)
+})
+
+test('an agreement counts only while its giver has the role, and a change can leave the closing to a press', async () => {
+  const id = await proposed()
+  await agreeAs(budi, id)
+  await setUser(citra, { role: 'admin' })
+  await agreeAs(ani, id)
+  // Citra is still missing; when Budi keeps those books too, everybody needed has agreed.
+  await keep(next, budi)
+  expect(await closedInto()).toBeNull()
+  expect((await lookAs(ani, id))!.details).toMatchObject({ canAgree: true })
+  expect(await as(ani, combiningsWaiting)).toEqual([{ id, from: 'Toko Contoh', to: 'Warung Contoh' }])
+  // An admin whose role went counts no more.
+  await setUser(ani, { role: 'manager' })
+  expect((await lookAs(budi, id))!.details).toMatchObject({ canAgree: false })
+  expect(await agreeAs(ani, id)).toEqual(denied)
+  expect(await agreeAs(budi, id)).toEqual(ok)
+  expect(await closedInto()).toBeNull()
+  await setUser(ani, { role: 'admin' })
+  expect(await agreeAs(budi, id)).toEqual(ok)
+  expect(await closedInto()).toBe(next)
+})
+
+test('an admin who comes after both keepers have agreed confirms in the place of the one who went', async () => {
+  const id = await proposed()
+  await agreeAs(budi, id)
+  await agreeAs(citra, id)
+  const joko = await addAbleUser(household, { display_name: 'Joko Contoh' })
+  await setUser(ani, { role: 'manager' })
+  expect(await agreeAs(ani, id)).toEqual(denied)
+  expect(await as(joko, combiningsWaiting)).toEqual([{ id, from: 'Toko Contoh', to: 'Warung Contoh' }])
+  expect(await agreeAs(joko, id)).toEqual(ok)
+  expect(await closedInto()).toBe(next)
+})
+
+test('whoever has no role learns nothing and changes nothing', async () => {
+  const id = await proposed()
+  await agreeAs(budi, id)
+  const elsewhere = await addHousehold()
+  const nobodies = [
+    await addAbleUser(household, { role: 'manager' }),
+    await addAbleUser(household, { role: 'reader' }),
+    await addAbleUser(elsewhere),
+    await addAbleUser(elsewhere, { server_admin: true }),
+  ]
+  const before = await combinings()
+  for (const user of nobodies) {
+    await signInAs(user)
+    expect(await combiningOf(id)).toBeNull()
+    expect(await combiningOn(old)).toBeNull()
+    expect(await combiningOn(next)).toBeNull()
+    expect(await combiningsWaiting()).toEqual([])
+    expect(await agreeToCombining(id)).toEqual(denied)
+    expect(await endCombining(id)).toEqual(denied)
+  }
+  await signInAs(ani)
+  for (const none of ['', 'x', id.toUpperCase(), randomUUID()]) {
+    expect(await combiningOf(none)).toBeNull()
+    expect(await agreeToCombining(none)).toEqual(denied)
+    expect(await endCombining(none)).toEqual(denied)
+  }
+  const steps: ((id: string) => Promise<unknown>)[] = [
+    combiningOf,
+    agreeToCombining,
+    endCombining,
+    combiningOn,
+    combiningsWaiting,
+  ]
+  // Switched off with a session left, and signed out.
+  await setUser(ani, { switched_off_at: new Date() })
+  for (const step of steps) await expect(step(id)).rejects.toThrow('redirect to /sign-in')
+  newBrowser()
+  for (const step of steps) await expect(step(id)).rejects.toThrow('redirect to /sign-in')
+  expect(await combinings()).toEqual(before)
+})
+
+test('the amounts are in no answer for the others until the closing keeper has agreed', async () => {
+  await makeAsset(old, budi)
+  const id = await proposed()
+  const cash = { code: '1000', name: 'Cash', type: 'asset', is_cash: true, flow: 'operating', tax_line: null, currency: null } // prettier-ignore
+  const equity = { ...cash, code: '3000', name: 'Equity', type: 'equity', is_cash: false, flow: 'financing' }
+  const common = {
+    id,
+    from: 'Toko Contoh',
+    to: 'Warung Contoh',
+    day: '2025-12-31',
+    endedAs: null,
+    endedOn: null,
+    endedBy: null,
+  }
+  const details = {
+    country: 'ID',
+    currency: 'IDR',
+    changed: false,
+    canAgree: false,
+    hasAmounts: false,
+    lines: [
+      { old: cash, into: cash },
+      { old: equity, into: equity },
+    ],
+    result: { into: equity },
+    assets: null,
+    people: {
+      closing: { name: 'Budi Contoh', agreed: false },
+      staying: { name: 'Citra Contoh', agreed: false },
+      admins: { names: ['Ani Contoh'], agreed: false },
+    },
+  }
+  for (const user of [citra, ani]) {
+    expect(await lookAs(user, id)).toEqual({ ...common, details })
+    expect(JSON.stringify([await combiningOn(old), await combiningOn(next), await combiningsWaiting()])).not.toMatch(FIGURES) // prettier-ignore
+  }
+  const withAmounts = {
+    ...details,
+    hasAmounts: true,
+    lines: [
+      { old: cash, into: cash, amount: '7765543.42' },
+      { old: equity, into: equity, amount: '7654321.09' },
+    ],
+    result: { into: equity, amount: '111222.33' },
+    assets: 1,
+  }
+  expect(await lookAs(budi, id)).toEqual({ ...common, details: { ...withAmounts, canAgree: true } })
+  await agreeAs(budi, id)
+  const people = { ...details.people, closing: { name: 'Budi Contoh', agreed: true } }
+  for (const user of [citra, ani])
+    expect(await lookAs(user, id)).toEqual({ ...common, details: { ...withAmounts, canAgree: true, people } })
+  // They stay after the closing.
+  await agreeAs(citra, id)
+  await agreeAs(ani, id)
+  expect(await lookAs(citra, id)).toMatchObject({ endedAs: 'done', endedBy: 'Ani Contoh', details: { lines: withAmounts.lines, canAgree: false, changed: false } }) // prettier-ignore
+})
+
+test('a proposer who has no role any more sees the title, may end it, and gets nothing of the books', async () => {
+  const id = await proposed()
+  await agreeAs(budi, id)
+  await keep(next, ani)
+  const seen = await lookAs(citra, id)
+  expect(seen).toMatchObject({ from: 'Toko Contoh', to: 'Warung Contoh', details: null })
+  expect(JSON.stringify(seen)).not.toMatch(FIGURES)
+  expect(await combiningsWaiting()).toEqual([])
+  expect(await agreeToCombining(id)).toEqual(denied)
+  expect(await endCombining(id)).toEqual(ok)
+  expect(await stateOf(id)).toMatchObject({ ended_as: 'refused', ended_by: citra })
+})
+
+test('when one of the two moves to another household only the proposer is left, to end it', async () => {
+  const id = await proposed()
+  await db
+    .updateTable('taxpayers')
+    .set({ household_id: await addHousehold() })
+    .where('id', '=', old)
+    .execute()
+  for (const user of [budi, ani]) {
+    expect(await lookAs(user, id)).toBeNull()
+    expect(await agreeToCombining(id)).toEqual(denied)
+    expect(await endCombining(id)).toEqual(denied)
+  }
+  expect(await lookAs(citra, id)).toMatchObject({ details: null })
+  expect(await as(citra, () => endCombining(id))).toEqual(ok)
+})
+
+test('a change of what the old books hold ends the agreeing, and one that carries the same does not', async () => {
+  const id = await proposed()
+  await agreeAs(budi, id)
+  await as(budi, () => move(old, '2025-05-01', '4000', '4100', 5))
+  expect((await lookAs(citra, id))!.details!.changed).toBe(false)
+  expect(await agreeAs(citra, id)).toEqual(ok)
+
+  await as(budi, () => move(old, '2025-06-01', '1100', '1000', 5))
+  expect((await lookAs(ani, id))!.details!.changed).toBe(true)
+  expect(await combiningsWaiting()).toEqual([])
+  expect(await agreeAs(ani, id)).toEqual(refused('combine.changed'))
+  expect(await closedInto()).toBeNull()
+
+  const again = await proposed()
+  await as(budi, () => move(old, '2026-01-01', '1000', '4000', 5))
+  expect(await agreeAs(budi, again)).toEqual(refused('combine.changed'))
+  expect(await stateOf(again)).toMatchObject({ agreed_by: [] })
+})
+
+test('a pick that can no longer take its balance shows, and the closing refuses it with the agreement', async () => {
+  const id = await proposed()
+  await agreeAs(budi, id)
+  await agreeAs(citra, id)
+  const picked = await accountId(next, '1000')
+  const setPicked = (values: object) => db.updateTable('books_accounts').set(values).where('id', '=', picked).execute()
+  await setPicked({ archived_at: new Date() })
+  expect((await lookAs(ani, id))!.details).toMatchObject({ changed: true })
+  const before = await everything()
+  expect(await agreeAs(ani, id)).toEqual(refused('closing.picked'))
+  expect(await everything()).toBe(before)
+  await setPicked({ archived_at: null })
+  await db.deleteFrom('books_accounts').where('id', '=', picked).execute()
+  expect((await lookAs(ani, id))!.details).toMatchObject({ changed: true, lines: [{ into: null }, {}] })
+})
+
+test('new books that closed meanwhile take over nothing', async () => {
+  const id = await proposed()
+  const third = await as(citra, () => openSecond(citra, household, 'Kios Contoh'))
+  expect(await carry(next, third, citra, { accounts: new Map(), result: null })).toEqual(ok)
+  expect((await lookAs(budi, id))!.details).toMatchObject({ changed: true })
+  await agreeAs(budi, id)
+  await agreeAs(citra, id)
+  expect(await agreeAs(ani, id)).toEqual(refused('closed'))
+  expect(await closedInto()).toBeNull()
+})
+
+test('a closing that fails half-way leaves both books and the agreements as they were', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const id = await proposed()
+  await agreeAs(budi, id)
+  await agreeAs(citra, id)
+  const before = await everything()
+  await sql`alter table books_ledgers add constraint never_closed check (closed_on is null)`.execute(db)
+  try {
+    expect(await agreeAs(ani, id)).toEqual(refused('combine.failed'))
+  } finally {
+    await sql`alter table books_ledgers drop constraint never_closed`.execute(db)
+  }
+  expect(await everything()).toBe(before)
+  expect(logged.mock.calls.flat().join(' ')).toContain('never_closed')
+  expect(await agreeAs(ani, id)).toEqual(ok)
+})
+
+/** Starts the steps one after the other while the books are locked, each as its user, and lets them go together. */
+async function atOnce(...steps: [user: string, step: () => Promise<unknown>][]) {
+  const answers: Promise<unknown>[] = []
+  await db.transaction().execute(async (trx) => {
+    await trx.selectFrom('books_ledgers').select('id').where('taxpayer_id', 'in', [old, next]).forUpdate().execute()
+    for (const [user, step] of steps) {
+      await signInAs(user)
+      answers.push(step())
+      // It has read who is signed in once it waits for the books.
+      await connectionsWait(answers.length)
+    }
+  })
+  return Promise.all(answers)
+}
+
+test('the last two agreements at one moment close the books once', async () => {
+  const id = await proposed()
+  await agreeAs(budi, id)
+  const agree = () => agreeToCombining(id)
+  expect(await atOnce([citra, agree], [ani, agree])).toEqual([ok, ok])
+  expect(await stateOf(id)).toMatchObject({ ended_as: 'done', agreed_by: [budi, citra, ani] })
+  expect(await carriedEntries()).toHaveLength(2)
+  expect((await events()).filter(({ kind }) => kind === 'books_combined')).toHaveLength(1)
+})
+
+test('the last agreement pressed twice closes the books once', async () => {
+  const id = await proposed()
+  await agreeAs(budi, id)
+  await agreeAs(citra, id)
+  const agree = () => agreeToCombining(id)
+  expect(await atOnce([ani, agree], [ani, agree])).toEqual([ok, refused('combine.over')])
+  expect(await carriedEntries()).toHaveLength(2)
+})
+
+test('a proposal that is ended or replaced while somebody agrees is over for them', async () => {
+  const ended = await proposed()
+  await agreeAs(budi, ended)
+  await agreeAs(citra, ended)
+  expect(await atOnce([citra, () => endCombining(ended)], [ani, () => agreeToCombining(ended)])).toEqual([
+    ok,
+    refused('combine.over'),
+  ])
+  const replaced = await proposed()
+  await agreeAs(budi, replaced)
+  await agreeAs(citra, replaced)
+  const picks = { accounts: await sameCodes(), result: await accountId(next, '3000') }
+  expect(await atOnce([citra, () => propose(picks)], [ani, () => agreeToCombining(replaced)])).toEqual([
+    { ok: true, id: expect.any(String) },
+    refused('combine.over'),
+  ])
+  expect(await closedInto()).toBeNull()
+})
+
+test('a role that goes while its owner waits for the books counts no more', async () => {
+  const id = await proposed()
+  await agreeAs(budi, id)
+  await agreeAs(citra, id)
+  for (const step of [agreeToCombining, endCombining]) {
+    await setUser(ani, { role: 'admin' })
+    await signInAs(ani)
+    let waiting: Promise<unknown> | undefined
+    await db.transaction().execute(async (trx) => {
+      await trx.selectFrom('books_ledgers').select('id').where('taxpayer_id', 'in', [old, next]).forUpdate().execute()
+      waiting = step(id)
+      await connectionsWait(1)
+      await trx.updateTable('users').set({ role: 'manager' }).where('id', '=', ani).execute()
+    })
+    expect(await waiting).toEqual(denied)
+  }
+  expect(await stateOf(id)).toEqual({ ended_as: null, ended_by: null, agreed_by: [budi, citra] })
+  expect(await closedInto()).toBeNull()
+})
+
+test('foreign money arrives with its own days and rates, and no page gets them', async () => {
+  await addForeignCash(old, budi)
+  await addForeignCash(next, citra)
+  await signInAs(budi)
+  await enterForeign(old, '2025-01-05', [buy('1010', '100', '14321'), ['3000', -1432100]])
+  await enterForeign(old, '2025-02-10', [buy('1010', '100', '16789'), ['3000', -1678900]])
+  await enterForeign(old, '2025-03-01', [out('1010', '150', '2271550'), ['5000', 2271550]])
+  const heldBy = async (of: string) => heldOn((await storedAccount(of, await accountId(of, '1010')))!)
+  const before = await heldBy(old)
+  expect(before).toMatchObject([{ day: '2025-02-10', amount: '50.00', rate: '16789', value: '839450.00' }])
+
+  const picks = await as(citra, () => toPick(next, old, '2025'))
+  const id = await proposed()
+  // An agreement counts for these days and rates too.
+  const { held } = await db.selectFrom('books_combinings').select('held').executeTakeFirstOrThrow()
+  const [{ day, amount, rate, value }] = before!
+  expect(JSON.parse(held)).toMatchObject({
+    lines: expect.arrayContaining([expect.objectContaining({ purchases: [{ day, amount, rate, value }] })]),
+  })
+  for (const user of [citra, ani]) expect(JSON.stringify(await lookAs(user, id))).not.toMatch(/839450|50\.00/)
+  await agreeAs(budi, id)
+  const seen = await lookAs(citra, id)
+  expect(seen!.details!.lines.find(({ old }) => old.code === '1010')).toMatchObject({ amount: '839450.00', foreign: '50.00' }) // prettier-ignore
+  const given = JSON.stringify([picks, seen, await combiningOn(old), await combiningsWaiting()])
+  expect(given).not.toMatch(/16789|2025-02-10|purchases/)
+
+  await agreeAs(citra, id)
+  expect(await agreeAs(ani, id)).toEqual(ok)
+  expect(await heldBy(next)).toEqual(before)
+  expect(await heldBy(old)).toEqual([])
+})
+
+test('the line on the page of either books: what is open, or who ended it in the last 30 days', async () => {
+  const id = await proposed()
+  for (const user of [budi, citra, ani])
+    for (const books of [old, next])
+      expect(await as(user, () => combiningOn(books))).toMatchObject({ id, endedAs: null })
+  expect(await combiningOn('x')).toBeNull()
+  expect(await as(ani, () => endCombining(id))).toEqual(ok)
+  expect((await events()).at(-1)).toMatchObject({ kind: 'combining_ended', actor: ani, detail: { combining: id } })
+  expect(await as(budi, () => combiningOn(next))).toMatchObject({ id, endedAs: 'refused', endedBy: 'Ani Contoh' })
+  await sql`update books_combinings set ended_at = ended_at - interval '31 days'`.execute(db)
+  expect(await combiningOn(next)).toBeNull()
+
+  await sql`update books_combinings set ended_at = now()`.execute(db)
+  const done = await proposed()
+  for (const user of [budi, citra, ani]) await agreeAs(user, done)
+  // The newest one is done, and the page says so itself.
+  expect(await combiningOn(old)).toBeNull()
+})
+
+test('the bars: only for whoever can agree now', async () => {
+  const id = await proposed()
+  const waiting = [{ id, from: 'Toko Contoh', to: 'Warung Contoh' }]
+  expect(await as(budi, combiningsWaiting)).toEqual(waiting)
+  for (const user of [citra, ani]) expect(await as(user, combiningsWaiting)).toEqual([])
+  await agreeAs(budi, id)
+  expect(await combiningsWaiting()).toEqual([])
+  for (const user of [citra, ani]) expect(await as(user, combiningsWaiting)).toEqual(waiting)
+  await as(citra, () => endCombining(id))
+  expect(await as(ani, combiningsWaiting)).toEqual([])
 })
