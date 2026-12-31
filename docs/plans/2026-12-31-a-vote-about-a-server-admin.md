@@ -39,6 +39,7 @@
 | 1 | 1, 2 | disjoint files: the rule and its steps, and the texts with the shared question |
 | 2 | 3 | the screens need the steps of Task 1 and the texts and the question of Task 2 |
 | 3 | 4 | the browser test needs the screens |
+| 4 | 5 | the sweep: what review #1 found, in four files |
 
 ### Task 1: The vote, its outcome and its steps
 
@@ -1329,4 +1330,105 @@ Run: `npx prettier --check playwright.config.ts tests docs/operations.md`, `npx 
 ```bash
 git add playwright.config.ts tests/e2e/server-admins.spec.ts docs/operations.md
 git commit -m "test: a vote about a server admin in a browser, after all others (#82)"
+```
+
+## Sweep
+
+What full review #1 found, by Amendment 1 of the spec (version 13).
+
+### Task 5: The mirrored order, one's own line, and two sentences
+
+**Files:**
+- Test: `src/modules/access/request-kinds.test.ts`
+- Modify: `src/modules/access/session.ts`
+- Test: `tests/e2e/server-admins.spec.ts`
+- Modify: `docs/development.md`
+
+**Interfaces:**
+- Depends: 1, 4
+- Model: standard
+- Consumes: `takeServerAdmin` and `proposeSwitch` of Task 1; the browser test and the project `server-admins` of Task 4.
+- Produces: nothing that other code uses. `src/modules/access/request-kinds.ts` is right as it is and ends unchanged.
+
+- [ ] **Step 1: Write the test of the mirrored order**
+
+In `src/modules/access/request-kinds.test.ts`, directly after the test `a removal and a switching off at one moment leave one`:
+
+```ts
+  test('a switching off and a removal at one moment leave one, with the switching off first', async () => {
+    await set(tuti, { server_admin: true })
+    // Ani keeps a taxpayer, so they are switched off and not deleted.
+    await addTaxpayerOf(ani, household)
+    const request = await removing(tuti)
+    const calls = await db.transaction().execute(async (trx) => {
+      // Holds the switching off at its first event, when it holds the rows of everybody with the mark.
+      await sql`lock table access_events in share mode`.execute(trx)
+      const switching = proposeSwitch('ani', 'off')
+      await connectionsWait(1)
+      const other = db.transaction().execute((on) => steps.server_admin_take(request, on, null))
+      const refused = expect(other).rejects.toThrow(CannotCarryOut)
+      await connectionsWait(2)
+      return { switching, refused }
+    })
+    expect(await calls.switching).toEqual(atOnce)
+    await calls.refused
+    // Whoever is switched off keeps the mark, so only Tuti can sign in with it.
+    expect([await marked(), await switchedOff(ani)]).toEqual([[ani, tuti].sort(), true])
+  })
+```
+
+- [ ] **Step 2: Prove that it fails on the fault it is for**
+
+The code is right today, so the proof is a temporary fault. In `takeServerAdmin` of `src/modules/access/request-kinds.ts` read who can sign in before the lock, and take only who has the mark from the locked rows:
+
+```ts
+  const before = await serverAdmins(trx).execute()
+  const held = await serverAdmins(trx).forNoKeyUpdate().execute()
+  const marked = before.filter(({ id }) => held.some((user) => user.id === id))
+```
+
+Run: `npm test -- src/modules/access/request-kinds.test.ts`
+Expected: only the new test fails, because the removal is carried out and not refused.
+
+Then undo it with `git checkout -- src/modules/access/request-kinds.ts` and run the file again.
+Expected: PASS, and `git diff --stat` does not name `request-kinds.ts`.
+
+- [ ] **Step 3: Expect one's own line before counting its buttons**
+
+In `tests/e2e/server-admins.spec.ts`, in place of the line that expects no button on the line of `admin.username`:
+
+```ts
+  const own = section.getByRole('listitem').filter({ hasText: admin.username })
+  await expect(own).toBeVisible()
+  await expect(own.getByRole('button')).toHaveCount(0)
+```
+
+- [ ] **Step 4: Correct the comment on `User.serverAdmin`**
+
+In `src/modules/access/session.ts`, in place of the comment above `serverAdmin: boolean`:
+
+```ts
+  /** The mark of the server: it opens the page Server, the list of server admins and the votes about them, and no book, document or asset. */
+```
+
+If prettier or eslint asks for another line break, break it as a comment of several lines with the same words.
+
+- [ ] **Step 5: Say in `docs/development.md` where such a test belongs**
+
+At the end of the point that begins `- Browser tests run at the same time against one app and one database.`, wrapped like the lines around it:
+
+```markdown
+A test that proposes a vote about a server admin asks every admin in that database, so it goes into `server-admins.spec.ts`, which runs last; alone it runs with `npm run test:e2e -- --project=server-admins --no-deps`.
+```
+
+- [ ] **Step 6: Check and commit**
+
+Run: `npm test -- src/modules/access/request-kinds.test.ts`, `npm run typecheck`, and eslint and prettier on the four files.
+Expected: PASS
+Run: `npm run test:e2e -- --project=server-admins --no-deps`
+Expected: 1 passed
+
+```bash
+git add src/modules/access/request-kinds.test.ts src/modules/access/session.ts tests/e2e/server-admins.spec.ts docs/development.md
+git commit -m "test: a switching off before a removal leaves one server admin, and what review #1 found (#82)"
 ```
