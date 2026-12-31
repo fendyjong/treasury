@@ -7,8 +7,8 @@ import { randomUUID } from 'node:crypto'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { decide } from './decide'
-import { addTaxpayer, renameTaxpayer } from './households'
-import { addGrant, addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
+import { addTaxpayer, decidersOf, renameTaxpayer } from './households'
+import { addAbleUser, addGrant, addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from './test-support'
 
 vi.mock('next/headers', () => import('./test-support'))
 vi.mock('next/navigation', () => import('./test-support'))
@@ -260,4 +260,29 @@ test('nobody signed in is sent to the sign-in page', async () => {
   await expect(HouseholdsPage()).rejects.toThrow('redirect to /sign-in')
   await expect(add({ name: 'Contoh', kind: 'person' })).rejects.toThrow('redirect to /sign-in')
   await expect(rename(randomUUID(), 'Contoh')).rejects.toThrow('redirect to /sign-in')
+})
+
+test('who decides about two taxpayers: their keepers and the admins who can sign in, in one household only', async () => {
+  const ani = await addAbleUser(household, { display_name: 'Ani Contoh' })
+  await addUser(household, { display_name: 'Tanpa Sandi' })
+  await addAbleUser(household, { display_name: 'Tidak Aktif', switched_off_at: new Date() })
+  await addAbleUser(household, { display_name: 'Joko Contoh', role: 'manager' })
+  const elsewhere = await addHousehold()
+  await addAbleUser(elsewhere, { display_name: 'Orang Lain' })
+  const [from, to] = [await addTaxpayerOf(siti, household), await addTaxpayerOf(ani, household)]
+  const person = (id: string, name: string) => ({ id, name })
+  // Siti has no password: like somebody whose sign-in was reset, she is waited for.
+  expect(await decidersOf(db, from, to)).toEqual({
+    closing: person(siti, 'Siti Contoh'),
+    staying: person(ani, 'Ani Contoh'),
+    admins: [person(ani, 'Ani Contoh')],
+  })
+
+  await db.updateTable('users').set({ switched_off_at: new Date() }).where('id', '=', siti).execute()
+  expect(await decidersOf(db, from, to)).toMatchObject({ closing: null, staying: person(ani, 'Ani Contoh') })
+  expect(await decidersOf(db, to, from)).toMatchObject({ closing: person(ani, 'Ani Contoh'), staying: null })
+
+  await db.updateTable('taxpayers').set({ household_id: elsewhere }).where('id', '=', from).execute()
+  expect(await decidersOf(db, from, to)).toBeNull()
+  expect(await decidersOf(db, randomUUID(), to)).toBeNull()
 })
