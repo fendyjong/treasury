@@ -1,7 +1,9 @@
 // Only for tests, like the one of `access`, which stands in for Next.js.
 import { db } from '@/db/client'
 import { resetDatabase } from '@/db/test-reset'
+import { getTranslations } from '@/i18n/test-support'
 import { addHousehold, addTaxpayerOf, addUser, newBrowser, signInAs } from '@/modules/access/test-support'
+import { carryOver, type Closing } from './closing'
 import { saveEntry, type EntryFields, type LineFields } from './entries'
 import { openBooks } from './ledger'
 
@@ -83,4 +85,49 @@ export async function enterWith(...fields: Parameters<typeof fieldsWith>) {
   const saved = await saveEntry(await fieldsWith(...fields))
   if (!saved.ok) throw new Error(saved.error)
   return saved.entry
+}
+
+/** A second taxpayer of the same keeper and household, with open books in rupiah. The keeper is signed in. */
+export async function openSecond(keeper: string, household: string, name = 'Warung Contoh') {
+  const taxpayer = await addTaxpayerOf(keeper, household, name)
+  await openBooks(taxpayer, 'IDR')
+  return taxpayer
+}
+
+/**
+ * Closes books into others without asking, on 31 December 2025 unless `more` says else. Each account goes to the one
+ * with its code, and the result so far to 3000. `picks` changes that: a code of the old books to one of the new, or to
+ * null for no pick.
+ */
+export async function carry(
+  from: string,
+  to: string,
+  by: string,
+  { picks = {}, ...more }: Partial<Closing> & { picks?: Record<string, string | null> } = {}
+) {
+  const codes = await db
+    .selectFrom('books_accounts')
+    .select(['id', 'code', 'taxpayer_id'])
+    .where('taxpayer_id', 'in', [from, to])
+    .execute()
+  const idOf = (code: string | null) =>
+    codes.find((account) => account.taxpayer_id === to && account.code === code)?.id ?? null
+  const accounts = new Map<string, string>()
+  for (const { id, code, taxpayer_id } of codes) {
+    const pick = taxpayer_id === from ? idOf(code in picks ? picks[code] : code) : null
+    if (pick) accounts.set(id, pick)
+  }
+  // The stand-in of the tests knows no keys; the real one fits as it is.
+  const t = (await getTranslations('books')) as unknown as Closing['t']
+  return db
+    .transaction()
+    .execute((trx) => carryOver(trx, { from, to, day: '2025-12-31', accounts, result: idOf('3000'), by, t, ...more }))
+}
+
+/** Opens a second taxpayer's books in the same household and closes the first into them. The keeper is signed in. */
+export async function closeIntoOther(taxpayer: string, household: string, keeper: string) {
+  const into = await openSecond(keeper, household)
+  const answer = await carry(taxpayer, into, keeper)
+  if (!answer.ok) throw new Error(answer.error)
+  return into
 }
