@@ -1,5 +1,5 @@
 import { NoticeBar } from '@/components/ui/notice-bar'
-import { byServer, lacksSuccessor, newAdmins, resetsToAnswer } from '@/modules/access/people-data'
+import { byServer, givenAccounts, lacksSuccessor, newAdmins, resetsToAnswer } from '@/modules/access/people-data'
 import { openRequests } from '@/modules/access/requests'
 import { runningOut } from '@/modules/documents/documents'
 import { getTranslations } from 'next-intl/server'
@@ -17,11 +17,12 @@ export async function Notices() {
   const isToLoseRole = requests.some(({ role, kind }) => role === 'subject' && kind === 'role_take')
   const served = await byServer()
   const admins = await newAdmins()
+  const given = await givenAccounts()
   const isReminded = await lacksSuccessor()
   const documents = await getTranslations('documents')
   const ending = await runningOut()
   const isAnyRed = isReset || isToGo || isToLoseRole || served.length > 0
-  if (!isAnyRed && count === 0 && admins.length === 0 && !isReminded && ending === 0) return null
+  if (!isAnyRed && count === 0 && admins.length === 0 && given.length === 0 && !isReminded && ending === 0) return null
 
   return (
     <div className="mb-8 space-y-2">
@@ -52,6 +53,11 @@ export async function Notices() {
       {admins.map(({ name, own }, index) => (
         <NoticeBar key={index} href="/households/people">
           {own ? t('role.nowAdmin') : t('role.nowAdminOf', { name })}
+        </NoticeBar>
+      ))}
+      {given.map(({ by, owner, name, at: date }, index) => (
+        <NoticeBar key={index} href="/books">
+          {t('users.accountGiven', { by, owner, name, date })}
         </NoticeBar>
       ))}
       {count > 0 && <NoticeBar href="/households/requests">{t('requests.notice', { count })}</NoticeBar>}

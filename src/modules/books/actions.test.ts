@@ -1,5 +1,5 @@
 import { db } from '@/db/client'
-import { addGrant, addTaxpayerOf, signInAs } from '@/modules/access/test-support'
+import { addAbleUser, addGrant, addTaxpayerOf, addUser, signInAs } from '@/modules/access/test-support'
 import { sql } from 'kysely'
 import { refresh } from 'next/cache'
 import { beforeEach, expect, test, vi } from 'vitest'
@@ -179,4 +179,17 @@ test("an account of somebody else's books is not given away under a taxpayer the
   for (const named of [theirs, taxpayer])
     expect(await actions.giveAccountAccess(null, formOf({ ...fields, taxpayer: named }))).toEqual(denied)
   expect(await db.selectFrom('access_grants').select('id').execute()).toEqual([])
+})
+
+test('giving an account away reads the form and shows the page again, and not after a refusal', async () => {
+  const gone = await addUser(household, { switched_off_at: new Date() })
+  const ani = await addAbleUser(household, { role: 'reader' })
+  const account = await addPrivateCash(taxpayer, gone)
+  const send = (to: string) => actions.giveAccount(null, formOf({ taxpayer, account, to }))
+  expect(await send('')).toEqual(denied)
+  expect(refresh).not.toHaveBeenCalled()
+  expect(await send(ani)).toEqual({ ok: true })
+  expect(refresh).toHaveBeenCalledOnce()
+  await signInAs(ani)
+  expect(await send(ani)).toEqual(denied)
 })

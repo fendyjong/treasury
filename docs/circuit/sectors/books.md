@@ -22,6 +22,7 @@ Each taxpayer's accounts and entries, and the reports made from them.
 - The home page is a dashboard of one taxpayer's books at a time, picked at the top, with only what the signed-in user may see: cash and bank, income, expenses and result; income and expenses by month; the cash and bank balances; expenses by account; quick links; the latest entries. Every figure stands beside last year's. For a person whose own books are closed it starts with the books they went into. (ruled 2026-12-30, #45; 2026-12-31, #94)
 - Every report, and every list that has amounts, has an overview at its top: two to four boxes with the key figures of the table below, each with last year's figure for the same period and the change in percent. The household's combined reports, the page of one asset and the tax page have none. (ruled 2026-12-30, #46)
 - A change for the better shows in jade and one for the worse in rose, never by colour alone; a figure that is neither better nor worse has no colour. (ruled 2026-12-30, #46)
+- The cash account of an owner who is switched off is given to another user of the household by one of its admins, who may take it themself; the admin sees its code and name, never an amount. It stays private if it was, and the access given on it ends. Everybody in the household is told for 30 days, without the account's name. While the owner is active nobody else gives it away. (ruled 2026-12-30, 2026-12-31, #22)
 
 ## How it is built
 
